@@ -40,6 +40,11 @@ def number(x, digits=2):
     return int(x) if x == int(x) else x
 
 
+def without_blanks(line):
+    """Zero for one epoch between two equal numbers is an epoch without the usual settings, not a decision: null."""
+    return [None if x == 0 and 0 < i < len(line) - 1 and line[i - 1] == line[i + 1] and line[i - 1] else x for i, x in enumerate(line)]
+
+
 def epoch_starts(cluster):
     """{epoch: unix time} from the ClusterHistory account."""
     out = {}
@@ -80,7 +85,7 @@ def build(raws, cluster, migration, epoch):
             "stake_sol": [round(stakes[vote][e]) if e in stakes[vote] else None for e in epochs],
             "performance_pct": [performance(e) for e in epochs],
             "commission_pct": [rows[e][3] if e in rows and rows[e][3] <= 100 else None for e in epochs],
-            "mev_commission_pct": [number(rows[e][1] / 100) if e in rows and rows[e][1] <= 10000 else None for e in epochs],
+            "mev_commission_pct": without_blanks([number(rows[e][1] / 100) if e in rows and rows[e][1] <= 10000 else None for e in epochs]),
         }
     first = min(d["from_epoch"] for d in docs.values())
     at = lambda key, e: [d[key][e - d["from_epoch"]] for d in docs.values() if e >= d["from_epoch"] and (d["stake_sol"][e - d["from_epoch"]] or 0) > 0]

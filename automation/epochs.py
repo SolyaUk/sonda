@@ -596,8 +596,11 @@ def read_chain(path, votes, urls, age):
 def commissions(chain, own):
     """What the commission was and when it changed. chain: rows of read_chain(), own: [(epoch, Row)] of our snapshots."""
     series = {"commission": [], "mev_commission": []}
-    last = chain[-1][0] if chain else -1
+    # the epoch in which the accounts were read was not over: its MEV commission can still be an empty zero, so our own snapshots take over there
+    last = chain[-1][0] - 1 if chain else -1
     for epoch, value, mev in chain or []:
+        if epoch > last:
+            break
         series["commission"].append((epoch, value)); series["mev_commission"].append((epoch, None if mev is None else mev / 100))
     for epoch, r in own:
         if epoch > last:
@@ -605,6 +608,8 @@ def commissions(chain, own):
     out, short = {}, {"from_epoch": None}
     for name, rows in series.items():
         rows = [(e, int(v) if v == int(v) else v) for e, v in rows if v is not None]
+        if name == "mev_commission":          # zero for one epoch and the same number again: an epoch without the usual settings, nobody has raised anything
+            rows = [r for k, r in enumerate(rows) if r[1] or not 0 < k < len(rows) - 1 or rows[k - 1][1] != rows[k + 1][1] or rows[k + 1][0] - r[0] > 1]
         # the chain keeps whole percents, so 2 there and 2.5 in the first snapshot after it is not a change
         changes = [[e, a, b] for (e0, a), (e, b) in zip(rows, rows[1:]) if a != b and not (e0 <= last < e and abs(a - b) < 1)]
         raised = [c for c in changes if c[2] > c[1]]
