@@ -2,6 +2,20 @@
 """
 Solana Network Decentralization Analyzer v3.13
 ==============================================
+Changes in v3.13 step 7 (2026-12-25):
+- Missed votes and share in finalization from automation/vote_watch.py, every
+  cluster: record.votes {epoch, admitted, possible, missed, missed_own,
+  missed_own_pct, finality_pct, outages, previous}; missed_own leaves out the
+  votes that many validators missed together, because the leader wrote few votes
+  into its block; admitted = the validator is in the set of this epoch at all.
+  metrics.votes {now, previous}: the same for the cluster, and by continent,
+  country, provider and city the share of stake against the share of signatures
+  that finalize the chain. epoch_credits and vote_credits_ratio stay in the
+  records, but under Alpenglow they only repeat the stake.
+- metrics.post_quantum from automation/pq_watch.py: share of transactions with
+  ML-DSA-44 signatures, their size, the feature gates behind them. Null on
+  clusters without version 2 transactions.
+
 Changes in v3.13 step 6 (2026-12-24):
 - The run starts from the first configured RPC that answers a short probe. A
   dead primary used to cost the whole retry budget of the first critical call,
@@ -292,7 +306,7 @@ MALBEC_PAGE_SIZE = 100   # max items per page for paginated endpoints
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.13.6"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.13.7"   # published in every snapshot; raise it with every change of the data
 
 CLUSTER_URLS = {
     "mainnet-beta": "https://api.mainnet-beta.solana.com",
@@ -589,6 +603,7 @@ class NodeInfo:
     age_method: Optional[str] = None                 # v3.13: jip25 | history | lower_bound
     age_sources: Optional[List[str]] = None          # v3.13: validator_history, oracle_csv, svt_one, vote_state
     pool_ranks: Optional[Dict] = None                # v3.13 step 3: {pool: {rank, score, has_stake, stake_sol, ...}} mainnet only
+    votes: Optional[Dict] = None                     # v3.13 step 7: missed votes and share in finalization (vote_watch.py)
     testnet_pubkey: Optional[str] = None
     icon_url: Optional[str] = None
     website: Optional[str] = None
@@ -958,6 +973,14 @@ POOLS_CACHE_MAX_AGE_S = 4 * 3600         # older than this = reported as stale i
 POOL_KEYS = ("jito", "shinobi", "solstrategies", "jpool_perf")
 POOL_STAKE_KEY = {"jito": "jito", "shinobi": "shinobi", "solstrategies": "solstrategies", "jpool_perf": "jpool"}
 POOL_DUST_SOL = 1.5                      # v3.13 step 6: up to this much a pool only keeps the stake account open
+
+# v3.13 step 7: files of automation/vote_watch.py and automation/pq_watch.py
+WATCH_DIR = "watch"
+WATCH_MAX_AGE_S = 1800                   # older than this: the watch is not running, publish nothing
+VOTES_MIN_POSSIBLE = 500                 # no percentage of missed votes over fewer votes than this
+FINALITY_MIN_SAMPLES = 100               # no share in finalization over fewer samples than this
+FINALITY_RARE_PCT = 20.0                 # "rarely in the final certificate"
+CONTINENTS = {"EU": "Europe", "NA": "North America", "AS": "Asia", "SA": "South America", "OC": "Oceania", "AF": "Africa"}
 
 # v3.13 step 4: which DoubleZero environment serves which Solana cluster.
 # Alpenglow validators join the DZ mainnet environment with their alpenglow
@@ -1829,6 +1852,7 @@ class SolanaNetworkAnalyzer:
         self._vote_epoch_credits = {}            # v3.13: {vote: [(epoch, earned), ...]} from getVoteAccounts
         self._oracle_index_cache = None          # v3.13: loaded once per run by _oracle_index
         self.pools_meta = None                   # v3.13 step 3: metrics.pools (mainnet, when the cache exists)
+        self.votes_doc = None                    # v3.13 step 7: vote_watch.py file of this cluster
         self.records: List[NodeInfo] = []
         self.all_ips: Set[str] = set()
         self.ip_to_records: Dict[str, List[NodeInfo]] = defaultdict(list)
@@ -1901,6 +1925,7 @@ class SolanaNetworkAnalyzer:
         self._fetch_vote_credits()  # v3.13: last completed epoch credits + ratios, non-critical
         self._fetch_validator_age()  # v3.13 step 2: JIP-25 age, non-critical
         self._attach_pool_ranks()    # v3.13 step 3: pools_cache.json, non-critical
+        self._attach_votes()         # v3.13 step 7: watch/<cluster>_votes.json, non-critical
         self._fetch_features()
         self._fetch_chain_vitals()  # v3.11, non-critical
         # v3.10: BLS pubkeys on every cluster (VAT is active on mainnet and
@@ -3226,6 +3251,122 @@ class SolanaNetworkAnalyzer:
                 self._age_store(entries, chain, vote, res); fetched += 1
         return fetched, errors, deferred
 
+    def _load_watch(self, name):
+        """v3.13 step 7: a file written by vote_watch.py or pq_watch.py. None when it is missing, old or of another chain."""
+        if not self.data_dir:
+            return None
+        path = os.path.join(self.data_dir, WATCH_DIR, f"{self.cluster}_{name}.json")
+        try:
+            with open(path) as f:
+                doc = json.load(f)
+            age_s = (datetime.now(timezone.utc) - datetime.fromisoformat(doc["updated"])).total_seconds()
+        except FileNotFoundError:
+            return None
+        except Exception as e:
+            logger.warning(f"⚠️  {name} watch: {path} is unreadable ({e})")
+            return None
+        if age_s > WATCH_MAX_AGE_S:
+            logger.warning(f"⚠️  {name} watch: the file is {age_s / 60:.0f} minutes old, not published")
+            return None
+        if self.genesis_hash and doc.get("genesis") != self.genesis_hash:
+            logger.warning(f"⚠️  {name} watch: the file is of another chain, not published")
+            return None
+        return doc
+
+    def _attach_votes(self):
+        """v3.13 step 7: record.votes = the epoch so far, record.votes.previous = the last finished one."""
+        self.votes_doc = self._load_watch("votes")
+        if not self.votes_doc:
+            return
+
+        def numbers(ep, vote):
+            row = ((ep or {}).get("validators") or {}).get(vote)
+            if not row:
+                return None
+            own = row["missed"] - row["shared"]
+            return {
+                "epoch": ep["epoch"], "admitted": row["admitted"], "possible": row["seen"], "missed": row["missed"], "missed_own": own,
+                "missed_own_pct": round(100.0 * own / row["seen"], 3) if row["seen"] >= VOTES_MIN_POSSIBLE else None,
+                "finality_pct": round(100.0 * row["fin"] / row["n"], 1) if row["n"] >= FINALITY_MIN_SAMPLES else None,
+                "outages": row["gaps"][-5:],   # [from, to, missed votes], unix time
+            }
+        n = 0
+        for r in self.records:
+            if not r.is_validator or not r.vote_account:
+                continue
+            now, prev = numbers(self.votes_doc.get("now"), r.vote_account), numbers(self.votes_doc.get("previous"), r.vote_account)
+            if now or prev:
+                r.votes = {**(now or {}), "previous": prev}; n += 1
+        logger.info(f"✅ Votes: {n} validators, epoch {(self.votes_doc.get('now') or {}).get('epoch')}")
+
+    def _vote_metrics(self, all_val):
+        """v3.13 step 7: metrics.votes. Who misses votes, and whose signatures finalize the chain."""
+        if not self.votes_doc:
+            return None
+
+        def epoch(ep):
+            known = [(r, r.stake_percentage or 0, ep["validators"][r.vote_account]) for r in all_val
+                     if r.vote_account in ep["validators"]]
+            rows = [x for x in known if x[2]["admitted"]]   # the others cannot vote, whatever their servers do
+            misses = [(sp, 100.0 * (x["missed"] - x["shared"]) / x["seen"]) for _, sp, x in rows if x["seen"] >= VOTES_MIN_POSSIBLE]
+            out = {k: ep[k] for k in ("epoch", "since", "since_slot", "last_slot", "possible", "samples")}
+            # how much of the epoch the watch has seen: less than 100 after a pause of the service
+            passed = self.slots_in_epoch if ep is not self.votes_doc.get("now") else ep["last_slot"] - (self.current_slot or 0) + (self.slot_index or 0)
+            out["watched_pct"] = round(min(100.0, 100.0 * ep["possible"] / passed), 1) if passed and passed > 0 else None
+            out["not_admitted"] = {"validators": len(known) - len(rows), "stake_pct": round(sum(sp for _, sp, x in known if not x["admitted"]), 2)}
+            out["measured"] = len(misses)
+            out["missed_nothing"] = sum(1 for _, x in misses if x == 0)
+            out["missed_everything"] = sum(1 for _, x in misses if x == 100)
+            out["missed_own_pct_by_stake"] = round(sum(sp * x for sp, x in misses) / max(sum(sp for sp, _ in misses), 1e-9), 3) if misses else None
+            if ep["samples"] < FINALITY_MIN_SAMPLES:
+                return {**out, "finality": None}
+            # a certificate signed by 80% of stake closes a block in one round, a smaller one took two
+            signers = [(r, sp, x["fin"] / x["n"]) for r, sp, x in rows if x["n"] >= FINALITY_MIN_SAMPLES and sp > 0]
+            stake, signed = sum(sp for _, sp, _ in signers) or 1e-9, sum(sp * p for _, sp, p in signers) or 1e-9
+            rare = [sp for _, sp, p in signers if 100 * p < FINALITY_RARE_PCT]
+            places = {"by_continent": defaultdict(list), "by_country": defaultdict(list), "by_provider": defaultdict(list), "by_city": defaultdict(list)}
+            for r, sp, p in signers:
+                g = self.geo_data.get(r.ip_address) if r.ip_address else None
+                if not g:
+                    continue
+                places["by_continent"][CONTINENTS.get(g.continent_code or continent_from_code(g.country_code), "Unknown")].append((sp, p))
+                places["by_country"][g.country_code].append((sp, p))
+                places["by_provider"][g.provider or g.asn_name].append((sp, p))
+                places["by_city"][f"{normalize_city(g.city)}, {g.country_code}"].append((sp, p))
+            out["finality"] = {
+                "one_round_pct": round(100.0 * ep["fast"] / ep["samples"], 1),
+                "signed_stake_pct": round(100.0 * ep["signed_sum"] / ep["samples"], 1),
+                "rare": {"below_pct": FINALITY_RARE_PCT, "validators": len(rare), "stake_pct": round(100.0 * sum(rare) / stake, 1)},
+            }
+            for key, groups in places.items():
+                biggest = sorted(groups.items(), key=lambda kv: -sum(sp for sp, _ in kv[1]))[:40]
+                out["finality"][key] = {name: {
+                    "validators": len(v),
+                    "stake_pct": round(100.0 * sum(sp for sp, _ in v) / stake, 2),
+                    "signed_pct": round(100.0 * sum(sp * p for sp, p in v) / signed, 2),          # of all signatures
+                    "finality_pct": round(100.0 * sum(sp * p for sp, p in v) / sum(sp for sp, _ in v), 1),  # how often its stake is in
+                } for name, v in biggest}
+            return out
+        return {"updated": self.votes_doc["updated"], **{k: epoch(self.votes_doc[k]) if self.votes_doc.get(k) else None for k in ("now", "previous")}}
+
+    def _pq_metrics(self):
+        """v3.13 step 7: metrics.post_quantum, the last 24 hours of pq_watch.py."""
+        doc = self._load_watch("pq")
+        hours = (doc or {}).get("hours", [])[-24:]
+        if not hours:
+            return None
+        total = {k: sum(h[k] for h in hours) for k in ("blocks", "txs", "bytes", "pq_txs", "pq_bytes", "unreadable")}
+        merged = {k: dict(sum((Counter(h[k]) for h in hours), Counter())) for k in ("versions", "signatures")}
+        classic = total["txs"] - total["pq_txs"]
+        return {
+            "since": hours[0]["hour"], "updated": doc["updated"], "features": doc["features"],
+            "blocks": total["blocks"], "txs": total["txs"], "pq_txs": total["pq_txs"], "unreadable": total["unreadable"],
+            "pq_share_pct": round(100.0 * total["pq_txs"] / total["txs"], 1) if total["txs"] else None,
+            "avg_bytes_pq": round(total["pq_bytes"] / total["pq_txs"]) if total["pq_txs"] else None,
+            "avg_bytes_classic": round((total["bytes"] - total["pq_bytes"]) / classic) if classic else None,
+            **merged, "by_hour": [[h["hour"], h["txs"], h["pq_txs"]] for h in hours],
+        }
+
     def _attach_pool_ranks(self):
         """v3.13 step 3: pool ranks and pool stake from pools_cache.json (mainnet).
 
@@ -4329,6 +4470,8 @@ class SolanaNetworkAnalyzer:
             "rpc": self._cat_metrics(rpc),
             "endpoints": ep_metrics,
             "pools": self.pools_meta,  # v3.13 step 3 (mainnet; null without a cache)
+            "votes": self._vote_metrics(all_val),  # v3.13 step 7 (every cluster; null while vote_watch.py is not running)
+            "post_quantum": self._pq_metrics(),    # v3.13 step 7 (null without version 2 transactions)
             "doublezero": dz_metrics,
             "bam": self._bam_metrics(all_val),
             "rakurai": self._rakurai_metrics(all_val),
@@ -4722,6 +4865,7 @@ class SolanaNetworkAnalyzer:
                 "age_method": rec.age_method,                            # v3.13 step 2
                 "age_sources": rec.age_sources,                          # v3.13 step 2
                 "pool_ranks": rec.pool_ranks,                            # v3.13 step 3 (mainnet; {} = in no pool)
+                "votes": rec.votes,                                      # v3.13 step 7
                 "mev_commission": rec.mev_commission,
                 "is_sfdp": rec.is_sfdp,
                 "sfdp_state": rec.sfdp_state,

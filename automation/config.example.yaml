@@ -10,9 +10,13 @@
 
 clusters:
   # rpc_urls is an ordered fallback chain: the first entry is the primary RPC.
-  # Critical calls (gossip, validators, epoch-info) get 120s of retries per URL,
-  # then the analyzer moves to the next one for the rest of that cycle.
+  # Every cycle starts from the first one that answers a short probe. Critical
+  # calls (gossip, validators, epoch-info) get 120s of retries per URL, then the
+  # analyzer moves to the next one for the rest of that cycle.
   # Keep the chain short (2-3 URLs). The old single `rpc_url` key still works.
+  #
+  # vote_watch.py and pq_watch.py use the same chain, one getVoteAccounts call
+  # every 20 seconds per cluster. `watch: false` turns them off for a cluster.
   mainnet-beta:
     interval: 60
     rpc_urls:
@@ -34,9 +38,9 @@ clusters:
       - https://devnet.helius-rpc.com/?api-key=YOUR_HELIUS_KEY
       - https://api.devnet.solana.com
     enabled: true
-  # Alpenglow community cluster: experimental network testing the Alpenglow
-  # consensus. Primary should be a node you control, started with
-  # --full-rpc-api (getClusterNodes is not part of the minimal RPC API).
+  # Alpenglow community cluster: runs protocol changes before the public
+  # networks. A node of your own must be started with --full-rpc-api
+  # (getClusterNodes is not part of the minimal RPC API).
   alpenglow-community:
     interval: 60
     rpc_urls:

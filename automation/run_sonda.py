@@ -750,6 +750,33 @@ def setup_logging(config: dict):
         root.addHandler(fh)
 
 
+def _start_watchers(clusters_cfg: dict, paths: dict, shutdown: threading.Event) -> list:
+    """v6.9.6: light threads next to the workers, one RPC call every few seconds.
+
+    vote_watch.py counts missed votes and the share in finalization on every
+    cluster, pq_watch.py post-quantum signatures where they exist. They write to
+    data_dir/watch/ and the analyzer reads the files; whatever happens to them,
+    the workers go on. `watch: false` in a cluster's config turns them off.
+    """
+    out = []
+    try:
+        from vote_watch import VoteWatch
+        from pq_watch import PqWatch, FEATURES
+        for cluster, c in clusters_cfg.items():
+            urls = c.get("rpc_urls") or [c.get("rpc_url")]
+            urls = [urls] if isinstance(urls, str) else [u for u in urls if u]
+            if not c.get("enabled", True) or not c.get("watch", True) or not urls:
+                continue
+            out.append(VoteWatch(cluster, urls, paths["data_dir"], shutdown))
+            if cluster in FEATURES:
+                out.append(PqWatch(cluster, urls, paths["data_dir"], shutdown))
+        for w in out:
+            w.start()
+    except Exception as e:
+        logger.warning(f"watchers not started: {e}")
+    return out
+
+
 def main():
     parser = argparse.ArgumentParser(description="SONDA main orchestrator")
     parser.add_argument("--config", required=True, help="Path to config.yaml")
@@ -827,6 +854,8 @@ def main():
         pidfile.release()
         sys.exit(1)
 
+    watchers = _start_watchers(clusters_cfg, paths, shutdown)
+
     # --- Main loop: maintenance + supervision ---
     maintenance = Maintenance(config, ts, notifier, shutdown, workers)
     logger.info(f"🚀 SONDA running with {len(threads)} workers")
@@ -844,7 +873,7 @@ def main():
     logger.info("waiting for workers to finish current cycle...")
     # Give workers up to 180s to wrap up (analyzer may still be running)
     join_deadline = time.monotonic() + 180
-    for t in threads:
+    for t in threads + watchers:
         remaining = max(0, join_deadline - time.monotonic())
         t.join(timeout=remaining)
         if t.is_alive():
