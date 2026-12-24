@@ -54,6 +54,8 @@ def confirmed_genesis(snapshot):
     return None if snapshot.get("genesis_cached") else snapshot.get("genesis_hash")
 
 
+OLD_CHAINS = "before-2026-12-25"      # epochs recorded without a genesis hash, see _add_genesis_to_epochs
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS node_changes (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -173,15 +175,17 @@ CREATE TABLE IF NOT EXISTS current_endpoints (
     PRIMARY KEY (cluster, name)
 );
 
--- epoch_snapshots: full picture at the end of each epoch.
+-- epoch_snapshots: full picture at the start of each epoch.
 -- snapshot_json contains a rich dict (see record_epoch_snapshot docstring).
--- Used for epoch summaries, delta calculation, and historical metrics.
+-- Used for epoch summaries, delta calculation, and historical metrics (epochs.py).
+-- genesis (v6.10): a restarted community cluster counts its epochs from 0 again.
 CREATE TABLE IF NOT EXISTS epoch_snapshots (
     cluster       TEXT NOT NULL,
+    genesis       TEXT NOT NULL DEFAULT 'before-2026-12-25',
     epoch         INTEGER NOT NULL,
     ts            TEXT NOT NULL,
     snapshot_json TEXT NOT NULL,
-    PRIMARY KEY (cluster, epoch)
+    PRIMARY KEY (cluster, genesis, epoch)
 );
 CREATE INDEX IF NOT EXISTS idx_epoch_snapshots_ts ON epoch_snapshots(cluster, ts);
 
@@ -337,11 +341,50 @@ class TimeSeries:
         return conn
 
     def _init_schema(self):
+        self._add_genesis_to_epochs()
         with self._conn() as c:
             for stmt in SCHEMA.split(";"):
                 s = stmt.strip()
                 if s:
                     c.execute(s)
+
+    def _add_genesis_to_epochs(self):
+        """v6.10: epoch_snapshots kept one row per epoch number. After a regenesis the new
+        chain had no place in it: its epochs were taken for recorded ones and got lost.
+
+        Rows of mainnet, testnet and devnet belong to the only chain these ever had. Those
+        of the community cluster come from several chains and stay under OLD_CHAINS. One
+        transaction: after a power cut the table is either the old one or the new one."""
+        c = self._conn()
+        c.isolation_level = None              # no implicit commit in front of ALTER and CREATE
+        try:
+            columns = [r[1] for r in c.execute("PRAGMA table_info(epoch_snapshots)")]
+            if not columns or "genesis" in columns:
+                return
+            c.execute("BEGIN IMMEDIATE")
+            before = c.execute("SELECT COUNT(*) FROM epoch_snapshots").fetchone()[0]
+            c.execute("ALTER TABLE epoch_snapshots RENAME TO epoch_snapshots_v69")
+            c.execute(f"CREATE TABLE epoch_snapshots (cluster TEXT NOT NULL, genesis TEXT NOT NULL DEFAULT '{OLD_CHAINS}', epoch INTEGER NOT NULL, "
+                      "ts TEXT NOT NULL, snapshot_json TEXT NOT NULL, PRIMARY KEY (cluster, genesis, epoch))")
+            c.execute("INSERT INTO epoch_snapshots SELECT o.cluster, CASE WHEN o.cluster IN ('mainnet-beta', 'testnet', 'devnet') "
+                      "THEN COALESCE((SELECT genesis_hash FROM cluster_state s WHERE s.cluster = o.cluster), ?) ELSE ? END, "
+                      "o.epoch, o.ts, o.snapshot_json FROM epoch_snapshots_v69 o", (OLD_CHAINS, OLD_CHAINS))
+            after = c.execute("SELECT COUNT(*) FROM epoch_snapshots").fetchone()[0]
+            if after != before:
+                raise RuntimeError(f"{after} rows instead of {before}")
+            c.execute("DROP TABLE epoch_snapshots_v69")
+            c.execute("COMMIT")
+            logger.info(f"epoch_snapshots: genesis added to {after} epochs")
+        except Exception:
+            if c.in_transaction:
+                c.execute("ROLLBACK")
+            raise
+        finally:
+            c.close()
+
+    def _genesis(self, cluster):
+        """The chain that this cluster runs now, as far as it is known."""
+        return self.get_cluster_state(cluster).get("genesis_hash") or OLD_CHAINS
 
     # -----------------------------------------------------------------------
     # Record changes from a snapshot
@@ -704,7 +747,7 @@ class TimeSeries:
             return None
         with self._conn() as c:
             row = c.execute(
-                "SELECT MAX(epoch) FROM epoch_snapshots WHERE cluster=?", (cluster,)
+                "SELECT MAX(epoch) FROM epoch_snapshots WHERE cluster=? AND genesis=?", (cluster, self._genesis(cluster))
             ).fetchone()
         last = row[0] if row else None
         if last is None:
@@ -875,8 +918,11 @@ class TimeSeries:
                 "vote": r.get("vote_account", ""),
                 "role": r.get("role", ""),
                 "asn": geo.get("asn_name", ""),
+                "asn_number": geo.get("asn_number"),
+                "provider": geo.get("provider"),
                 "country": geo.get("country_code", ""),
                 "city": geo.get("city", ""),
+                "metro": geo.get("metro"),
                 "stake_pct": r.get("stake_percentage") or 0,
                 "client": r.get("client_type", ""),
                 "version": r.get("version", ""),
@@ -1084,9 +1130,9 @@ class TimeSeries:
 
         with self._conn() as c:
             c.execute(
-                "INSERT OR REPLACE INTO epoch_snapshots (cluster, epoch, ts, snapshot_json) "
-                "VALUES (?,?,?,?)",
-                (cluster, epoch, ts, json.dumps(epoch_snap, separators=(",", ":"), ensure_ascii=False))
+                "INSERT OR REPLACE INTO epoch_snapshots (cluster, genesis, epoch, ts, snapshot_json) "
+                "VALUES (?,?,?,?,?)",
+                (cluster, self._genesis(cluster), epoch, ts, json.dumps(epoch_snap, separators=(",", ":"), ensure_ascii=False))
             )
 
         logger.info(f"💾 Epoch snapshot saved: {cluster}/{epoch} "
@@ -1097,8 +1143,8 @@ class TimeSeries:
         """Load a stored epoch snapshot. Returns None if not found."""
         with self._conn() as c:
             row = c.execute(
-                "SELECT snapshot_json FROM epoch_snapshots WHERE cluster=? AND epoch=?",
-                (cluster, epoch)
+                "SELECT snapshot_json FROM epoch_snapshots WHERE cluster=? AND genesis=? AND epoch=?",
+                (cluster, self._genesis(cluster), epoch)
             ).fetchone()
         return json.loads(row[0]) if row else None
 
@@ -1107,8 +1153,8 @@ class TimeSeries:
         with self._conn() as c:
             row = c.execute(
                 "SELECT snapshot_json FROM epoch_snapshots "
-                "WHERE cluster=? AND epoch<? ORDER BY epoch DESC LIMIT 1",
-                (cluster, before_epoch)
+                "WHERE cluster=? AND genesis=? AND epoch<? ORDER BY epoch DESC LIMIT 1",
+                (cluster, self._genesis(cluster), before_epoch)
             ).fetchone()
         return json.loads(row[0]) if row else None
 
