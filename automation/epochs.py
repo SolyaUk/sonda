@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-epochs.py - how a cluster has changed from epoch to epoch (v1.1, 2026-12-25)
+epochs.py - how a cluster has changed from epoch to epoch (v1.2, 2026-12-24)
 
 Reads timeseries.db (epoch_snapshots: one picture of all validators at the start of
 every epoch, since April 2026; ip_changes, node_changes) and writes for one cluster
@@ -9,6 +9,8 @@ every epoch, since April 2026; ip_changes, node_changes) and writes for one clus
   <data_dir>/epochs/<cluster>/moves.json    where every validator was, when it moved and with how much stake
   <data_dir>/epochs/<cluster>/record.json   time offline and changes of commission; the analyzer puts the
                                             short form of it on every validator
+  <data_dir>/epochs/<cluster>/outages.json  moments when many validators of one provider went dark together,
+                                            and how steady every place is
 All of them go to R2 under epochs/<cluster>/. Everything is computed again from the database on
 every run, so a better method also improves the past.
 
@@ -32,6 +34,13 @@ stake that was delegated somewhere else, validators that came and left.
 Time offline (record.json): how long a validator with stake was delinquent in the
 snapshots that the service takes every minute (every five on testnet and devnet). The
 time in which the service itself was not running is left out.
+
+Common outages (outages.json): validators of one provider that were delinquent at the same
+moment, after they had gone dark within three minutes of each other. At least three of them and
+a third of all that the provider has in the city, or at least seven at the provider. Moments when
+the rest of the network was hit as well do not count, nor do nodes that stay off for more than a
+day: somebody has given them up. That they went dark together is what we see; why they did, the
+provider or an operator with several servers, we do not.
 
 Run by run_sonda.py after the first cycle and at the start of every epoch. By hand:
   python3 epochs.py --config config.yaml --cluster mainnet-beta [--no-upload] [--archive SNAPSHOT]
@@ -70,6 +79,11 @@ CODES_FIXED = "2026-09-15T12"
 PAUSE = 600            # seconds without a snapshot: the service was not running
 WATCHED_DAYS = 7       # no verdict about a validator that was watched for a shorter time
 DAY = 86400
+# common outages, see above
+TOGETHER = 180         # seconds between two validators that go dark together, at least three snapshots
+SAME_EVENT = 3600      # waves at one provider that are closer than this belong to one event
+CITY_MIN, CITY_PCT, PROVIDER_MIN = 3, 33, 7
+PLACES_DAYS, PLACES_MIN_DAYS = 90, 30      # steadiness of a place: over how long, and who has been there long enough to be asked
 
 Row = namedtuple("Row", "identity ip place stake client delinquent commission mev")
 
@@ -283,9 +297,8 @@ class Cluster:
             before = state
         return line
 
-    def record(self, conn, chain):
+    def record(self, up, chain):
         """Time offline and changes of commission of everybody in the current set."""
-        up = Uptime(conn, self)
         validators = {}
         for vote, r in self.rows[-1].items():
             uptime, outages = up.of(vote) if r.stake else (None, [])
@@ -337,9 +350,13 @@ class Uptime:
             off = new
         return out + [(since, b)] if off else out
 
-    def of(self, vote):
-        """(short form for the validator's record, [[start, minutes]]). Only time in the set and with stake counts. The snapshot at the
-        start of an epoch says who the identity was and whether it was delinquent, so a change that was not written down costs one epoch at most."""
+    def lost(self, a, b):
+        """Seconds between a and b in which the service itself was not running."""
+        return sum(max(0, min(b, y) - max(a, x)) for x, y in self.pauses)
+
+    def dark(self, vote):
+        """([(from, to)] in the set and with stake, [[from, to]] delinquent in that time). The snapshot at the start of an epoch says who the
+        identity was and whether it was delinquent, so a change that was not written down costs one epoch at most."""
         seen, off = [], []
         for k, (start, rows) in enumerate(zip(self.starts, self.rows)):
             end = self.starts[k + 1] if k + 1 < len(self.starts) else self.now
@@ -352,15 +369,19 @@ class Uptime:
             off += self.spans(here.identity, a, cut, here.delinquent if a == start else self.state(here.identity, a, here.delinquent))
             if cut < end:                     # the account got another identity in this epoch
                 off += self.spans(there.identity, cut, end, self.state(there.identity, cut, there.delinquent))
-        if not seen:
-            return None, []
         merged = []
         for a, b in off:
             if merged and a <= merged[-1][1] + 1:
                 merged[-1][1] = b
             else:
                 merged.append([a, b])
-        lost = lambda a, b: sum(max(0, min(b, y) - max(a, x)) for x, y in self.pauses)
+        return seen, merged
+
+    def of(self, vote):
+        """(short form for the validator's record, [[start, minutes]])."""
+        (seen, merged), lost = self.dark(vote), self.lost
+        if not seen:
+            return None, []
         inside = lambda spans, since: [(max(a, since), b) for a, b in spans if b > since]
         length = lambda spans: sum(b - a - lost(a, b) for a, b in spans)
         def window(days):
@@ -377,6 +398,119 @@ class Uptime:
             "offline_90d_min": d90[0], "outages_90d": d90[1], "offline_30d_min": d30[0], "outages_30d": d30[1],
             "offline_min": round(length(merged) / 60), "outages": len(merged), "last_outage": outages[-1] if outages else None,
         }, outages
+
+
+def common_outages(cluster, up):
+    """outages.json: {"events": [...], "places": [...]}, see the top of this file."""
+    dark, staked = {}, [{v for v, r in rows.items() if r.stake} for rows in cluster.rows]
+    rows, position = [], lambda t: max(0, bisect_right(up.starts, t) - 1)
+    for vote in cluster.runs:
+        dark[vote] = up.dark(vote)
+        for a, b in dark[vote][1]:
+            k = position(a); place = cluster.homes[k].get(vote)
+            if place and b - a <= DAY:
+                rows.append((a, b, vote, place, k))
+    rows.sort()
+    there = [Counter(p for v, p in homes.items() if v in s) for homes, s in zip(cluster.homes, staked)]      # validators per place and epoch
+    of_provider = [Counter() for _ in there]
+    for k, places in enumerate(there):
+        for (provider, _, _), n in places.items():
+            of_provider[k][provider] += n
+    by_provider = defaultdict(list)
+    for r in rows:
+        by_provider[r[3][0]].append(r)
+    starts = [r[0] for r in rows]
+
+    def elsewhere(provider, t):
+        """Share of all other validators that went dark in the minutes before t and are still dark."""
+        k, near = position(t), rows[bisect_right(starts, t - 2 * TOGETHER):bisect_right(starts, t)]
+        others = sum(there[k].values()) - of_provider[k][provider]
+        return len({r[2] for r in near if r[1] > t and r[3][0] != provider}) / others if others else 0
+
+    def moment(wave):
+        """The validators of this wave that were dark at one moment, if they are enough for a common outage."""
+        best = {}
+        for t in sorted({r[0] for r in wave}):
+            now = {r[2]: r for r in wave if r[0] <= t < r[1]}
+            if len(now) > len(best):
+                best, at = now, t
+        if len(best) < CITY_MIN:
+            return None
+        k, provider = position(at), wave[0][3][0]
+        cities = Counter(r[3] for r in best.values())
+        full = {p for p, n in cities.items() if n >= CITY_MIN and 100 * n >= CITY_PCT * there[k][p]}
+        wide = len(best) >= PROVIDER_MIN
+        if not wide:
+            best = {v: r for v, r in best.items() if r[3] in full}
+        if not best or 3 * elsewhere(provider, at) > len(best) / of_provider[k][provider]:
+            return None
+        return len(best), [r for r in wave if wide or r[3] in full]
+
+    events = []
+    for provider, rs in by_provider.items():
+        waves = []
+        for r in rs:
+            if waves and r[0] - waves[-1][-1][0] <= TOGETHER:
+                waves[-1].append(r)
+            else:
+                waves.append([r])
+        found = []
+        for wave in waves:
+            hit = moment(wave) if len(wave) >= CITY_MIN else None
+            if hit and found and wave[0][0] - max(r[1] for r in found[-1][1]) <= SAME_EVENT:
+                found[-1] = max(found[-1][0], hit[0]), found[-1][1] + hit[1]
+            elif hit:
+                found.append(hit)
+        for peak, part in found:
+            k, start, votes = position(part[0][0]), part[0][0], defaultdict(float)
+            for a, b, vote, _, _ in part:
+                votes[vote] += b - a - up.lost(a, b)
+            cities = defaultdict(set)
+            for r in part:
+                cities[r[3]].add(r[2])
+            blind = next((round((y - x) / 60) for x, y in up.pauses if -60 <= start - y <= 2 * TOGETHER), None)
+            minutes = sorted(votes.values())
+            events.append({
+                "start": round(start), "minutes": max(1, round(minutes[len(minutes) // 2] / 60)), "provider": provider,
+                "validators": len(votes), "together": peak, "of": of_provider[k][provider],
+                "stake_pct": round(sum(cluster.rows[k][v].stake for v in votes if v in cluster.rows[k]), 2),
+                "cities": [{"city": p[2], "country_code": p[1], "validators": len(vs), "of": there[k][p]} for p, vs in sorted(cities.items(), key=lambda x: -len(x[1]))],
+                "blind_before_min": blind,        # we did not see how it began
+                "votes": sorted(votes, key=lambda v: -votes[v])})
+    events.sort(key=lambda e: -e["start"])
+
+    # how steady a place is: minutes offline of the validator in the middle, so that one bad server does not speak for all
+    since, watched, off = up.now - PLACES_DAYS * DAY, defaultdict(float), defaultdict(float)
+    for k, start in enumerate(up.starts):
+        a, b = max(start, since, up.first), up.starts[k + 1] if k + 1 < len(up.starts) else up.now
+        if b > a:
+            for vote, place in cluster.homes[k].items():
+                if vote in staked[k]:
+                    watched[place, vote] += b - a - up.lost(a, b)
+    for a, b, vote, place, _ in rows:
+        a = max(a, since)
+        if b > a:
+            off[place, vote] += b - a - up.lost(a, b)
+    minutes = defaultdict(list)
+    for (place, vote), seconds in watched.items():
+        if seconds >= PLACES_MIN_DAYS * DAY:
+            minutes[place].append(off[place, vote] / seconds * PLACES_DAYS * 1440)
+    places, last, share = [], len(there) - 1, Counter()       # share of stake per provider, country and both
+    for vote, place in cluster.homes[last].items():
+        for key in (place[0], None), (None, place[1]), place[:2]:
+            share[key] += cluster.rows[last][vote].stake
+    located = sum(x for (provider, _), x in share.items() if provider is None) or 1
+    for place, n in there[last].most_common():
+        mine = [e for e in events if e["provider"] == place[0] and any((c["country_code"], c["city"]) == place[1:] for c in e["cities"])]
+        m = sorted(minutes[place])
+        places.append({"provider": place[0], "country_code": place[1], "city": place[2], "validators": n,
+                       "stake_pct": round(sum(cluster.rows[last][v].stake for v, p in cluster.homes[last].items() if p == place), 2),
+                       # what shares the fate of a validator in this place, see shared_fate() in the analyzer
+                       "shared_fate_pct": round(100 * (share[place[0], None] + share[None, place[1]] - share[place[:2]]) / located, 2),
+                       "watched": len(m), "offline_90d_min": round((m[(len(m) - 1) // 2] + m[len(m) // 2]) / 2) if m else None,
+                       "never_offline_90d": sum(x == 0 for x in m), "events": len(mine), "events_90d": sum(e["start"] >= since for e in mine)})
+    return {"meta": cluster.meta(), "since": datetime.fromtimestamp(up.first, timezone.utc).strftime("%Y-%m-%d"),
+            "not_seen": [[round(a), round((b - a) / 60)] for a, b in up.pauses], "events": events, "places": places}
 
 
 # Commission. Mainnet: ValidatorHistory accounts of Jito keep one value per epoch for up to 512 epochs. They are read once
@@ -521,12 +655,13 @@ def main():
         import validator_age
         mine = (config.get("clusters") or {}).get(args.cluster) or {}
         chain = read_chain(out / "commission_chain.json", list(cluster.rows[-1]), mine.get("rpc_urls") or [mine.get("rpc_url")], validator_age)
-    record = cluster.record(conn, chain)
+    up = Uptime(conn, cluster)
     conn.close()
-    docs = {"trends.json": trends, "moves.json": moves, "record.json": record}
+    record, outages = cluster.record(up, chain), common_outages(cluster, up)
+    docs = {"trends.json": trends, "moves.json": moves, "record.json": record, "outages.json": outages}
     for name, doc in docs.items():
         save(out / name, doc)
-    logger.info(f"{args.cluster}: epochs {cluster.epochs[0]}..{cluster.epochs[-1]}, {len(moves['moves'])} moves, shared fate {trends['lines']['shared_fate'][-1]}%")
+    logger.info(f"{args.cluster}: epochs {cluster.epochs[0]}..{cluster.epochs[-1]}, {len(moves['moves'])} moves, {len(outages['events'])} common outages, shared fate {trends['lines']['shared_fate'][-1]}%")
     if not args.no_upload and not all([upload(out / name, name) for name in docs]):
         sys.exit(1)
 
