@@ -9,6 +9,8 @@ Changes in v3.14.0 (2026-12-24):
 - metrics.validators.location_check {online, proven, proven_stake_pct, corrected,
   corrected_stake_pct}.
 - --rpc-reserve: public RPC nodes for a run in which no configured one answers.
+- metrics.chain.status "degraded" from 20% of stake that does not vote, the line
+  of Alpenglow, instead of 33.4%. One lost RPC answer no longer empties metrics.chain.
 - metrics.post_quantum.senders, pq_senders, top10_senders_pct: how many wallets
   make the sampled traffic. On 2026-12-24 it was eight, each sending the same
   transaction again and again: a load test, not adoption.
@@ -990,7 +992,9 @@ CLIENT_ID_BY_CODE = {
 # v3.11: getRecentPerformanceSamples window for metrics.chain (1 sample = 60 s)
 CHAIN_PERF_SAMPLES = 1
 # v3.12: cluster status thresholds (metrics.chain.status)
-CHAIN_DEGRADED_DELINQUENT_PCT = 33.4   # a third of stake delinquent: no supermajority for finality
+# share of stake that does not vote. Alpenglow: from 20% on blocks need two rounds to be final, from 40% they
+# are not finalized at all (v3.14, was 33.4 everywhere). TowerBFT: a third, no supermajority for finality
+CHAIN_DEGRADED_DELINQUENT_PCT = {"alpenglow": 20.0, "tower": 33.4}
 CHAIN_DEGRADED_LAG_SLOTS = 1000        # processed minus finalized; ~32 on Tower, ~1 on Alpenglow
 
 # v3.13: agave master feature catalog (pubkey -> description) for gates the
@@ -3620,7 +3624,7 @@ class SolanaNetworkAnalyzer:
             stale fallback on the old chain);
           - no previous slots yet (first cycle) or nobody answered -> unknown.
         degraded = live, but delinquent stake >= CHAIN_DEGRADED_DELINQUENT_PCT
-        or finality lag above CHAIN_DEGRADED_LAG_SLOTS.
+        of the consensus or finality lag above CHAIN_DEGRADED_LAG_SLOTS.
         """
         results = {}
         probed, probe_slot = self._probe_slot or (None, None)
@@ -3661,7 +3665,8 @@ class SolanaNetworkAnalyzer:
             status = "unknown"
         elif moving:
             lag = (self.chain or {}).get("finality_lag_slots")
-            degraded = (delinquent_pct is not None and delinquent_pct >= CHAIN_DEGRADED_DELINQUENT_PCT) or \
+            limit = CHAIN_DEGRADED_DELINQUENT_PCT[(self.consensus or {}).get("mode") or "alpenglow"]
+            degraded = (delinquent_pct is not None and delinquent_pct >= limit) or \
                        (lag is not None and lag > CHAIN_DEGRADED_LAG_SLOTS)
             status = "degraded" if degraded else "live"
         elif stale:
@@ -3762,11 +3767,17 @@ class SolanaNetworkAnalyzer:
         try:
             # v3.11.1: finalized first, processed right after it. The chain moves
             # between the two calls, so this order keeps the lag >= 0.
-            slot_f = self._rpc_json("getSlot", [{"commitment": "finalized"}])
-            slot_p = self._rpc_json("getSlot", [{"commitment": "processed"}])
-            slot_c = self._rpc_json("getSlot", [{"commitment": "confirmed"}])
-            height = self._rpc_json("getBlockHeight", [{"commitment": "confirmed"}])
-            samples = self._rpc_json("getRecentPerformanceSamples", [CHAIN_PERF_SAMPLES]) or []
+            def ask(method, param):   # v3.14: one lost answer used to leave the whole block empty
+                try:
+                    return self._rpc_json(method, [param])
+                except Exception:
+                    time.sleep(1)
+                    return self._rpc_json(method, [param])
+            slot_f = ask("getSlot", {"commitment": "finalized"})
+            slot_p = ask("getSlot", {"commitment": "processed"})
+            slot_c = ask("getSlot", {"commitment": "confirmed"})
+            height = ask("getBlockHeight", {"commitment": "confirmed"})
+            samples = ask("getRecentPerformanceSamples", CHAIN_PERF_SAMPLES) or []
             n_slots = sum(int(s.get("numSlots") or 0) for s in samples)
             secs = sum(int(s.get("samplePeriodSecs") or 0) for s in samples)
             n_tx = sum(int(s.get("numTransactions") or 0) for s in samples)
