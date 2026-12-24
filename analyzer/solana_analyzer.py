@@ -5,6 +5,7 @@ Solana Network Decentralization Analyzer v3.18
 Changes in v3.18.1 (2026-12-25):
 - metrics.providers.<name>.logo only when the file is on R2, null otherwise,
   with ?v= and the start of its checksum like record.logo.
+- a halt of the cluster that is over is written down for halts.json.
 - endpoint.shared: every region of the service leads to the same servers, so
   it is not a server per region. Since 2026-12-08 all ntp.<region>.jito.wtf
   names are time.google.com: 32 records for 4 servers became 8, without a
@@ -1079,6 +1080,7 @@ CHAIN_PERF_SAMPLES = 1
 # share of stake that does not vote. Alpenglow: from 20% on blocks need two rounds to be final, from 40% they
 # are not finalized at all (v3.14, was 33.4 everywhere). TowerBFT: a third, no supermajority for finality
 CHAIN_DEGRADED_DELINQUENT_PCT = {"alpenglow": 20.0, "tower": 33.4}
+HALT_MIN_SECONDS = 600                 # v3.18.1: a shorter stop is not written down
 CHAIN_DEGRADED_LAG_SLOTS = 1000        # processed minus finalized; ~32 on Tower, ~1 on Alpenglow
 
 # v3.13: agave master feature catalog (pubkey -> description) for gates the
@@ -3929,16 +3931,15 @@ class SolanaNetworkAnalyzer:
         else:
             status = "unknown"
 
-        halt = self.api_cache.get("chain_halt", self.cluster, 30 * 86400)
+        halt = self.api_cache.get("chain_halt", self.cluster, 30 * 86400) or {}
         if status == "halted":
-            if not halt or not halt.get("since"):
-                halt = {"since": datetime.now(timezone.utc).isoformat()}
-                self.api_cache.set("chain_halt", self.cluster, halt)
-            halted_since = halt["since"]
-        else:
-            if halt and halt.get("since"):
-                self.api_cache.set("chain_halt", self.cluster, {"since": None})
-            halted_since = None
+            halt = {"since": halt.get("since") or datetime.now(timezone.utc).isoformat(), "epoch": halt.get("epoch") or self.current_epoch,
+                    "offline_max_pct": max(halt.get("offline_max_pct") or 0, delinquent_pct or 0)}
+            self.api_cache.set("chain_halt", self.cluster, halt)
+        elif moving and halt.get("since"):       # v3.18.1: "unknown" does not end a halt, only blocks do
+            self._remember_halt(halt)
+            self.api_cache.set("chain_halt", self.cluster, {"since": None})
+        halted_since = halt["since"] if status == "halted" else None
 
         logger.info(f"🚦 Cluster status: {status} (rpcs checked {checked}, moving {len(moving)}, stale {len(stale)}; "
                     f"stake in gossip {stake_in_gossip}%, delinquent {delinquent_pct}%)")
@@ -3954,6 +3955,26 @@ class SolanaNetworkAnalyzer:
             "rpc_disagreement": disagreement,
             "snapshot_rpc_stale": bool(moving) and self.cluster_url in stale,
         }
+
+    def _remember_halt(self, halt):
+        """v3.18.1: a halt that is over goes to <data_dir>/halts/<cluster>.json, epochs.py publishes the list."""
+        start, end = datetime.fromisoformat(halt["since"]).timestamp(), time.time()
+        if end - start < HALT_MIN_SECONDS:
+            return
+        path = os.path.join(self.data_dir, "halts", f"{self.cluster}.json")
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            rows = []
+            if os.path.exists(path):
+                with open(path) as f:
+                    rows = json.load(f)
+            rows.append({"start": round(start), "end": round(end), "minutes": round((end - start) / 60), "epoch": halt.get("epoch"),
+                         "offline_max_pct": halt.get("offline_max_pct"), "seen_by": "blocks"})
+            with open(path + ".tmp", "w") as f:
+                json.dump(rows, f)
+            os.replace(path + ".tmp", path)
+        except Exception as e:
+            logger.warning(f"The halt since {halt['since']} was not written down: {type(e).__name__}: {e}")
 
     def _providers_map(self):
         """v3.12: {provider: {asns, tags, website, incidents, logo}} for every

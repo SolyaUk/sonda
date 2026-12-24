@@ -1,0 +1,144 @@
+{
+ "mainnet-beta": {
+  "halts": [],
+  "genesis": []
+ },
+ "testnet": {
+  "halts": [
+   {
+    "start": 1780421760,
+    "end": 1780430100,
+    "minutes": 138,
+    "epoch": 967,
+    "offline_max_pct": 9.0,
+    "seen_by": "blocks"
+   },
+   {
+    "start": 1781517600,
+    "end": 1781557020,
+    "minutes": 657,
+    "epoch": 974,
+    "offline_max_pct": 27.1,
+    "seen_by": "silence"
+   },
+   {
+    "start": 1784691480,
+    "end": 1784786160,
+    "minutes": 1237,
+    "epoch": 993,
+    "offline_max_pct": 87.7,
+    "seen_by": "parts"
+   },
+   {
+    "start": 1788864900,
+    "end": 1789398540,
+    "minutes": 8894,
+    "epoch": 1031,
+    "offline_max_pct": 39.5,
+    "seen_by": "blocks"
+   },
+   {
+    "start": 1793016000,
+    "end": 1793051700,
+    "minutes": 595,
+    "epoch": 1070,
+    "offline_max_pct": 21.1,
+    "seen_by": "blocks"
+   },
+   {
+    "start": 1796043720,
+    "end": 1796101440,
+    "minutes": 962,
+    "epoch": 1102,
+    "offline_max_pct": 20.4,
+    "seen_by": "blocks"
+   }
+  ],
+  "genesis": []
+ },
+ "devnet": {
+  "halts": [
+   {
+    "start": 1781884560,
+    "end": 1781898120,
+    "minutes": 120,
+    "epoch": 1089,
+    "offline_max_pct": 1.9,
+    "seen_by": "silence"
+   }
+  ],
+  "genesis": []
+ },
+ "alpenglow-community": {
+  "halts": [
+   {
+    "start": 1779990000,
+    "end": 1780039980,
+    "minutes": 833,
+    "epoch": 38,
+    "offline_max_pct": 8.2,
+    "seen_by": "blocks"
+   },
+   {
+    "start": 1780684740,
+    "end": 1780939620,
+    "minutes": 4248,
+    "epoch": 12,
+    "offline_max_pct": 26.2,
+    "seen_by": "blocks"
+   },
+   {
+    "start": 1788115920,
+    "end": 1788373800,
+    "minutes": 4298,
+    "epoch": 21,
+    "offline_max_pct": 100.0,
+    "seen_by": "parts"
+   },
+   {
+    "start": 1788541920,
+    "end": 1788550560,
+    "minutes": 144,
+    "epoch": 14,
+    "offline_max_pct": 100.0,
+    "seen_by": "blocks"
+   },
+   {
+    "start": 1788853260,
+    "end": 1788896880,
+    "minutes": 728,
+    "epoch": 24,
+    "offline_max_pct": 45.8,
+    "seen_by": "blocks"
+   },
+   {
+    "start": 1789152060,
+    "end": 1789178160,
+    "minutes": 435,
+    "epoch": 47,
+    "offline_max_pct": 36.0,
+    "seen_by": "blocks"
+   },
+   {
+    "start": 1796072760,
+    "end": 1796308140,
+    "minutes": 3924,
+    "epoch": 924,
+    "offline_max_pct": 12.1,
+    "seen_by": "blocks"
+   }
+  ],
+  "genesis": [
+   1780393860,
+   1783377300,
+   1785956340,
+   1787900400,
+   1788373800,
+   1788550560,
+   1791485940,
+   1792162140,
+   1792511340,
+   1797680940
+  ]
+ }
+}

@@ -517,6 +517,7 @@ data.sonda.network/
 │   │   ├── moves.json               ~350 KB, where every validator was and when it moved
 │   │   ├── record.json              ~400 KB, outages and changes of commission
 │   │   ├── outages.json             ~45 KB, common outages of a provider, steadiness of every place
+│   │   ├── halts.json               Times when the cluster made no blocks, since April 2026
 │   │   ├── endpoints.json           ~35 KB, availability of public endpoints by day, and their outages
 │   │   ├── series/{vote}.json       ~8 KB, stake, performance and commissions of a validator since May 2024
 │   │   ├── index.json               List of the archived snapshots
@@ -590,6 +591,13 @@ Every endpoint is asked once a minute from one server: a TCP connection, an HTTP
 ```
 
 `performance_pct` is 100 for everything that could be earned by voting: until epoch 1063 vote credits compared with the best validator of the epoch, from epoch 1064 (Alpenglow) inflation rewards compared with what the stake and the leader slots of the validator could have earned. The method: [`automation/validator_series.py`](automation/validator_series.py).
+
+```json
+// halts.json: when a cluster made no blocks; genesis = when it began again from the start
+{ "since": "2026-04-24", "halts": [{ "start": 1788864900, "end": 1789398540, "minutes": 8894, "epoch": 1031, "offline_max_pct": 39.5, "seen_by": "blocks" }], "genesis": [] }
+```
+
+`seen_by`: `blocks` = the counters of the cluster stood still, `silence` = it did not answer, `parts` = it stopped more than once in that time, then `minutes` is the time without blocks. Mainnet has had none since we watch.
 
 `not_seen` lists the time in which SONDA itself was not running; it does not count against anybody.
 

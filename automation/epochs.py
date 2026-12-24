@@ -48,6 +48,11 @@ Places (outages.json) also say who came and who went in 90 days, as the differen
 two ends: validators = validators_90d_ago + came_90d - left_90d (now in another place)
 - quit_90d (no longer in the set); null while the record is shorter than that.
 
+halts.json: times when a cluster made no blocks, and the days on which it began again with a new
+genesis. Until December 2026 they were found in our snapshots by hand (halts_past.json): the counter
+of skipped slots stood still, or the cluster did not answer at all, and the epoch lasted longer by
+that time. Since then the analyzer writes them down when it sees every RPC node stand still.
+
 endpoints.json: when block engines, BAM nodes, entrypoints and other public endpoints did not answer,
 see endpoint_history.py.
 
@@ -94,6 +99,7 @@ DAY = 86400
 TOGETHER = 180         # seconds between two validators that go dark together, at least three snapshots
 SAME_EVENT = 3600      # waves at one provider that are closer than this belong to one event
 CITY_MIN, CITY_PCT, PROVIDER_MIN = 3, 33, 7
+HALTS_SINCE = "2026-04-24"        # the first snapshot
 PLACES_DAYS, PLACES_MIN_DAYS = 90, 30      # steadiness of a place: over how long, and who has been there long enough to be asked
 
 Row = namedtuple("Row", "identity ip place stake client delinquent commission mev")
@@ -420,6 +426,16 @@ def chain_outages(cluster):
         return []
 
 
+def halts(cluster, data_dir):
+    """[halts, the newest first], [times of a new genesis]."""
+    past = json.loads((Path(__file__).resolve().parent / "halts_past.json").read_text()).get(cluster) or {"halts": [], "genesis": []}
+    path = Path(data_dir) / "halts" / f"{cluster}.json"
+    seen = json.loads(path.read_text()) if path.exists() else []
+    known = [(h["start"], h["end"]) for h in past["halts"]]
+    new = [h for h in seen if not any(a < h["end"] and h["start"] < b for a, b in known)]
+    return {"since": HALTS_SINCE, "halts": sorted(past["halts"] + new, key=lambda h: -h["start"]), "genesis": sorted(past["genesis"], reverse=True)}
+
+
 def common_outages(cluster, up):
     """outages.json: {"events": [...], "places": [...]}, see the top of this file."""
     dark, staked = {}, [{v for v, r in rows.items() if r.stake} for rows in cluster.rows]
@@ -695,7 +711,8 @@ def main():
         chain = read_chain(out / "commission_chain.json", list(cluster.rows[-1]), mine.get("rpc_urls") or [mine.get("rpc_url")], validator_age)
     up = Uptime(conn, cluster)
     record, outages = cluster.record(up, chain), common_outages(cluster, up)
-    docs = {"trends.json": trends, "moves.json": moves, "record.json": record, "outages.json": outages}
+    docs = {"trends.json": trends, "moves.json": moves, "record.json": record, "outages.json": outages,
+            "halts.json": {"meta": cluster.meta(), **halts(args.cluster, paths["data_dir"])}}
     for name, doc in docs.items():
         save(out / name, doc)
     logger.info(f"{args.cluster}: epochs {cluster.epochs[0]}..{cluster.epochs[-1]}, {len(moves['moves'])} moves, {len(outages['events'])} common outages, shared fate {trends['lines']['shared_fate'][-1]}%")
