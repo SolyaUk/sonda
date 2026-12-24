@@ -103,6 +103,19 @@ Published per validator (`geolocation.measured`: the shortest answer, the city i
 
 Stake whose location is unknown (validators that are down) is published separately and is not counted as a country or a provider.
 
+### What a validator does for the network
+
+A list sorted by stake or by a performance score puts exchanges and private nodes on top. These numbers answer another question: does stake given to this validator make the network harder to stop? They are plain facts, without weights or points.
+
+| Metric | What it is |
+|---|---|
+| **Shared fate** | The share of stake at the same provider or in the same country: everything that would go dark together with this validator. It has happened: in November 2022 one provider took over 20% of Solana's stake offline in a day. The number of the network is the average over stake. Stake given to a validator below the average lowers it, stake given to one above it raises it, exactly |
+| **Time offline** | Minutes and outages in the last 30 and 90 days and since May 2026, from snapshots taken every minute. Checked against vote credits on the chain over 52,000 pairs of validator and epoch |
+| **Record of commission** | When a validator raised its commission or its share of MEV, on mainnet from the chain for up to 512 epochs |
+| **Checks** | Misses less than 1% of votes, at least 99.9% online in 90 days, does not hold its leader slots for too long, takes 10% or less, has a name. Each one is passed, failed, or left open when there is nothing to judge by |
+
+Published per validator (`shared_fate`, `uptime`, `commission_record`, `checks`), per cluster (`metrics.validators.decentralization.shared_fate`, `metrics.validators.checks`) and per epoch since April 2026 (`trends.json`), where every change of shared fate is split into three parts: validators that moved, stake that was delegated somewhere else, validators that came and left.
+
 ### Infrastructure Intelligence
 
 | Source | Data |
@@ -154,7 +167,7 @@ sonda/
 │   ├── split_history.py            Splits history into per-validator files
 │   ├── r2_upload.py                Cloudflare R2 upload (multi-mode)
 │   ├── timeseries.py               SQLite state tracking, event detection
-│   ├── epochs.py                   Trends, moves and the archive of epochs
+│   ├── epochs.py                   Trends, moves, records and the archive of epochs
 │   ├── vote_watch.py               Missed votes and share in finalization, every 20 s
 │   ├── pq_watch.py                 Post-quantum signatures in recent blocks
 │   ├── geo_watch.py                Locations of validators proven by ping
@@ -482,6 +495,7 @@ data.sonda.network/
 │   ├── mainnet-beta/
 │   │   ├── trends.json              ~200 KB, one number per epoch since April 2026
 │   │   ├── moves.json               ~350 KB, where every validator was and when it moved
+│   │   ├── record.json              ~400 KB, outages and changes of commission
 │   │   ├── index.json               List of the archived snapshots
 │   │   └── 5eykt4Us/epoch-N.json.gz Last full snapshot of epoch N
 │   ├── testnet/
@@ -491,9 +505,9 @@ data.sonda.network/
     └── daily/timeseries-YYYY-MM-DD.db.gz  Nightly SQLite backups
 ```
 
-### Epochs: trends and moves
+### Epochs: trends, moves and records
 
-Both files are written again at the start of every epoch. `epochs` and `dates` are the axis; every list next to them has one value per epoch.
+The files are written again at the start of every epoch. `epochs` and `dates` are the axis; every list next to them has one value per epoch.
 
 ```json
 // trends.json
@@ -509,7 +523,15 @@ Both files are written again at the start of every epoch. `epochs` and `dates` a
   "moves": [{ "epoch": 1045, "vote": "HwcVgFSg...", "identity": "...", "from": 0, "to": 1, "stake_pct": 0.032, "returns": false }],
   "stays": { "HwcVgFSg...": [[977, 1044, 0], [1045, null, 1]] }
 }
+
+// record.json: the last 50 outages as [start, minutes], changes of commission as [epoch, from, to]
+{
+  "not_seen": [[1797638944, 701]],
+  "validators": { "HwcVgFSg...": { "uptime": {}, "outages": [], "commission_record": {}, "commission": [[639, 7, 0]], "mev_commission": [[640, 100, 5]] } }
+}
 ```
+
+`not_seen` lists the time in which SONDA itself was not running; it does not count against anybody.
 
 A move needs a new address, a new provider or city, and at least two epochs in both places. Validators that switch to a spare server and come back are not counted, and a database that corrects itself about an old address is not a move. The method: [`automation/epochs.py`](automation/epochs.py).
 
@@ -528,6 +550,7 @@ A move needs a new address, a new provider or city, and at least two epochs in b
 | Validator age, stake pool ranks | Live | Age on all clusters, pool ranks on mainnet |
 | Missed votes, share in finalization | Live | All clusters, in the public JSON |
 | Trends, moves, archive of epochs | Live | Every epoch since April 2026, in the public JSON |
+| Shared fate, time offline, checks | Live | All clusters, in the public JSON; record of commission on mainnet |
 | systemd service | Live | 4 workers, auto-restart, daily log rotation |
 | Cloudflare R2 publishing | Live | data.sonda.network, public read |
 | Telegram notifications | Live | Debug bot (private) + SONDA Network Events (public) |

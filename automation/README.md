@@ -47,9 +47,12 @@ python3 geo_watch.py --ip 64.130.37.11 --at 50.11,8.68
   for rollback detection, builds epoch summaries when epoch wraps.
 - **`epochs.py`** - after a start and at the beginning of every epoch. Writes
   `trends.json` (stake by country, provider, city and client, concentration,
-  adoption) and `moves.json` (where every validator was, when it moved, with how
-  much stake) from the database, archives the last full snapshot of the finished
-  epoch, uploads all of it to `epochs/<cluster>/`.
+  adoption, shared fate), `moves.json` (where every validator was, when it moved,
+  with how much stake) and `record.json` (time offline, changes of commission;
+  the analyzer puts the short form on every validator) from the database, archives
+  the last full snapshot of the finished epoch, uploads all of it to
+  `epochs/<cluster>/`. On mainnet it reads the ValidatorHistory account of every
+  new validator once.
 - **`telegram.py`** — sends events to debug (private) and public Telegram
   channels based on `config.yaml` settings.
 
