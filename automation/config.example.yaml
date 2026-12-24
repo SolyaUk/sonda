@@ -16,7 +16,12 @@ clusters:
   # Keep the chain short (2-3 URLs). The old single `rpc_url` key still works.
   #
   # vote_watch.py and pq_watch.py use the same chain, one getVoteAccounts call
-  # every 20 seconds per cluster. `watch: false` turns them off for a cluster.
+  # every 20 seconds per cluster, nodes without an API key first. `watch: false`
+  # turns them off for a cluster.
+  #
+  # A cycle makes about 13 RPC calls. With the intervals below mainnet and devnet
+  # together need some 21 thousand Helius credits a day; the free plan gives
+  # 33 thousand (1M a month). When they run out, the next URL takes over.
   mainnet-beta:
     interval: 60
     rpc_urls:

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-vote_watch.py - missed votes and share in finalization, for every validator (v1.1, 2026-12-24)
+vote_watch.py - missed votes and share in finalization, for every validator (v1.2, 2026-12-24)
 
 Under Alpenglow a vote is paid in lamports, in proportion to stake. Vote credits
 therefore tell how big a validator is, and say nothing about how well it votes.
@@ -283,7 +283,9 @@ class Watch(threading.Thread):
 
     def __init__(self, cluster, rpc_urls, data_dir, stop, poll_s, persist=True):
         super().__init__(name=f"{self.name_}-{cluster}", daemon=True)
-        self.cluster, self.urls, self.stop, self.poll_s, self.persist = cluster, list(rpc_urls), stop, poll_s, persist
+        # RPC nodes that need no key go first: a sample every 20 s is 4,300 calls a day, too many for a plan with a limit
+        self.cluster, self.urls = cluster, sorted(rpc_urls, key=lambda url: "?" in url)
+        self.stop, self.poll_s, self.persist = stop, poll_s, persist
         self.dir = os.path.join(data_dir, "watch")
         self.path = os.path.join(self.dir, f"{cluster}_{self.name_}.json")
         self.active, self.since_primary = 0, time.time()
