@@ -2,6 +2,20 @@
 """
 Solana Network Decentralization Analyzer v3.14
 ==============================================
+Changes in v3.14.2 (2026-12-24):
+- IBRL from /ibrl_slot_time of the BAM explorer. The per-block score that was
+  published until now ended with TowerBFT at epoch 1063 (blocks of Alpenglow have
+  no vote transactions), and the old address kept answering with October numbers.
+  record.ibrl {epoch, ibrl_score, slot_time_score, avg_slot_time_ms,
+  median_block_build_ms, raw_excess_ms, blocks, skipped_slots, windows,
+  slow_windows, flagged, mean_flag, slow_flag, low_sample}; build_time_score,
+  vote_packing_score and non_vote_packing_score are gone.
+- metrics.bam.ibrl_aggregates on the new fields, metrics.bam.ibrl_summary {epoch,
+  scored, ibrl_score, median_slot_time_ms, flagged, flagged_stake_pct,
+  slow_windows_pct}.
+- Scores more than 3 epochs old are not published: a source that stops must not
+  look alive.
+
 Changes in v3.14.1 (2026-12-24):
 - geolocation.measured.from: the city of the closest probe, which may be a
   neighbour of the published one (a node of OVHcloud in Limburg an der Lahn is
@@ -357,7 +371,7 @@ MALBEC_PAGE_SIZE = 100   # max items per page for paginated endpoints
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.14.1"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.14.2"   # published in every snapshot; raise it with every change of the data
 
 CLUSTER_URLS = {
     "mainnet-beta": "https://api.mainnet-beta.solana.com",
@@ -679,11 +693,7 @@ class NodeInfo:
     bam_node: Optional[str] = None
     bam_region: Optional[str] = None
     # IBRL scores
-    ibrl_score: Optional[float] = None
-    ibrl_build_time_score: Optional[float] = None
-    ibrl_vote_packing_score: Optional[float] = None
-    ibrl_non_vote_packing_score: Optional[float] = None
-    ibrl_median_block_build_ms: Optional[int] = None
+    ibrl: Optional[dict] = None             # v3.14.2: IBRL_FIELDS of the last finished epoch
     # Flags
     is_validator: bool = False
     is_rpc: bool = False
@@ -1042,6 +1052,9 @@ CONTINENTS = {"EU": "Europe", "NA": "North America", "AS": "Asia", "SA": "South 
 
 GEO_MEASURED_FILE = "geo_measured.yaml"  # v3.13.8: next to this file
 GEO_WATCH_FILE = "geo.json"              # v3.14: automation/geo_watch.py, in WATCH_DIR, one file for all clusters
+IBRL_FIELDS = ("epoch", "ibrl_score", "slot_time_score", "avg_slot_time_ms", "median_block_build_ms", "raw_excess_ms",
+               "blocks", "skipped_slots", "windows", "slow_windows", "flagged", "mean_flag", "slow_flag", "low_sample")
+IBRL_MAX_AGE = 3                         # epochs; older scores are not published
 SAME_PLACE_KM = 60                       # a city with its suburbs, NEAR_KM in geo_watch.py
 
 # v3.13 step 4: which DoubleZero environment serves which Solana cluster.
@@ -1938,7 +1951,7 @@ class SolanaNetworkAnalyzer:
         self.geo_data: Dict[str, GeolocationData] = {}
         self.geo_discrepancies = []
         self.validator_data = {}; self.trillium_data = {}; self.cluster_health = {}
-        self.bam_nodes_api = []; self.bam_validators_api = {}; self.bam_ibrl_api = {}
+        self.bam_nodes_api = []; self.bam_validators_api = {}; self.bam_ibrl_api = {}; self.ibrl_epoch = None
         self.bam_stake_api = {}; self.bam_api_available = False
         self.dz_multicast_groups = []
         self.dz_publishers_by_ip = {}     # client_ip -> [group_codes]
@@ -2005,6 +2018,7 @@ class SolanaNetworkAnalyzer:
         self._fetch_validator_age()  # v3.13 step 2: JIP-25 age, non-critical
         self._attach_pool_ranks()    # v3.13 step 3: pools_cache.json, non-critical
         self._attach_votes()         # v3.13 step 7: watch/<cluster>_votes.json, non-critical
+        self._drop_old_ibrl()        # v3.14.2
         self._fetch_features()
         self._fetch_chain_vitals()  # v3.11, non-critical
         # v3.10: BLS pubkeys on every cluster (VAT is active on mainnet and
@@ -2725,21 +2739,22 @@ class SolanaNetworkAnalyzer:
                     self.bam_validators_api[pk] = v
             logger.info(f"  ✅ BAM validators: {len(self.bam_validators_api)}")
 
-        # 3. /ibrl_validators — IBRL scores
-        ibrl_data = self.api_cache.get("bam_ibrl", "default", API_TTL["bam_ibrl"])
+        # 3. /ibrl_slot_time: how long validators hold their leader slots (v3.14.2).
+        # The per-block score of /ibrl_validators ended with TowerBFT at epoch 1063.
+        def _scores(d):
+            rows = d.get("data") if isinstance(d, dict) else None
+            return isinstance(rows, list) and bool(rows) and isinstance(d.get("epoch"), int)
+        ibrl_data = self.api_cache.get("bam_ibrl_slot_time", "default", API_TTL["bam_ibrl"])
         if ibrl_data is None:
-            ibrl_data = _bam_get("/ibrl_validators", "IBRL")
-            if ibrl_data: self.api_cache.set("bam_ibrl", "default", ibrl_data)
-        else: logger.info("  📦 BAM IBRL from cache")
-        if ibrl_data:
-            # API returns {"data": [...]} or just [...]
-            entries = ibrl_data.get("data", ibrl_data) if isinstance(ibrl_data, dict) else ibrl_data
-            if isinstance(entries, list):
-                for v in entries:
-                    pk = v.get("identity")
-                    if pk:
-                        self.bam_ibrl_api[pk] = v
-                logger.info(f"  ✅ IBRL scores: {len(self.bam_ibrl_api)}")
+            ibrl_data = _bam_get("/ibrl_slot_time", "IBRL")
+            if _scores(ibrl_data):
+                self.api_cache.set("bam_ibrl_slot_time", "default", ibrl_data)
+            else:                             # the last good answer; how old it may be is decided by its epoch
+                ibrl_data = self.api_cache.get("bam_ibrl_slot_time", "default", 10 ** 9)
+        if _scores(ibrl_data):
+            self.ibrl_epoch = ibrl_data["epoch"]
+            self.bam_ibrl_api = {v["identity"]: v for v in ibrl_data["data"] if v.get("identity")}
+            logger.info(f"  ✅ IBRL scores: {len(self.bam_ibrl_api)} of epoch {self.ibrl_epoch}")
 
         # 4. /bam_stake — total BAM stake
         stake_data = self.api_cache.get("bam_stake", "default", API_TTL["bam_stake"])
@@ -2775,11 +2790,7 @@ class SolanaNetworkAnalyzer:
             # IBRL scores (independent of BAM connection)
             ibrl_v = self.bam_ibrl_api.get(rec.identity_pubkey)
             if ibrl_v:
-                rec.ibrl_score = ibrl_v.get("ibrl_score")
-                rec.ibrl_build_time_score = ibrl_v.get("build_time_score")
-                rec.ibrl_vote_packing_score = ibrl_v.get("vote_packing_score")
-                rec.ibrl_non_vote_packing_score = ibrl_v.get("non_vote_packing_score")
-                rec.ibrl_median_block_build_ms = ibrl_v.get("median_block_build_ms")
+                rec.ibrl = {k: round(v, 2) if isinstance(v, float) else v for k, v in ((k, ibrl_v.get(k)) for k in IBRL_FIELDS)}
 
         logger.info(f"  ✅ BAM applied: {bam_applied} validators, IBRL: {len(self.bam_ibrl_api)}")
 
@@ -4680,10 +4691,11 @@ class SolanaNetworkAnalyzer:
         }
 
         # IBRL aggregates by country/asn/city
-        ibrl_vals = [r for r in all_val if r.ibrl_score is not None and r.ip_address]
+        ibrl_vals = [r for r in all_val if (r.ibrl or {}).get("ibrl_score") is not None and r.ip_address]
         if ibrl_vals:
             m["ibrl_aggregates"] = self._ibrl_aggregates(ibrl_vals)
             m["ibrl_total_validators"] = len(ibrl_vals)
+            m["ibrl_summary"] = self._ibrl_summary(ibrl_vals)
 
         # BAM geo distributions
         if bam_connected:
@@ -4747,8 +4759,8 @@ class SolanaNetworkAnalyzer:
 
     def _ibrl_aggregates(self, ibrl_vals):
         """Calculate average IBRL metrics by country, ASN, city."""
-        fields = ["ibrl_score", "ibrl_build_time_score", "ibrl_vote_packing_score",
-                   "ibrl_non_vote_packing_score", "ibrl_median_block_build_ms"]
+        fields = {"ibrl_score": "avg_ibrl_score", "slot_time_score": "avg_slot_time_score",
+                  "avg_slot_time_ms": "avg_slot_time_ms", "median_block_build_ms": "avg_median_block_build_ms"}
 
         def _avg_group(group_fn):
             groups = defaultdict(list)
@@ -4758,11 +4770,11 @@ class SolanaNetworkAnalyzer:
                     groups[key].append(r)
             result = {}
             for key, recs in sorted(groups.items(), key=lambda x: len(x[1]), reverse=True):
-                agg = {"count": len(recs)}
-                for f in fields:
-                    vals = [getattr(r, f) for r in recs if getattr(r, f) is not None]
+                agg = {"count": len(recs), "flagged": sum(bool(r.ibrl["flagged"]) for r in recs)}
+                for f, name in fields.items():
+                    vals = [r.ibrl[f] for r in recs if r.ibrl[f] is not None]
                     if vals:
-                        agg[f"avg_{f.replace('ibrl_', '')}"] = round(sum(vals) / len(vals), 2)
+                        agg[name] = round(sum(vals) / len(vals), 2)
                 result[key] = agg
             return result
 
@@ -4771,6 +4783,29 @@ class SolanaNetworkAnalyzer:
             "by_asn": _avg_group(lambda r: self.geo_data.get(r.ip_address, GeolocationData(ip="")).asn),  # v3.11: ASN number keys
             "by_city": _avg_group(lambda r: f"{normalize_city(self.geo_data.get(r.ip_address, GeolocationData(ip='')).city)}, {self.geo_data.get(r.ip_address, GeolocationData(ip='')).country_code}"),
         }
+
+    def _ibrl_summary(self, vals):
+        """v3.14.2: the cluster as ibrl.wtf sums it up: the score weighted by leader slots, flagged leaders, slow windows."""
+        n = lambda r, k: r.ibrl[k] or 0
+        slots = lambda r: n(r, "blocks") + n(r, "skipped_slots")
+        stake = sum(r.stake_percentage or 0 for r in vals)
+        times = sorted(n(r, "avg_slot_time_ms") for r in vals)
+        flagged = [r for r in vals if r.ibrl["flagged"]]
+        return {
+            "epoch": self.ibrl_epoch, "scored": len(vals),
+            "ibrl_score": round(sum(r.ibrl["ibrl_score"] * slots(r) for r in vals) / max(1, sum(map(slots, vals))), 2),
+            "median_slot_time_ms": times[len(times) // 2],
+            "flagged": len(flagged),
+            "flagged_stake_pct": round(100 * sum(r.stake_percentage or 0 for r in flagged) / stake, 2) if stake else None,
+            "slow_windows_pct": round(100 * sum(n(r, "slow_windows") for r in vals) / max(1, sum(n(r, "windows") for r in vals)), 2),
+        }
+
+    def _drop_old_ibrl(self):
+        """v3.14.2: a source that stopped must not look alive. Scores appear an hour after the epoch, so 3 epochs is a dead source."""
+        if self.ibrl_epoch is not None and self.current_epoch is not None and self.current_epoch - self.ibrl_epoch > IBRL_MAX_AGE:
+            logger.warning(f"  ⚠️  IBRL scores are of epoch {self.ibrl_epoch}, now it is {self.current_epoch}: not published")
+            for r in self.records:
+                r.ibrl = None
 
     def _cat_metrics(self, records):
         m = {"total": len(records), "unique_ips": len(set(r.ip_address for r in records if r.ip_address))}
@@ -5056,13 +5091,7 @@ class SolanaNetworkAnalyzer:
                 "details": rec.details,  # v6.3 — was missing from output despite being set in _fetch_validator_info
                 "bam_node": rec.bam_node,
                 "bam_region": rec.bam_region,
-                "ibrl": {
-                    "ibrl_score": rec.ibrl_score,
-                    "build_time_score": rec.ibrl_build_time_score,
-                    "vote_packing_score": rec.ibrl_vote_packing_score,
-                    "non_vote_packing_score": rec.ibrl_non_vote_packing_score,
-                    "median_block_build_ms": rec.ibrl_median_block_build_ms,
-                } if any(v is not None for v in [rec.ibrl_score, rec.ibrl_build_time_score]) else None,
+                "ibrl": rec.ibrl,
             })
 
         # DZ fields (ALWAYS present for DZ nodes)

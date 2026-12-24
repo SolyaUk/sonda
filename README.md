@@ -108,7 +108,7 @@ Stake whose location is unknown (validators that are down) is published separate
 | Source | Data |
 |---|---|
 | **DoubleZero** | Device locations, validator connections, multicast groups |
-| **BAM** | Node topology, validator mapping, IBRL performance scores, stake % |
+| **BAM** | Node topology, validator mapping, stake %; IBRL: how long every validator holds its leader slots |
 | **Rakurai** | MEV-optimized validator detection, geo distribution |
 | **Trillium** | Client types, vote latency, slot duration, SFDP status |
 | **Endpoints** | 90+ infrastructure endpoints with per-service reachability checks |
@@ -240,7 +240,7 @@ Not all data changes at the same rate. SONDA caches intelligently.
 | BAM validators, nodes | 2 min | Fast-changing connections |
 | Trillium | 30 min | Updates several times per epoch |
 | Rakurai | 1 hour | Validator list changes slowly |
-| BAM IBRL, stake | 1 hour | Calculated per epoch |
+| BAM IBRL, stake | 1 hour | IBRL appears an hour after the epoch ends; scores older than 3 epochs are not shown |
 | Stake pools | 30 min | Pools rescore from several times per epoch to once in ten epochs |
 | validator-info | 15 min | On-chain names, sites and icons |
 | Geolocation | 7 to 30 days | Adaptive TTL with jitter, separate SQLite DB |
