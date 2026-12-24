@@ -41,7 +41,7 @@ SONDA is built for a specific question: how to make tactical decisions about Sol
 
 **Per-validator and per-datacenter history.** Validators move datacenters. Operators switch to backup nodes. ASNs grow and shrink. SONDA tracks all of this over time, with location history going back to epoch 196 (2021).
 
-**Verified data foundation.** Every IP is checked against four independent geolocation providers (DB-IP, IPInfo, GeoJS, ip-api), with DoubleZero device locations used as protocol-verified ground truth, and corrected by ping measurements where all of them are wrong. Without this foundation, every map and metric on top of it would inherit the errors of whichever single source was chosen.
+**Verified data foundation.** Every IP is checked against four independent geolocation providers (DB-IP, IPInfo, GeoJS, ip-api), with DoubleZero device locations used as protocol-verified ground truth. Databases are often wrong about rented servers, so SONDA also proves the location of validators by ping from a public network of probes. Without this foundation, every map and metric on top of it would inherit the errors of whichever single source was chosen.
 
 **Multi-cluster coverage.** Mainnet, testnet, devnet, and `alpenglow-community`, the community cluster where protocol changes run before the public networks. It started with the Alpenglow consensus, which mainnet has been running since epoch 1064, and has been testing post-quantum transaction signatures since December 2026. Each cluster looks very different. SONDA covers all four with the same pipeline.
 
@@ -82,6 +82,14 @@ DB-IP ───── IPInfo ───── GeoJS ───── ip-api (used 
 ```
 
 Each IP receives a confidence score (high, medium, low) based on source agreement. Discrepancies are preserved with full alternatives for audit. Geo overrides from DZ devices automatically correct mislocated carrier IPs.
+
+### Locations proven by ping
+
+No answer comes back faster than light travels in fiber: 1 ms means that a server is at most about 100 km away. A detour only makes the answer longer, so it can hide a right location but never make up a wrong one. SONDA asks probes of different networks near the place that the databases name. If they are not close, it searches the world for probes that are.
+
+A location counts as proven when probes of two different networks in one city get an answer within 2 ms and no other answer contradicts it. Then it wins over every database, and what the database said stays in the record. An answer in 2 ms cannot come from farther than 200 km, and since no route is a straight line, in practice the server is in that city or right next to it. A suburb and its city are one place here.
+
+Published per validator (`geolocation.measured`: shortest answer, number of networks, date) and per cluster (`metrics.validators.location_check`: proven locations, their share of stake, how many the databases had wrong). Every location is measured again once a week. The method: [`automation/geo_watch.py`](automation/geo_watch.py). Probes: [Globalping](https://globalping.io/).
 
 ### Decentralization Metrics
 
@@ -134,7 +142,7 @@ sonda/
 │   ├── endpoints.yaml              Infrastructure endpoint configuration
 │   ├── dc_overrides.yaml           Hosting provider registry (names, sites, status pages)
 │   ├── geo_overrides.yaml          DZ-verified location overrides
-│   ├── geo_measured.yaml           Locations measured by ping, where databases are wrong
+│   ├── geo_measured.yaml           Locations measured by ping and checked by hand
 │   └── README.md                   Detailed usage and reference
 │
 ├── automation/                     Orchestration and pipeline glue
@@ -146,6 +154,7 @@ sonda/
 │   ├── timeseries.py               SQLite state tracking, event detection
 │   ├── vote_watch.py               Missed votes and share in finalization, every 20 s
 │   ├── pq_watch.py                 Post-quantum signatures in recent blocks
+│   ├── geo_watch.py                Locations of validators proven by ping
 │   ├── pools_fetch.py              Stake pool ranks and on-chain pool stake
 │   ├── dc_logos.py                 Hosting provider logos
 │   ├── telegram.py                 Public and debug bot notifications
@@ -479,6 +488,7 @@ data.sonda.network/
 | Real-time analyzer | Live | Running every 60s (mainnet, alpenglow-community), 300s (testnet, devnet) |
 | Historical collector | Complete | Initial pull done April 2026; re-runnable for gap fills |
 | Multi-source geolocation | Live | DB-IP Starter plan + IPInfo + GeoJS + ip-api |
+| Locations proven by ping | Live | All clusters, every address once a week |
 | Cluster rollback detection | Live | Three-type detection deployed May 2026 with Alpenglow integration |
 | BLS pubkey tracking | Live | All clusters |
 | Validator age, stake pool ranks | Live | Age on all clusters, pool ranks on mainnet |

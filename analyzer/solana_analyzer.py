@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
 """
-Solana Network Decentralization Analyzer v3.13
+Solana Network Decentralization Analyzer v3.14
 ==============================================
+Changes in v3.14.0 (2026-12-24):
+- Locations of all validators are checked by ping (automation/geo_watch.py).
+  geolocation.measured on every proven one; when the databases name another
+  place, the proven one is published and theirs moves to discrepancy_alternatives.
+- metrics.validators.location_check {online, proven, proven_stake_pct, corrected,
+  corrected_stake_pct}.
+
 Changes in v3.13.9 (2026-12-24):
 - 13 RPC calls in a cycle instead of 25, so mainnet and devnet fit into the free
   plan of the RPC provider. Feature gates are read every 10 minutes and at the
@@ -336,7 +343,7 @@ MALBEC_PAGE_SIZE = 100   # max items per page for paginated endpoints
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.13.9"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.14.0"   # published in every snapshot; raise it with every change of the data
 
 CLUSTER_URLS = {
     "mainnet-beta": "https://api.mainnet-beta.solana.com",
@@ -1018,6 +1025,8 @@ FINALITY_RARE_PCT = 20.0                 # "rarely in the final certificate"
 CONTINENTS = {"EU": "Europe", "NA": "North America", "AS": "Asia", "SA": "South America", "OC": "Oceania", "AF": "Africa"}
 
 GEO_MEASURED_FILE = "geo_measured.yaml"  # v3.13.8: next to this file
+GEO_WATCH_FILE = "geo.json"              # v3.14: automation/geo_watch.py, in WATCH_DIR, one file for all clusters
+SAME_PLACE_KM = 60                       # a city with its suburbs, NEAR_KM in geo_watch.py
 
 # v3.13 step 4: which DoubleZero environment serves which Solana cluster.
 # Alpenglow validators join the DZ mainnet environment with their alpenglow
@@ -1803,6 +1812,12 @@ def save_geo_overrides(path, overrides_dict):
         logger.info(f"  💾 Saved {len(entries)} geo overrides to {path}")
     except Exception as e:
         logger.warning(f"⚠️  geo_overrides save: {e}")
+
+def distance_km(a, b):
+    """Between two (latitude, longitude) points, along the surface."""
+    (la1, lo1), (la2, lo2) = (map(math.radians, a), map(math.radians, b))
+    x = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
+    return 12742 * math.asin(min(1.0, math.sqrt(x)))
 
 def load_measured_locations(path):
     """v3.13.8: geo_measured.yaml -> [(network, entry)], the most specific network first."""
@@ -4345,17 +4360,39 @@ class SolanaNetworkAnalyzer:
         if applied or unresolved:
             logger.info(f"🗺️  Geo overrides: {', '.join(parts)}")
 
+    def _watched_locations(self):
+        """v3.14: {ip: result} of geo_watch.py, {} without the file. A proof stays good for weeks, so its age does not matter."""
+        try:
+            with open(os.path.join(self.data_dir or "", WATCH_DIR, GEO_WATCH_FILE)) as f:
+                return {ip: a for ip, a in json.load(f)["addresses"].items() if a.get("place")}
+        except FileNotFoundError:
+            return {}
+        except Exception as e:
+            logger.warning(f"⚠️  locations by ping: {type(e).__name__}: {e}"); return {}
+
     def _apply_measured_locations(self):
-        """v3.13.8: a location measured by ping wins over what the databases say about the address."""
-        measured = load_measured_locations(os.path.join(os.path.dirname(os.path.abspath(__file__)), GEO_MEASURED_FILE))
+        """v3.13.8: a location measured by ping wins over what the databases say about the address.
+
+        geo_measured.yaml holds what was checked by hand. Since v3.14 geo_watch.py goes over
+        all addresses by itself; of the two the newer measurement counts. It proves a city, not
+        a district, so a suburb in the database is not a mistake.
+        """
+        by_hand = load_measured_locations(os.path.join(os.path.dirname(os.path.abspath(__file__)), GEO_MEASURED_FILE))
+        watched = self._watched_locations()
         moved = 0
-        for ip, geo in self.geo_data.items() if measured else ():
+        for ip, geo in self.geo_data.items() if by_hand or watched else ():
             addr = ipaddress.ip_address(ip)
-            e = next((e for net, e in measured if addr in net), None)
-            if not e:
+            e, w = next((e for net, e in by_hand if addr in net), None), watched.get(ip)
+            if w and (not e or w["checked"] >= str(e["checked"])):
+                e = {"region": "", **w["place"], **{k: w[k] for k in ("rtt_ms", "networks", "checked")}}
+                same = geo.latitude is not None and geo.longitude is not None and \
+                    distance_km((geo.latitude, geo.longitude), (e["latitude"], e["longitude"])) <= SAME_PLACE_KM
+            elif e:
+                same = (geo.country_code, normalize_city(geo.city)) == (e["country_code"], e["city"])
+            else:
                 continue
             geo.sources["_measured"] = {"rtt_ms": e["rtt_ms"], "networks": e["networks"], "checked": str(e["checked"])}
-            if (geo.country_code, normalize_city(geo.city)) != (e["country_code"], e["city"]):
+            if not same:
                 before = {"country": geo.country_code, "city": geo.city, "region": geo.region, "latitude": geo.latitude,
                           "longitude": geo.longitude, "org": geo.asn_name, "asn": geo.asn}
                 geo.discrepancy_alternatives = {**(geo.discrepancy_alternatives or {}), geo.primary_source: before}
@@ -4725,6 +4762,12 @@ class SolanaNetworkAnalyzer:
             "methods": dict(Counter(r.age_method for r in all_val if r.age_method)),
             "median_age_epochs": ages[len(ages) // 2] if ages else None,
         }
+        # v3.14: how many locations are proven by ping, and how many of these the databases had wrong
+        proven = [r for r in online if r.ip_address in self.geo_data and self.geo_data[r.ip_address].sources.get("_measured")]
+        fixed = [r for r in proven if self.geo_data[r.ip_address].primary_source == "ping"]
+        share = lambda rs: round(sum(r.stake_percentage or 0 for r in rs), 2)
+        m["location_check"] = {"online": len(online), "proven": len(proven), "proven_stake_pct": share(proven),
+                               "corrected": len(fixed), "corrected_stake_pct": share(fixed)}
 
         sc, sa, sci, spv = defaultdict(float), defaultdict(float), defaultdict(float), defaultdict(float)
         vs = []
