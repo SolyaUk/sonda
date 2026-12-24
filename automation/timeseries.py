@@ -927,6 +927,8 @@ class TimeSeries:
                 "client": r.get("client_type", ""),
                 "version": r.get("version", ""),
                 "delinquent": r.get("delinquent", False),
+                "commission": r.get("commission"),
+                "mev_commission": r.get("mev_commission"),
                 **({"measured": True} if geo.get("measured") else {}),
             })
 
