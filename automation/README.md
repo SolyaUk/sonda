@@ -53,6 +53,12 @@ python3 geo_watch.py --ip 64.130.37.11 --at 50.11,8.68
   the last full snapshot of the finished epoch, uploads all of it to
   `epochs/<cluster>/`. On mainnet it reads the ValidatorHistory account of every
   new validator once.
+- **`pools_fetch.py`** - every 30 minutes, mainnet. Ranks, funded places and stake of
+  Jito, xSHIN, SOL Strategies and JPool into `pools_cache.json`. What a pool keeps
+  on chain is read from the chain: the scores and shares of Jito come from the
+  account of its steward program, the stake of all four from their validator lists.
+  Once an epoch it also applies the rules of the steward itself
+  (**`steward_rules.py`**): why a score is zero and what the next scoring would say.
 - **`validator_logos.py`** - once a day. Loads the logos that validators publish in
   their validator-info, turns them into 96x96 PNG and uploads them to
   `assets/validators/`, so that a visitor's browser does not have to ask 275

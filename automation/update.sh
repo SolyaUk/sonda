@@ -253,7 +253,7 @@ worker() {
   if [ "$mode" = back ]; then git -C "$REPO" reset -q --keep "$new"; else git -C "$REPO" merge -q --ff-only "$new"; fi \
     || fail "git could not switch to $NEW7" "Nothing was changed."
   if ! git -C "$REPO" diff --quiet "$old" "$new" -- automation/pools_fetch.py; then
-    if (cd "$REPO/automation" && "$PY" pools_fetch.py --config "$CONFIG" > "$RUN/pools.log" 2>&1); then say "  pool cache refreshed"
+    if (cd "$REPO/automation" && "$PY" pools_fetch.py --config "$CONFIG" --only jito,shinobi,solstrategies,jpool_perf,stake > "$RUN/pools.log" 2>&1); then say "  pool cache refreshed"
     else say "  pool cache not refreshed, the service will try again in 30 minutes"; fi
   fi
   say "  restarting (the current cycle is allowed to finish, up to 3 minutes)"

@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
 """
-pools_fetch.py - performance stake pool ranks and pool stake for SONDA (v1.2, 2026-12-24)
+pools_fetch.py - performance stake pool ranks and pool stake for SONDA (v1.4, 2026-12-24)
 
 Writes <paths.data_dir>/pools_cache.json, which the analyzer (v3.13 step 3)
 glues onto validator records as `pool_ranks` and into `metrics.pools`.
 Run by run_sonda.py every 30 minutes (and by hand).
 
 Sources (mainnet only):
-  jito          Jito kobe steward_events ScoreComponents. The steward scores
-                validators only at the start of its cycle (every few epochs),
-                so the latest scored epoch is found first (query without
-                `epoch`), then all events of that epoch are read with one
-                large `limit` (the API's `page` parameter returns nothing).
-                Rank = position by (score desc, raw_score desc); eligible =
-                score > 0.
+  jito          the steward's own account on chain: scores, raw scores and
+                shares of the running cycle, by position in the pool's
+                ValidatorList (both read in one call). Scored once a cycle,
+                every ten epochs. Rank = position by (score desc, raw_score
+                desc); eligible = score > 0.
+  check         why a score is zero, and what the next scoring of Jito would say
+                if it ran today: steward_rules.py on the ValidatorHistory
+                accounts of all validators, once an epoch.
   shinobi       xSHIN pool files https://xshin.fi/data/pool/<ts>/pool.bin,
                 non_pool_voters.bin, overview.bin (bincode, versions 0..3;
                 layout ported from 1000xsh/xshin-data xshin.js, version 3 from
@@ -32,6 +33,18 @@ Sources (mainnet only):
 
 Every source is independent: on an error the previous cache entry of that
 source is kept (with an `error` field) and the rest is refreshed.
+
+v1.4:
+  check         new. The program keeps no reasons, and the API with its events
+                is not needed for them any more.
+
+v1.3:
+  jito          read from the chain. The event API had no scores after epoch
+                1110 although the steward scored again in epoch 1120, so for
+                days the ranks were those of the cycle before. New: in_set (has
+                a share of the pool in this cycle), places = validators with a
+                share now, steward.next_cycle_epoch and next_places (the
+                parameter that the next scoring will use).
 
 v1.2:
   shinobi       file version 3 (Shinobi Frontier Pool): one more f64, the
@@ -56,10 +69,9 @@ v1.2:
                 Jito and JPool keep about 1 SOL on accounts they do not fund.
 
 v1.1: "places" per pool (how many validators the pool funds right now):
-  jito          num_delegation_validators from the on-chain steward Config
-                (jitoVjT9jRUyeXHzvCwzPgHj7yWNRhLcUoXtes4wtjv; layout from
-                stakenet programs/steward/src/state/parameters.rs), plus
-                num_epochs_between_scoring and minimum_voting_epochs
+  jito          see v1.3 above; the parameters of the next scoring come from
+                the steward Config (layout from stakenet
+                programs/steward/src/state/parameters.rs)
   shinobi       see v1.2 above
   solstrategies validators with stake in the on-chain list
   jpool_perf    validators with a performance stake pot; per validator
@@ -67,7 +79,7 @@ v1.1: "places" per pool (how many validators the pool funds right now):
 
 Usage:
   pools_fetch.py --config /home/solya/sonda/automation/config.yaml [--out PATH]
-                 [--only jito,shinobi,solstrategies,jpool_perf,stake] [--force]
+                 [--only jito,shinobi,solstrategies,jpool_perf,stake,check] [--force]
                  [--dry-run] [--rpc URL]
 """
 import argparse
@@ -84,16 +96,18 @@ from datetime import datetime, timezone
 import requests
 import yaml
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "analyzer"))
+import steward_rules
+import validator_age
+
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("pools_fetch")
 
 CACHE_VERSION = 1
 CACHE_FILE = "pools_cache.json"
-UA = {"User-Agent": "SONDA pools_fetch/1.2 (sonda.network)"}
+UA = {"User-Agent": "SONDA pools_fetch/1.4 (sonda.network)"}
 HTTP_TIMEOUT = 60
 
-KOBE_EVENTS = "https://kobe.mainnet.jito.network/api/v1/steward_events"
-KOBE_LIMIT = 5000
 XSHIN_BASE = "https://xshin.fi/data/pool"
 XSHIN_MAX_VERSION = 3      # pool.bin and non_pool_voters.bin; a newer one stops the source instead of being misread
 STAKEWIZ_URL = "https://api.stakewiz.com/validators"
@@ -101,6 +115,13 @@ SVT_JPOOL = "https://api.validators.svt.one/jpool-scores/{epoch}?select=actualSt
 
 SPL_STAKE_POOL_PROGRAM = "SPoo1Ku8WFXoNDMHPsrGSTSG1Y47rzgn41SLUNakuHy"
 STEWARD_CONFIG = "jitoVjT9jRUyeXHzvCwzPgHj7yWNRhLcUoXtes4wtjv"   # JitoSOL steward Config (stakenet README)
+STEWARD_STATE = "9BAmGVLGxzqct6bkgjWmKSv3BFB6iKYXNBQp8GWG1LDY"    # its StewardStateAccountV2
+STEWARD_PROGRAM = "Stewardf95sJbmtcZsyagb2dg4Mo8eVQho8gpECvLx8"
+CLUSTER_HISTORY = "2FC547gLsf91DH83Ajs8xU32V18gNz5NEvdkSSptZ7t7"  # ClusterHistory of the validator history program
+STEWARD_STATE_SIZE = 182616
+STEWARD_MAX = 5000                            # MAX_VALIDATORS, the length of every array in the state
+STEWARD_SCORING = (0, 1)                      # state tags ComputeScores and ComputeDelegations: the arrays are half done
+EPOCH_SLOTS = 432000                          # mainnet, every epoch since genesis
 STEWARD_PARAMS_OFF = 8 + 5 * 32 + 313 * 8     # discriminator, five pubkeys, LargeBitMask(20000 bits)
 STEWARD_LAYOUT = {   # offset inside Parameters (repr(C)), struct format
     "epoch_credits_range": (2, "<H"), "num_delegation_validators": (32, "<I"),
@@ -131,6 +152,15 @@ def b58encode(b):
         n, r = divmod(n, 58)
         out = _B58[r] + out
     return "1" * (len(b) - len(b.lstrip(b"\x00"))) + out
+
+
+def clean(e):
+    """An error in words that may be published: `error` of a pool goes into a public file, and the text of a
+    network error contains the address, the address of an RPC node its API key."""
+    if isinstance(e, requests.RequestException):
+        code = getattr(e.response, "status_code", None)
+        return type(e).__name__ + (f" {code}" if code else "")
+    return f"{type(e).__name__}: {str(e)[:160]}"
 
 
 def now_iso():
@@ -367,9 +397,9 @@ class Rpc:
                     raise RuntimeError(j["error"])
                 return j.get("result")
             except Exception as e:
-                last = e
-                logger.warning(f"rpc {method} on {url.split('?')[0]}: {e}")
-        raise RuntimeError(f"{method}: all RPC urls failed: {last}")
+                last = clean(e)
+                logger.warning(f"rpc {method} on {url.split('?')[0]}: {last}")
+        raise RuntimeError(f"{method}: no RPC node answered, the last one: {last}")
 
     def epoch(self):
         return int(self.call("getEpochInfo", [])["epoch"])
@@ -383,56 +413,103 @@ class Rpc:
         b64 = data[0] if isinstance(data, list) else data
         return base64.b64decode(b64 or ""), v.get("owner")
 
+    def accounts_raw(self, pubkeys):
+        """v1.3: several accounts as they were at one slot."""
+        res = self.call("getMultipleAccounts", [pubkeys, {"encoding": "base64"}], timeout=120)
+        return [(base64.b64decode(v["data"][0]), v["owner"]) if v else (None, None) for v in res["value"]]
+
 
 # ---------------------------------------------------------------------------
 # Sources
 # ---------------------------------------------------------------------------
-def fetch_jito(prev, force):
-    """Latest ScoreComponents epoch, all its events, ranked."""
-    r = requests.get(KOBE_EVENTS, params={"event_type": "ScoreComponents", "limit": 1}, timeout=HTTP_TIMEOUT, headers=UA)
-    r.raise_for_status()
-    ev = (r.json().get("events") or [])
-    if not ev:
-        raise RuntimeError("no ScoreComponents events at all")
-    latest_epoch = int(ev[0]["epoch"])
-    if prev and prev.get("source_epoch") == latest_epoch and not force and prev.get("ranked"):
-        logger.info(f"jito: epoch {latest_epoch} already cached ({len(prev['ranked'])} ranked)")
+def parse_steward_state(raw, votes):
+    """v1.3: the running cycle from the StewardStateAccountV2 of the Jito steward (stakenet
+    programs/steward/src/state/steward_state.rs). Position i of its arrays is entry i of the pool's
+    ValidatorList, given here as votes. None while the program is scoring: the arrays are half done."""
+    if len(raw) != STEWARD_STATE_SIZE:
+        raise RuntimeError(f"steward state has {len(raw)} bytes, the layout has changed")
+    start_slot, _epoch, next_cycle, scored = struct.unpack_from("<4Q", raw, 142544)
+    added = struct.unpack_from("<H", raw, 142604)[0]
+    if scored + added != len(votes):          # the program checks the same before it changes either of them
+        raise RuntimeError(f"steward state of {scored} + {added} validators, list of {len(votes)}")
+    if struct.unpack_from("<Q", raw, 8)[0] in STEWARD_SCORING:
+        return None
+    scores = struct.unpack_from(f"<{STEWARD_MAX}Q", raw, 40016)
+    shares = struct.unpack_from(f"<{2 * STEWARD_MAX}I", raw, 100016)[::2]     # numerators of the target shares
+    raws = struct.unpack_from(f"<{STEWARD_MAX}Q", raw, 142608)
+    return {"epoch": start_slot // EPOCH_SLOTS, "next_cycle_epoch": next_cycle, "listed": votes,
+            "validators": {votes[i]: (scores[i], raws[i], shares[i] > 0) for i in range(scored)}}
+
+
+def decode_steward_score(raw):
+    """The four tiers of a raw score, highest bits first (encode_validator_score in stakenet score.rs)."""
+    return {"commission_max": 100 - min(100, raw >> 56), "mev_commission_avg": 10000 - min(10000, raw >> 42 & 0x3FFF),
+            "validator_age": raw >> 25 & 0x1FFFF, "vote_credits_avg": raw & 0x1FFFFFF}
+
+
+def fetch_jito(prev, force, rpc):
+    """Scores and shares of the running cycle from the chain (v1.3)."""
+    (state, owner), (vlist, _) = rpc.accounts_raw([STEWARD_STATE, POOLS["jito"][1]])
+    if not state or owner != STEWARD_PROGRAM or not vlist:
+        raise RuntimeError("steward state or validator list missing")
+    cycle = parse_steward_state(state, list(parse_validator_list(vlist)["entries"]))
+    prev = prev or {}
+    if cycle is None:
+        if not prev.get("ranked"):
+            raise RuntimeError("the steward is scoring right now")
+        logger.info("jito: the steward is scoring right now, keeping the last cycle")
         return prev
-    r = requests.get(KOBE_EVENTS, params={"event_type": "ScoreComponents", "epoch": latest_epoch, "limit": KOBE_LIMIT},
-                     timeout=120, headers=UA)
-    r.raise_for_status()
-    events = r.json().get("events") or []
-    if len(events) >= KOBE_LIMIT:
-        logger.warning(f"jito: {len(events)} events = limit, the list may be truncated")
-    best = {}
-    for e in events:
-        vote = e.get("vote_account"); data = e.get("data") or {}
-        if not vote or "score" not in data:
-            continue
-        ts = e.get("timestamp") or ""
-        if vote in best and best[vote][0] > ts:
-            continue
-        best[vote] = (ts, data, e.get("event_type"))
-    rows = []
-    for vote, (ts, data, etype) in best.items():
-        rows.append((int(data.get("score") or 0), int(data.get("raw_score") or 0), vote, data, etype))
-    rows.sort(key=lambda x: (-x[0], -x[1], x[2]))
+    epoch, same = cycle["epoch"], prev.get("source_epoch") == cycle["epoch"]
     ranked = {}
-    comp_keys = ("mev_commission_score", "blacklisted_score", "superminority_score", "delinquency_score",
-                 "running_bam_score", "running_jito_score", "commission_score", "historical_commission_score",
-                 "merkle_root_upload_authority_score", "priority_fee_commission_score",
-                 "priority_fee_merkle_root_upload_authority_score")
-    for i, (score, raw, vote, data, etype) in enumerate(rows, 1):
-        ranked[vote] = {
-            "rank": i, "score": score, "raw_score": raw, "eligible": score > 0,
-            "validator_age": data.get("validator_age"), "vote_credits_avg": data.get("vote_credits_avg"),
-            "commission_max": data.get("commission_max"), "mev_commission_avg": data.get("mev_commission_avg"),
-            "components": {k: data[k] for k in comp_keys if k in data},
-            "event_type": etype,
-        }
-    logger.info(f"jito: epoch {latest_epoch}, {len(ranked)} ranked, {sum(1 for v in ranked.values() if v['eligible'])} eligible")
-    return {"source": "kobe steward_events ScoreComponents", "source_epoch": latest_epoch, "updated": now_iso(),
-            "total_ranked": len(ranked), "eligible": sum(1 for v in ranked.values() if v["eligible"]), "ranked": ranked}
+    for i, (vote, (score, raw, in_set)) in enumerate(sorted(cycle["validators"].items(), key=lambda x: (-x[1][0], -x[1][1], x[0])), 1):
+        ranked[vote] = {"rank": i, "score": score, "raw_score": raw, "eligible": score > 0, "in_set": in_set, **decode_steward_score(raw)}
+    eligible, places = sum(v["eligible"] for v in ranked.values()), sum(v["in_set"] for v in ranked.values())
+    logger.info(f"jito: scored in epoch {epoch}, {len(ranked)} ranked, {eligible} eligible, {places} with a share, "
+                f"next scoring in epoch {cycle['next_cycle_epoch']}")
+    return {"source": "steward state on chain", "source_epoch": epoch, "updated": prev["updated"] if same and prev.get("updated") else now_iso(),
+            "total_ranked": len(ranked), "eligible": eligible, "places": places, "next_cycle_epoch": cycle["next_cycle_epoch"],
+            "listed_later": [v for v in cycle["listed"] if v not in ranked], "ranked": ranked, "check": prev.get("check")}
+
+
+def read_histories(votes, urls):
+    """{vote: steward_rules.read_history()}, ten accounts of 65 KB per request, nodes without an API key first.
+    Public nodes stop answering for a while after a few megabytes, so a refusal is followed by a longer pause."""
+    out, left = {}, list(votes)
+    for url in sorted(filter(None, urls), key=lambda u: "key" in u.lower()):
+        refused, i = 0, 0
+        while i < len(left) and refused < 5:
+            try:
+                got = validator_age.fetch_vh_accounts(url, left[i:i + 10])
+            except Exception as e:            # the text of the error can contain the key
+                refused += 1
+                logger.info(f"check: {type(e).__name__}, {len(left) - i} accounts left")
+                time.sleep(5 * refused)
+                continue
+            out.update({v: steward_rules.read_history(raw) for v, raw in got.items() if raw})
+            refused, i = 0, i + 10
+            time.sleep(0.3)
+        left = left[i:]
+        if not left:
+            return out
+    raise RuntimeError(f"{len(left)} of {len(votes)} ValidatorHistory accounts could not be read")
+
+
+def fetch_check(jito, force, rpc, epoch, others):
+    """v1.4: the rules of the steward applied by us, see steward_rules.py. others: validators outside the pool."""
+    prev = jito.get("check") or {}
+    if (prev.get("epoch"), prev.get("cycle")) == (epoch, jito["source_epoch"]) and not force:
+        return prev
+    listed = list(jito["ranked"]) + jito["listed_later"]
+    histories = read_histories(listed + sorted(set(others) - set(listed)), rpc.urls)
+    (config, owner), (cluster, _) = rpc.accounts_raw([STEWARD_CONFIG, CLUSTER_HISTORY])
+    if not config or owner != STEWARD_PROGRAM or not cluster:
+        raise RuntimeError("steward config or cluster history missing")
+    cycle = {"epoch": jito["source_epoch"], "next_cycle_epoch": jito["next_cycle_epoch"], "listed": listed,
+             "validators": {v: (e["score"], e["raw_score"], e["in_set"]) for v, e in jito["ranked"].items()}}
+    out = steward_rules.check(histories, steward_rules.read_cluster(cluster), steward_rules.read_rules(config), cycle, epoch)
+    logger.info(f"check: {len(histories)} accounts, {out['match_pct']}% of {out['compared']} scores of epoch {out['cycle']} came out the same"
+                + (f"; today {out['next']['eligible']} would pass for {out['next']['places']} places" if out["next"] else ", no outlook"))
+    return out
 
 
 def shinobi_status(in_pool, target, reasons):
@@ -580,7 +657,7 @@ def fetch_jpool(prev, force, epoch):
 
 
 def fetch_steward(rpc):
-    """Jito steward parameters from the on-chain Config account (places = num_delegation_validators)."""
+    """Jito steward parameters from the on-chain Config account."""
     raw, _owner = rpc.account_raw(STEWARD_CONFIG)
     if not raw or len(raw) < STEWARD_PARAMS_OFF + 96:
         raise RuntimeError("steward config account missing or too short")
@@ -621,8 +698,8 @@ def fetch_stake(rpc):
             logger.info(f"stake {pool}: {len(entries)} entries, {with_stake} with stake, "
                         f"{out[pool]['meta']['total_active_sol']} SOL active")
         except Exception as e:
-            logger.warning(f"stake {pool}: {e}")
-            out[pool] = {"meta": {"pool": pool_acc, "validator_list": list_acc, "error": str(e), "updated": now_iso()},
+            logger.warning(f"stake {pool}: {clean(e)}")
+            out[pool] = {"meta": {"pool": pool_acc, "validator_list": list_acc, "error": clean(e), "updated": now_iso()},
                          "entries": {}}
     return out
 
@@ -641,11 +718,20 @@ def load_cache(path):
         return {}
 
 
+def known_validators(data_dir):
+    """Vote accounts with stake of the last snapshot of mainnet, [] without one."""
+    try:
+        with open(os.path.join(data_dir, "current", "mainnet-beta", "validators.json")) as f:
+            return [r["vote_account"] for r in json.load(f)["records"] if r.get("vote_account") and r.get("activated_stake_lamports")]
+    except Exception:
+        return []
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", required=True)
     ap.add_argument("--out", default=None, help="default <paths.data_dir>/pools_cache.json")
-    ap.add_argument("--only", default=None, help="comma list of jito,shinobi,solstrategies,jpool_perf,stake")
+    ap.add_argument("--only", default=None, help="comma list of jito,shinobi,solstrategies,jpool_perf,stake,check")
     ap.add_argument("--force", action="store_true", help="ignore 'already cached' checks")
     ap.add_argument("--dry-run", action="store_true", help="fetch and report, do not write")
     ap.add_argument("--rpc", default=None, help="override RPC url (default mainnet-beta rpc_urls from config)")
@@ -657,7 +743,7 @@ def main():
     mc = (cfg.get("clusters") or {}).get("mainnet-beta") or {}
     urls = [args.rpc] if args.rpc else (mc.get("rpc_urls") or [mc.get("rpc_url")])
     rpc = Rpc(urls)
-    only = set(x.strip() for x in args.only.split(",")) if args.only else set(RANK_SOURCES) | {"stake"}
+    only = set(x.strip() for x in args.only.split(",")) if args.only else set(RANK_SOURCES) | {"stake", "check"}
 
     cache = load_cache(out_path)
     pools = dict(cache.get("pools") or {})
@@ -667,7 +753,7 @@ def main():
         epoch = rpc.epoch()
     except Exception as e:
         epoch = cache.get("epoch")
-        logger.warning(f"getEpochInfo failed ({e}); using cached epoch {epoch}")
+        logger.warning(f"getEpochInfo failed ({clean(e)}); using cached epoch {epoch}")
 
     def run(name, fn, *a):
         if name not in only:
@@ -678,13 +764,13 @@ def main():
             res.pop("error", None)
             pools[name] = res
         except Exception as e:
-            logger.warning(f"{name}: {e}")
+            logger.warning(f"{name}: {clean(e)}")
             if prev:
-                prev = dict(prev); prev["error"] = f"{now_iso()}: {e}"; pools[name] = prev
+                prev = dict(prev); prev["error"] = f"{now_iso()}: {clean(e)}"; pools[name] = prev
             else:
-                pools[name] = {"source": name, "error": f"{now_iso()}: {e}", "updated": None, "total_ranked": 0, "ranked": {}}
+                pools[name] = {"source": name, "error": f"{now_iso()}: {clean(e)}", "updated": None, "total_ranked": 0, "ranked": {}}
 
-    run("jito", fetch_jito)
+    run("jito", fetch_jito, rpc)
     run("shinobi", fetch_shinobi)
     run("solstrategies", fetch_solstrategies)
     if epoch is not None:
@@ -693,29 +779,38 @@ def main():
         stake = fetch_stake(rpc)
     if "jito" in only and pools.get("jito"):
         try:
-            steward = fetch_steward(rpc)
-            pools["jito"]["steward"] = steward
-            pools["jito"]["places"] = steward["num_delegation_validators"]
+            steward = fetch_steward(rpc)     # v1.3: what the next scoring will go by; places come from the running cycle
+            pools["jito"]["steward"] = {**steward, "next_cycle_epoch": pools["jito"].get("next_cycle_epoch"),
+                                        "next_places": steward["num_delegation_validators"]}
         except Exception as e:
-            logger.warning(f"jito steward config: {e}")
-            if "places" not in pools["jito"]:
-                pools["jito"]["places"] = None
+            logger.warning(f"jito steward config: {clean(e)}")
     # solstrategies funds whoever is in its on-chain list; that count is its live number of places
     if pools.get("solstrategies") and (stake.get("solstrategies") or {}).get("meta", {}).get("with_stake") is not None:
         pools["solstrategies"]["places"] = stake["solstrategies"]["meta"]["with_stake"]
 
-    doc = {"version": CACHE_VERSION, "generated": now_iso(), "epoch": epoch, "pools": pools, "stake": stake}
+    def write():
+        doc = {"version": CACHE_VERSION, "generated": now_iso(), "epoch": epoch, "pools": pools, "stake": stake}
+        tmp = tempfile.NamedTemporaryFile("w", dir=os.path.dirname(out_path) or ".", delete=False, suffix=".tmp")
+        with tmp:
+            json.dump(doc, tmp, separators=(",", ":"), default=str)
+        os.replace(tmp.name, out_path)
+        logger.info(f"written {out_path} ({os.path.getsize(out_path) // 1024} KB)")
+
+    if not args.dry_run:
+        write()                               # the check reads 45 MB and may take minutes: the rest does not wait for it
+    if "check" in only and epoch is not None and "listed_later" in (pools.get("jito") or {}):
+        try:
+            pools["jito"]["check"] = fetch_check(pools["jito"], args.force, rpc, epoch, known_validators(data_dir))
+        except Exception as e:                # the last one stays; the analyzer looks at its epoch
+            logger.warning(f"check: {clean(e)}")
     summary = {k: (v.get("total_ranked"), v.get("places"), v.get("source_epoch"), "ERR" if v.get("error") else "ok") for k, v in pools.items()}
     summary["stake"] = {k: v["meta"].get("with_stake", "ERR") for k, v in stake.items()}
     logger.info(f"done in {time.time() - t0:.1f}s: {summary}")
     if args.dry_run:
         print(json.dumps({"epoch": epoch, "summary": summary}, default=str))
         return
-    tmp = tempfile.NamedTemporaryFile("w", dir=os.path.dirname(out_path) or ".", delete=False, suffix=".tmp")
-    with tmp:
-        json.dump(doc, tmp, separators=(",", ":"), default=str)
-    os.replace(tmp.name, out_path)
-    logger.info(f"written {out_path} ({os.path.getsize(out_path) // 1024} KB)")
+    if "check" in only:
+        write()
 
 
 if __name__ == "__main__":

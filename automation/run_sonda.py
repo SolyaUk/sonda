@@ -95,7 +95,7 @@ PRUNE_HOUR = 4                  # 04:00 UTC Sunday
 WAL_CHECKPOINT_INTERVAL = 3600  # Every 1 hour
 POOLS_INTERVAL = 1800           # v6.9.3 (SONDA_PATCH_v6_9_3): pools_fetch.py every 30 min
 FACES_INTERVAL = 86400          # v6.11: validator_logos.py once a day; every address is loaded once a week
-POOLS_TIMEOUT = 300
+POOLS_TIMEOUT = 900
 
 BACKUP_RETENTION_DAYS = 7       # How long to keep local backups
 PRUNE_DATA_KEEP_DAYS = 0        # 0 = never prune. SONDA is an accumulating archive (CHARTER).
