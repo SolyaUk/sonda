@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-epochs.py - how a cluster has changed from epoch to epoch (v1.2, 2026-12-24)
+epochs.py - how a cluster has changed from epoch to epoch (v1.3, 2026-12-25)
 
 Reads timeseries.db (epoch_snapshots: one picture of all validators at the start of
 every epoch, since April 2026; ip_changes, node_changes) and writes for one cluster
@@ -40,7 +40,13 @@ moment, after they had gone dark within three minutes of each other. At least th
 a third of all that the provider has in the city, or at least seven at the provider. Moments when
 the rest of the network was hit as well do not count, nor do nodes that stay off for more than a
 day: somebody has given them up. That they went dark together is what we see; why they did, the
-provider or an operator with several servers, we do not.
+provider or an operator with several servers, we do not. An outage that began while the service
+itself was not running is completed from the vote credits on the chain, by hand: "chain" in the
+event, from outages_chain.json, see outage_from_credits.py.
+
+Places (outages.json) also say who came and who went in 90 days, as the difference between the
+two ends: validators = validators_90d_ago + came_90d - left_90d (now in another place)
+- quit_90d (no longer in the set); null while the record is shorter than that.
 
 Run by run_sonda.py after the first cycle and at the start of every epoch. By hand:
   python3 epochs.py --config config.yaml --cluster mainnet-beta [--no-upload] [--archive SNAPSHOT]
@@ -400,6 +406,15 @@ class Uptime:
         }, outages
 
 
+def chain_outages(cluster):
+    """Outages counted from vote credits, see outage_from_credits.py."""
+    try:
+        return [e for e in json.loads((Path(__file__).resolve().parent / "outages_chain.json").read_text()) if e["cluster"] == cluster]
+    except Exception as e:
+        logger.warning(f"No outages_chain.json ({type(e).__name__})")
+        return []
+
+
 def common_outages(cluster, up):
     """outages.json: {"events": [...], "places": [...]}, see the top of this file."""
     dark, staked = {}, [{v for v, r in rows.items() if r.stake} for rows in cluster.rows]
@@ -479,6 +494,11 @@ def common_outages(cluster, up):
                 "votes": sorted(votes, key=lambda v: -votes[v])})
     events.sort(key=lambda e: -e["start"])
 
+    for entry in chain_outages(cluster.cluster):
+        for e in events:
+            if e["provider"] == entry["provider"] and abs(e["start"] - entry["start"]) <= SAME_EVENT:
+                e["chain"] = {k: x for k, x in entry.items() if k not in ("cluster", "provider", "start")}
+
     # how steady a place is: minutes offline of the validator in the middle, so that one bad server does not speak for all
     since, watched, off = up.now - PLACES_DAYS * DAY, defaultdict(float), defaultdict(float)
     for k, start in enumerate(up.starts):
@@ -500,6 +520,11 @@ def common_outages(cluster, up):
         for key in (place[0], None), (None, place[1]), place[:2]:
             share[key] += cluster.rows[last][vote].stake
     located = sum(x for (provider, _), x in share.items() if provider is None) or 1
+    at = lambda k: {v: p for v, p in cluster.homes[k].items() if v in staked[k]}
+    before, now = at(position(since)), at(last)               # who stood where 90 days ago and today
+    came = Counter(p for v, p in now.items() if before.get(v) != p)
+    left = Counter(p for v, p in before.items() if now.get(v, p) != p)
+    gone = Counter(p for v, p in before.items() if v not in now)
     for place, n in there[last].most_common():
         mine = [e for e in events if e["provider"] == place[0] and any((c["country_code"], c["city"]) == place[1:] for c in e["cities"])]
         m = sorted(minutes[place])
@@ -508,7 +533,10 @@ def common_outages(cluster, up):
                        # what shares the fate of a validator in this place, see shared_fate() in the analyzer
                        "shared_fate_pct": round(100 * (share[place[0], None] + share[None, place[1]] - share[place[:2]]) / located, 2),
                        "watched": len(m), "offline_90d_min": round((m[(len(m) - 1) // 2] + m[len(m) // 2]) / 2) if m else None,
-                       "never_offline_90d": sum(x == 0 for x in m), "events": len(mine), "events_90d": sum(e["start"] >= since for e in mine)})
+                       "never_offline_90d": sum(x == 0 for x in m), "events": len(mine), "events_90d": sum(e["start"] >= since for e in mine),
+                       **{key: value if up.starts[0] <= since else None for key, value in (
+                           ("validators_90d_ago", sum(p == place for p in before.values())), ("came_90d", came[place]),
+                           ("left_90d", left[place]), ("quit_90d", gone[place]))}})
     return {"meta": cluster.meta(), "since": datetime.fromtimestamp(up.first, timezone.utc).strftime("%Y-%m-%d"),
             "not_seen": [[round(a), round((b - a) / 60)] for a, b in up.pauses], "events": events, "places": places}
 

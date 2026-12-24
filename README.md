@@ -186,7 +186,10 @@ sonda/
 │   ├── pq_watch.py                 Post-quantum signatures in recent blocks
 │   ├── geo_watch.py                Locations of validators proven by ping
 │   ├── pools_fetch.py              Stake pool ranks and on-chain pool stake
+│   ├── steward_rules.py            Rules of the Jito stake pool, repeated from the chain
+│   ├── outage_from_credits.py      An outage counted from vote credits, for the time before SONDA saw it
 │   ├── dc_logos.py                 Hosting provider logos
+│   ├── logo_tile.py                A light tile for logos that the dark theme would swallow
 │   ├── telegram.py                 Public and debug bot notifications
 │   ├── update.sh                   One-command server update with rehearsal and rollback
 │   ├── config.example.yaml         Configuration template
@@ -551,15 +554,17 @@ The files are written again at the start of every epoch. `epochs` and `dates` ar
 // outages.json: validators of one provider that went dark together, and how steady every place is
 {
   "events": [{ "start": 1786508365, "minutes": 3, "provider": "TeraSwitch", "validators": 38, "together": 35, "of": 96, "stake_pct": 13.28,
-               "cities": [{ "city": "Tokyo", "country_code": "JP", "validators": 9, "of": 11 }], "blind_before_min": 32, "votes": [] }],
+               "cities": [{ "city": "Tokyo", "country_code": "JP", "validators": 9, "of": 11 }], "blind_before_min": 32, "votes": [],
+               "chain": { "epoch": 1015, "minutes": 31, "minutes_of_votes": 22, "validators": 88, "stake_pct": 28.86, "networks": [], "cities": [], "votes": [] } }],
   "places": [{ "provider": "ServeTheWorld", "country_code": "NO", "city": "Oslo", "validators": 4, "stake_pct": 0.14, "shared_fate_pct": 0.16,
-               "watched": 6, "offline_90d_min": 0, "never_offline_90d": 5, "events": 0, "events_90d": 0 }]
+               "watched": 6, "offline_90d_min": 0, "never_offline_90d": 5, "events": 0, "events_90d": 0,
+               "validators_90d_ago": 3, "came_90d": 2, "left_90d": 1, "quit_90d": 0 }]
 }
 ```
 
 `not_seen` lists the time in which SONDA itself was not running; it does not count against anybody.
 
-A common outage needs at least three validators, a third of all that the provider has in the city, or at least seven at the provider, that were delinquent at the same moment after they had gone dark within three minutes of each other. Moments when the rest of the network was hit too do not count. That they went dark together is what SONDA sees; why they did, the provider or an operator with several servers, it does not. `blind_before_min` means that SONDA itself had no data right before, so the beginning is missing. `offline_90d_min` of a place is the time offline of the validator in the middle, `shared_fate_pct` is what a newcomer would share there.
+A common outage needs at least three validators, a third of all that the provider has in the city, or at least seven at the provider, that were delinquent at the same moment after they had gone dark within three minutes of each other. Moments when the rest of the network was hit too do not count. That they went dark together is what SONDA sees; why they did, the provider or an operator with several servers, it does not. `blind_before_min` means that SONDA itself had no data right before, so the beginning is missing. Then `chain` says how large the outage was according to the vote credits of that epoch, which every validator without votes is missing; it is counted once, by hand, with [`automation/outage_from_credits.py`](automation/outage_from_credits.py). `offline_90d_min` of a place is the time offline of the validator in the middle, `shared_fate_pct` is what a newcomer would share there. `watched` counts everybody who stood there for at least 30 of the last 90 days, also those who have left. `validators` = `validators_90d_ago` + `came_90d` - `left_90d` (now somewhere else) - `quit_90d` (no longer validating).
 
 A move needs a new address, a new provider or city, and at least two epochs in both places. Validators that switch to a spare server and come back are not counted, and a database that corrects itself about an old address is not a move. The method: [`automation/epochs.py`](automation/epochs.py).
 
