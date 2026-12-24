@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-pools_fetch.py - performance stake pool ranks and pool stake for SONDA (v1.1, 2026-10-05)
+pools_fetch.py - performance stake pool ranks and pool stake for SONDA (v1.2, 2026-12-24)
 
 Writes <paths.data_dir>/pools_cache.json, which the analyzer (v3.13 step 3)
 glues onto validator records as `pool_ranks` and into `metrics.pools`.
@@ -15,10 +15,11 @@ Sources (mainnet only):
                 Rank = position by (score desc, raw_score desc); eligible =
                 score > 0.
   shinobi       xSHIN pool files https://xshin.fi/data/pool/<ts>/pool.bin,
-                non_pool_voters.bin, overview.bin (bincode, versions 0..2;
-                layout ported from 1000xsh/xshin-data xshin.js). Rank = position
-                by total_score desc over pool and non-pool voters. Downloaded
-                only when `newest` reports a new timestamp.
+                non_pool_voters.bin, overview.bin (bincode, versions 0..3;
+                layout ported from 1000xsh/xshin-data xshin.js, version 3 from
+                the parser of xshin.fi itself). Rank = position by total_score
+                desc over pool and non-pool voters. Downloaded only when
+                `newest` reports a new timestamp.
   solstrategies Stakewiz https://api.stakewiz.com/validators (rank, wiz_score,
                 four concentration components, first_epoch_with_stake).
   jpool_perf    svt.one jpool-scores/<epoch> (perfRank, 0 = not ranked; tries
@@ -32,12 +33,34 @@ Sources (mainnet only):
 Every source is independent: on an error the previous cache entry of that
 source is kept (with an `error` field) and the rest is refreshed.
 
+v1.2:
+  shinobi       file version 3 (Shinobi Frontier Pool): one more f64, the
+                frontier score, at the end of every score and of every weights
+                struct. The pool now ranks by location alone, funds a fixed
+                number of seats and keeps validators on their way out in
+                pool.bin, so per validator:
+                  status         staked | joining | leaving | eligible |
+                                 not_eligible (from in_pool, target stake and
+                                 the pool's own reasons)
+                  rank_eligible  position among validators without a reason
+                                 against them, null for the others
+                  pool_rank      position among the funded ones (counted here,
+                                 the file lists only the best few now)
+                and per pool: places = validators with a target stake,
+                cutoff_score = the lowest score among them, total_eligible,
+                joining, leaving, ranked_by (non-zero ranking weights).
+  solstrategies location_penalty and components are null when Stakewiz counted
+                nothing (score 0 and every component 0: validators that are
+                down came out with a penalty of 0).
+  stake         with_stake counts validators holding more than POOL_DUST_SOL:
+                Jito and JPool keep about 1 SOL on accounts they do not fund.
+
 v1.1: "places" per pool (how many validators the pool funds right now):
   jito          num_delegation_validators from the on-chain steward Config
                 (jitoVjT9jRUyeXHzvCwzPgHj7yWNRhLcUoXtes4wtjv; layout from
                 stakenet programs/steward/src/state/parameters.rs), plus
                 num_epochs_between_scoring and minimum_voting_epochs
-  shinobi       validators in the pool and the lowest total_score among them
+  shinobi       see v1.2 above
   solstrategies validators with stake in the on-chain list
   jpool_perf    validators with a performance stake pot; per validator
                 perf_stake_sol and has_perf_stake
@@ -66,12 +89,13 @@ logger = logging.getLogger("pools_fetch")
 
 CACHE_VERSION = 1
 CACHE_FILE = "pools_cache.json"
-UA = {"User-Agent": "SONDA pools_fetch/1.0 (sonda.network)"}
+UA = {"User-Agent": "SONDA pools_fetch/1.2 (sonda.network)"}
 HTTP_TIMEOUT = 60
 
 KOBE_EVENTS = "https://kobe.mainnet.jito.network/api/v1/steward_events"
 KOBE_LIMIT = 5000
 XSHIN_BASE = "https://xshin.fi/data/pool"
+XSHIN_MAX_VERSION = 3      # pool.bin and non_pool_voters.bin; a newer one stops the source instead of being misread
 STAKEWIZ_URL = "https://api.stakewiz.com/validators"
 SVT_JPOOL = "https://api.validators.svt.one/jpool-scores/{epoch}?select=actualStakeDetails,perfRank,voteId"
 
@@ -82,6 +106,7 @@ STEWARD_LAYOUT = {   # offset inside Parameters (repr(C)), struct format
     "epoch_credits_range": (2, "<H"), "num_delegation_validators": (32, "<I"),
     "num_epochs_between_scoring": (72, "<Q"), "minimum_stake_lamports": (80, "<Q"), "minimum_voting_epochs": (88, "<Q"),
 }
+POOL_DUST_SOL = 1.5    # v1.2: up to this much a pool only keeps the stake account open (same limit in the analyzer)
 VL_HEADER = 5          # account_type u8 + max_validators u32
 VL_ENTRY = 73
 POOLS = {
@@ -173,7 +198,7 @@ class Bincode:
 
 
 SCORE_KEYS = ("skip_rate", "prior_skip_rate", "subsequent_skip_rate", "cu", "latency", "llv", "cv",
-              "vote_inclusion", "apy", "pool_extra_lamports", "city_concentration", "country_concentration")
+              "vote_inclusion", "apy", "pool_extra_lamports", "city_concentration", "country_concentration", "frontier")
 
 
 def x_score(r, version):
@@ -183,6 +208,7 @@ def x_score(r, version):
     s["vote_inclusion"] = r.f64() if version >= 1 else 0.0
     s["apy"] = r.f32()
     s["pool_extra_lamports"] = r.f64(); s["city_concentration"] = r.f64(); s["country_concentration"] = r.f64()
+    s["frontier"] = r.f64() if version >= 3 else 0.0
     return s
 
 
@@ -235,9 +261,11 @@ def x_voter_details(r, version):
     return d
 
 
-def x_weights(r):
+def x_weights(r, version):
     keys = ("skip_rate", "prior_skip_rate", "subsequent_skip_rate", "cu", "latency", "llv", "cv",
             "vote_inclusion", "apy", "city_concentration", "country_concentration")
+    if version >= 3:
+        keys += ("frontier",)
     return {k: r.f64() for k in keys}
 
 
@@ -245,7 +273,7 @@ def parse_xshin_pool(buf):
     """pool.bin -> dict(version, pool_validator_count, best_overall, pool_voters{pubkey: {...}}, weights)."""
     r = Bincode(buf)
     version = r.u8()
-    if version > 2:
+    if version > XSHIN_MAX_VERSION:
         raise ValueError(f"pool.bin version {version} not supported")
     out = {"version": version, "pool_validator_count": r.uint()}
     for _ in range(5):            # best_skip_rate, best_cu, best_latency, best_llv, best_cv
@@ -267,7 +295,7 @@ def parse_xshin_pool(buf):
         voters[pk] = d
     out["pool_voters"] = voters
     if version >= 1:
-        out["inclusion_weights"] = x_weights(r); out["ranking_weights"] = x_weights(r)
+        out["inclusion_weights"] = x_weights(r, version); out["ranking_weights"] = x_weights(r, version)
     out["bytes_left"] = len(buf) - r.off
     return out
 
@@ -275,7 +303,7 @@ def parse_xshin_pool(buf):
 def parse_xshin_non_pool(buf):
     r = Bincode(buf)
     version = r.u8()
-    if version > 2:
+    if version > XSHIN_MAX_VERSION:
         raise ValueError(f"non_pool_voters.bin version {version} not supported")
     voters = {}
     for _ in range(r.uint()):
@@ -407,6 +435,61 @@ def fetch_jito(prev, force):
             "total_ranked": len(ranked), "eligible": sum(1 for v in ranked.values() if v["eligible"]), "ranked": ranked}
 
 
+def shinobi_status(in_pool, target, reasons):
+    """What the pool is doing with a validator right now (v1.2)."""
+    if in_pool:
+        return "staked" if target > 0 else "leaving"
+    if target > 0:
+        return "joining"
+    return "not_eligible" if reasons else "eligible"
+
+
+def build_shinobi(ts, overview, pool, non_pool):
+    """Cache entry of the xSHIN source from the parsed files (v1.2: split out of fetch_shinobi)."""
+    rows = []
+    for pk, d in pool["pool_voters"].items():
+        rows.append((d["total_score"], pk, True, d))
+    for pk, d in non_pool["voters"].items():
+        if pk in pool["pool_voters"]:
+            continue
+        rows.append((d["total_score"], pk, False, d))
+    rows.sort(key=lambda x: (-x[0], x[1]))
+    if not rows or not all(-0.0001 <= x[0] <= 1.0001 for x in rows):
+        raise RuntimeError("xSHIN total_score outside 0..1: the file layout has changed again")
+    ranked = {}
+    n_eligible = n_funded = 0
+    cutoff = None
+    counts = {"joining": 0, "leaving": 0}
+    for i, (score, pk, in_pool, d) in enumerate(rows, 1):
+        ps = d.get("pool_stake") or {}
+        target = d.get("target_pool_stake") or 0
+        reasons = d.get("noneligibility_reasons") or []
+        status = shinobi_status(in_pool, target, reasons)
+        if status in counts:
+            counts[status] += 1
+        rank_eligible = pool_rank = None
+        if not reasons:
+            n_eligible += 1; rank_eligible = n_eligible
+        if target > 0:
+            n_funded += 1; pool_rank = n_funded; cutoff = score
+        ranked[pk] = {
+            "rank": i, "score": round(score, 6), "in_pool": in_pool, "status": status,
+            "rank_eligible": rank_eligible, "pool_rank": pool_rank,
+            "pool_stake_sol": lamports_to_sol(ps.get("active", 0)) if in_pool else 0,
+            "target_pool_stake_sol": lamports_to_sol(target),
+            "noneligibility": reasons,
+            "normalized": {k: round(v, 4) for k, v in (d.get("normalized_score") or {}).items()},
+            "city": d.get("city"), "country": d.get("country"),
+        }
+    return {"source": "xshin.fi pool.bin + non_pool_voters.bin", "xshin_ts": ts, "format_version": pool["version"],
+            "source_epoch": (overview or {}).get("epoch"), "updated": now_iso(), "total_ranked": len(ranked),
+            "total_eligible": n_eligible, "pool_size": len(pool["pool_voters"]), "places": n_funded,
+            "cutoff_score": round(cutoff, 6) if cutoff is not None else None,
+            "joining": counts["joining"], "leaving": counts["leaving"],
+            "ranked_by": {k: round(v, 4) for k, v in (pool.get("ranking_weights") or {}).items() if v},
+            "ranked": ranked}
+
+
 def fetch_shinobi(prev, force):
     r = requests.get(f"{XSHIN_BASE}/newest", timeout=HTTP_TIMEOUT, headers=UA)
     r.raise_for_status()
@@ -429,35 +512,11 @@ def fetch_shinobi(prev, force):
     non_pool = parse_xshin_non_pool(get("non_pool_voters.bin"))
     if pool["bytes_left"] or non_pool["bytes_left"]:
         raise RuntimeError(f"xSHIN parse did not consume the files (left {pool['bytes_left']}/{non_pool['bytes_left']} bytes)")
-    in_pool_rank = {pk: rk for pk, _m, rk in pool["best_overall"]}
-    rows = []
-    for pk, d in pool["pool_voters"].items():
-        rows.append((d["total_score"], pk, True, d))
-    for pk, d in non_pool["voters"].items():
-        if pk in pool["pool_voters"]:
-            continue
-        rows.append((d["total_score"], pk, False, d))
-    rows.sort(key=lambda x: (-x[0], x[1]))
-    ranked = {}
-    for i, (score, pk, in_pool, d) in enumerate(rows, 1):
-        ps = d.get("pool_stake") or {}
-        ranked[pk] = {
-            "rank": i, "score": round(score, 6), "in_pool": in_pool,
-            "pool_rank": in_pool_rank.get(pk),
-            "pool_stake_sol": lamports_to_sol(ps.get("active", 0)) if in_pool else 0,
-            "target_pool_stake_sol": lamports_to_sol(d.get("target_pool_stake") or 0),
-            "noneligibility": d.get("noneligibility_reasons") or [],
-            "normalized": {k: round(v, 4) for k, v in (d.get("normalized_score") or {}).items()},
-            "city": d.get("city"), "country": d.get("country"),
-        }
-    in_pool_scores = [d["total_score"] for d in pool["pool_voters"].values()]
-    cutoff = round(min(in_pool_scores), 6) if in_pool_scores else None
-    logger.info(f"shinobi: ts {ts}, format v{pool['version']}, {len(pool['pool_voters'])} in pool (cutoff {cutoff}), "
-                f"{len(ranked)} ranked, epoch {(overview or {}).get('epoch')}")
-    return {"source": "xshin.fi pool.bin + non_pool_voters.bin", "xshin_ts": ts, "format_version": pool["version"],
-            "source_epoch": (overview or {}).get("epoch"), "updated": now_iso(), "total_ranked": len(ranked),
-            "pool_size": len(pool["pool_voters"]), "places": len(pool["pool_voters"]), "cutoff_score": cutoff,
-            "ranked": ranked}
+    out = build_shinobi(ts, overview, pool, non_pool)
+    logger.info(f"shinobi: ts {ts}, format v{out['format_version']}, {out['pool_size']} in pool, {out['places']} funded "
+                f"(cutoff {out['cutoff_score']}), +{out['joining']} joining, -{out['leaving']} leaving, "
+                f"{out['total_eligible']} eligible of {out['total_ranked']} ranked by {out['ranked_by']}, epoch {out['source_epoch']}")
+    return out
 
 
 def fetch_solstrategies(prev, force):
@@ -473,10 +532,12 @@ def fetch_solstrategies(prev, force):
         if not vote or v.get("rank") is None:
             continue
         comps = {k: v.get(k) for k in STAKEWIZ_COMPONENTS}
-        penalty = sum(float(x) for x in comps.values() if isinstance(x, (int, float)))
+        penalty = round(sum(float(x) for x in comps.values() if isinstance(x, (int, float))), 4)
+        if not v.get("wiz_score") and not penalty:   # v1.2: nothing was counted here, that is not a penalty of 0
+            penalty = comps = None
         ranked[vote] = {
             "rank": v.get("rank"), "score": v.get("wiz_score"),
-            "location_penalty": round(penalty, 4), "components": comps,
+            "location_penalty": penalty, "components": comps,
             "first_epoch_with_stake": v.get("first_epoch_with_stake"),
             "is_jito": v.get("is_jito"), "score_version": v.get("score_version"),
         }
@@ -551,7 +612,7 @@ def fetch_stake(rpc):
             for vote, e in parsed["entries"].items():
                 entries[vote] = {"active_sol": lamports_to_sol(e["active"]), "transient_sol": lamports_to_sol(e["transient"]),
                                  "status": e["status"]}
-            with_stake = sum(1 for e in parsed["entries"].values() if e["active"] + e["transient"] > 0)
+            with_stake = sum(1 for e in parsed["entries"].values() if e["active"] + e["transient"] > POOL_DUST_SOL * 1e9)
             out[pool] = {"meta": {"pool": pool_acc, "validator_list": list_acc, "max_validators": parsed["max_validators"],
                                   "entries": len(entries), "with_stake": with_stake,
                                   "total_active_sol": round(sum(e["active"] for e in parsed["entries"].values()) / 1e9, 1),
