@@ -47,6 +47,7 @@ import gzip
 import json
 import logging
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -61,6 +62,14 @@ import yaml
 
 # Module logger — formatters are set in main() based on config
 logger = logging.getLogger("run_sonda")
+
+SECRET_ARGS = re.compile(r"('--[\w-]*(?:key|token)[\w-]*', ')[^']+|(\?[\w.-]*(?:key|token)[\w.-]*=)[^\s&'\")>]+")
+
+
+def no_secrets(text) -> str:
+    """Command lines and messages for the log, without API keys."""
+    return SECRET_ARGS.sub(lambda m: (m.group(1) or m.group(2)) + "***", str(text))
+
 
 # ---------------------------------------------------------------------------
 # Timeouts and limits (seconds unless noted)
@@ -261,7 +270,7 @@ class ClusterWorker:
         file (logs/analyze-{cluster}.log) for diagnostics — including on
         timeout, where we'd otherwise lose all context.
         """
-        logger.info(f"[{self.cluster}] {stage}: running {argv[1:]}")
+        logger.info(f"[{self.cluster}] {stage}: running {no_secrets(argv[1:])}")
         deep_log = (stage == "analyze")
         t0 = time.monotonic()
         try:
@@ -277,7 +286,7 @@ class ClusterWorker:
             if result.returncode != 0:
                 err_tail = (result.stderr or "").strip().split("\n")[-5:]
                 logger.warning(f"[{self.cluster}] {stage} exited rc={result.returncode}: "
-                               f"{' | '.join(err_tail)[:400]}")
+                               f"{no_secrets(' | '.join(err_tail))[:400]}")
                 return result.returncode
             return 0
         except subprocess.TimeoutExpired as e:
@@ -300,7 +309,7 @@ class ClusterWorker:
             tail = (partial_stdout or partial_stderr or "").strip().split("\n")[-3:]
             if tail and tail != [""]:
                 logger.warning(f"[{self.cluster}] {stage} timeout, last output: "
-                               f"{' | '.join(tail)[:300]}")
+                               f"{no_secrets(' | '.join(tail))[:300]}")
             raise RuntimeError(f"{stage} timed out after {timeout}s")
 
     def _stage_analyze(self) -> Path:

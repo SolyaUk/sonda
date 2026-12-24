@@ -106,8 +106,9 @@ is not in the way.
 See `config.example.yaml` for all available options. Key sections:
 
 - **`clusters`** — per-cluster settings. Each cluster needs `interval`
-  (seconds), `rpc_url`, `enabled` (boolean). Disabling a cluster makes
-  the orchestrator skip its worker entirely.
+  (seconds), `rpc_urls` (an ordered list, the first one that answers is used),
+  `enabled` (boolean). Disabling a cluster makes the orchestrator skip its
+  worker entirely.
 - **`telegram.public_clusters`** — which clusters' events reach the
   public channel. Do NOT include `alpenglow-community` here.
 - **`endpoint_alerts.mode`** — `state_based` (recommended, quiet) or
