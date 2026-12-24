@@ -1,7 +1,21 @@
 #!/usr/bin/env python3
 """
-Solana Network Decentralization Analyzer v3.15
+Solana Network Decentralization Analyzer v3.16
 ==============================================
+Changes in v3.16.0 (2026-12-25):
+- What a validator does for the network, as facts without weights or points:
+  record.shared_fate {pct, provider_pct, city_pct, country_pct}: the share of
+  stake at the same provider or in the same country, everything that would go
+  dark together with it. metrics.validators.decentralization.shared_fate: the
+  average over stake. Stake given to a validator below the average lowers the
+  number of the network, stake given to one above the average raises it.
+- record.uptime (time offline in our own snapshots, 90 days) and
+  record.commission_record (raises of the commission, on mainnet from the chain
+  for up to 512 epochs), both prepared by automation/epochs.py v1.1.
+- record.checks {votes, online, slots, fees, named, passed, failed}: true, false,
+  or null when there is nothing to judge by (slots and fees exist on mainnet
+  only); the limits are in metrics.validators.checks.
+
 Changes in v3.15.0 (2026-12-24):
 - geolocation.metro: the large city that a place belongs to (metros.yaml), or the
   city itself. Databases name one data center "Frankfurt am Main", "Offenbach" or
@@ -378,7 +392,7 @@ MALBEC_PAGE_SIZE = 100   # max items per page for paginated endpoints
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.15.0"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.16.0"   # published in every snapshot; raise it with every change of the data
 
 CLUSTER_URLS = {
     "mainnet-beta": "https://api.mainnet-beta.solana.com",
@@ -682,6 +696,10 @@ class NodeInfo:
     age_sources: Optional[List[str]] = None          # v3.13: validator_history, oracle_csv, svt_one, vote_state
     pool_ranks: Optional[Dict] = None                # v3.13 step 3: {pool: {rank, score, has_stake, stake_sol, ...}} mainnet only
     votes: Optional[Dict] = None                     # v3.13 step 7: missed votes and share in finalization (vote_watch.py)
+    shared_fate: Optional[Dict] = None               # v3.16: what goes dark together with this validator, % of stake
+    uptime: Optional[Dict] = None                    # v3.16: time offline (epochs.py)
+    commission_record: Optional[Dict] = None         # v3.16: when the commission was raised (epochs.py)
+    checks: Optional[Dict] = None                    # v3.16: see CHECK_LIMITS
     testnet_pubkey: Optional[str] = None
     icon_url: Optional[str] = None
     website: Optional[str] = None
@@ -1069,6 +1087,9 @@ IBRL_FIELDS = ("epoch", "ibrl_score", "slot_time_score", "avg_slot_time_ms", "me
                "blocks", "skipped_slots", "windows", "slow_windows", "flagged", "mean_flag", "slow_flag", "low_sample")
 IBRL_MAX_AGE = 3                         # epochs; older scores are not published
 METRO_KM = 40                            # v3.15: how far a metro reaches, metros.yaml
+# v3.16: record.checks. A validator passes with less than votes_missed_pct of its votes missed, online_90d_pct or
+# more online, ibrl_score or more for its slots, commission_pct or less for itself and of MEV
+CHECK_LIMITS = {"votes_missed_pct": 1.0, "online_90d_pct": 99.9, "ibrl_score": 90.0, "commission_pct": 10.0}
 SAME_PLACE_KM = 60                       # a city with its suburbs, NEAR_KM in geo_watch.py
 
 # v3.13 step 4: which DoubleZero environment serves which Solana cluster.
@@ -1278,6 +1299,19 @@ def calc_nakamoto(shares, threshold=33.33):
     return len(s)
 
 def calc_hhi(shares): return sum(s**2 for s in shares)
+
+def shared_fate(rows):
+    """v3.16: [(stake, provider, country)] -> for every row the share of stake at the same provider or in the same country, and
+    the average of these shares over stake. Stake given to a row below the average lowers it, given to one above it raises it."""
+    provider, country, both = Counter(), Counter(), Counter()
+    for s, p, c in rows:
+        provider[p] += s; country[c] += s; both[p, c] += s
+    total = sum(country.values())
+    if not total:
+        return [], None
+    each = [(provider[p] + country[c] - both[p, c]) / total for _, p, c in rows]
+    return each, sum(s * x for (s, _, _), x in zip(rows, each)) / total
+
 
 def calc_gini(values):
     if not values: return 0.0
@@ -2060,6 +2094,7 @@ class SolanaNetworkAnalyzer:
         self._fetch_validator_age()  # v3.13 step 2: JIP-25 age, non-critical
         self._attach_pool_ranks()    # v3.13 step 3: pools_cache.json, non-critical
         self._attach_votes()         # v3.13 step 7: watch/<cluster>_votes.json, non-critical
+        self._attach_record()        # v3.16: epochs/<cluster>/record.json, non-critical
         self._drop_old_ibrl()        # v3.14.2
         self._fetch_features()
         self._fetch_chain_vitals()  # v3.11, non-critical
@@ -2075,6 +2110,7 @@ class SolanaNetworkAnalyzer:
         self._apply_measured_locations()  # v3.13.8
         self._canonicalize_asn_names()  # v3.11: one name per ASN, provider level
         self._detect_co_hosted(); self._determine_version_status(); self._calculate_superminority()
+        self._judge_validators()     # v3.16
         return True
 
     def _pick_rpc(self):
@@ -3438,6 +3474,61 @@ class SolanaNetworkAnalyzer:
             if now or prev:
                 r.votes = {**(now or {}), "previous": prev}; n += 1
         logger.info(f"✅ Votes: {n} validators, epoch {(self.votes_doc.get('now') or {}).get('epoch')}")
+
+    def _attach_record(self):
+        """v3.16: record.uptime and record.commission_record, written by epochs.py at the start of every epoch."""
+        if not self.data_dir:
+            return
+        path = os.path.join(self.data_dir, "epochs", self.cluster, "record.json")
+        try:
+            with open(path) as f:
+                doc = json.load(f)
+            if self.genesis_hash and doc["meta"]["genesis"] != self.genesis_hash:
+                logger.warning("⚠️  Record: the file is of another chain, not published")
+                return
+            for r in self.records:
+                row = doc["validators"].get(r.vote_account) if r.is_validator else None
+                if row:
+                    r.uptime, r.commission_record = row["uptime"], row["commission_record"]
+        except FileNotFoundError:
+            return
+        except Exception as e:
+            logger.warning(f"⚠️  Record: {path} is unreadable ({type(e).__name__}: {e})")
+
+    def _judge_validators(self):
+        """v3.16: record.shared_fate and record.checks for everybody with stake."""
+        rows, places = [], []
+        for r in self.records:
+            g = self.geo_data.get(r.ip_address) if r.is_validator and r.ip_address and r.stake_percentage else None
+            if g and g.country_code and g.country_code != "??":
+                rows.append(r); places.append((r.stake_percentage, g.provider or g.asn_name, g.country_code, g.city_key))
+        each, self.net_fate = shared_fate([x[:3] for x in places])
+        total = sum(x[0] for x in places)
+        groups = [Counter() for _ in range(3)]
+        for x in places:
+            for group, name in zip(groups, x[1:]):
+                group[name] += x[0]
+        for r, x, pct in zip(rows, places, each):
+            provider, country, city = (round(100 * group[name] / total, 2) for group, name in zip(groups, x[1:]))
+            r.shared_fate = {"pct": round(100 * pct, 2), "provider_pct": provider, "city_pct": city, "country_pct": country}
+        self.spreading = [(r.stake_percentage, pct < self.net_fate) for r, pct in zip(rows, each)]
+
+        for r in self.records:
+            if not (r.is_validator and r.stake_percentage):
+                continue
+            now, limit = r.votes or {}, CHECK_LIMITS
+            full = now.get("previous") or {}
+            missed = full.get("missed_own_pct") if full.get("missed_own_pct") is not None else now.get("missed_own_pct")
+            online, score = (r.uptime or {}).get("online_90d_pct"), (r.ibrl or {}).get("ibrl_score")
+            checks = {
+                "votes": False if now.get("admitted") is False else None if missed is None else missed < limit["votes_missed_pct"],
+                "online": False if r.delinquent else None if online is None else online >= limit["online_90d_pct"],
+                "slots": None if score is None else score >= limit["ibrl_score"],
+                "fees": None if r.commission is None or self.cluster != "mainnet-beta" else   # nobody pays for test tokens
+                        r.commission <= limit["commission_pct"] and (r.mev_commission or 0) <= 100 * limit["commission_pct"],
+                "named": bool((r.name or "").strip()),
+            }
+            r.checks = {**checks, "passed": sum(v is True for v in checks.values()), "failed": sum(v is False for v in checks.values())}
 
     def _vote_metrics(self, all_val):
         """v3.13 step 7: metrics.votes. Who misses votes, and whose signatures finalize the chain."""
@@ -4890,6 +4981,13 @@ class SolanaNetworkAnalyzer:
         m["location_check"] = {"online": len(online), "proven": len(proven), "proven_stake_pct": share(proven),
                                "corrected": len(fixed), "corrected_stake_pct": share(fixed), "one_network": sum(networks(r) == 1 for r in online)}
 
+        # v3.16
+        judged = [r for r in all_val if r.checks]
+        clean = [r for r in judged if not r.checks["failed"]]
+        names = [k for k in (judged[0].checks if judged else {}) if k not in ("passed", "failed")]
+        m["checks"] = {"limits": CHECK_LIMITS, **{word: {k: sum(r.checks[k] is value for r in judged) for k in names} for word, value in (("passed", True), ("failed", False))},
+                       "validators": len(judged), "all": len(clean), "all_stake_pct": share(clean)} if judged else None
+
         sc, sa, sci, spv = defaultdict(float), defaultdict(float), defaultdict(float), defaultdict(float)
         vs = []
         for r in all_val:
@@ -4919,6 +5017,12 @@ class SolanaNetworkAnalyzer:
         m["decentralization"] = {"methodology": METRIC_METHODOLOGY, "current": {},
                                  "located_stake_pct": round(sum(v for k, v in sc.items() if k != "OFFLINE"), 2)}
         cur = m["decentralization"]["current"]
+        # v3.16: over 20 means that an ordinary failure, one provider or one country, is enough to end one-round finality
+        spreading = getattr(self, "spreading", None)
+        m["decentralization"]["shared_fate"] = {
+            "pct": round(100 * self.net_fate, 2), "spreading_validators": sum(below for _, below in spreading),
+            "spreading_stake_pct": round(100 * sum(s for s, below in spreading if below) / sum(s for s, _ in spreading), 2),
+        } if spreading else None
 
         for l, sh in [("country",cs),("asn",as_),("provider",pvs),("city",cis),("validator",vss)]:
             n = calc_nakamoto(sh); cur[f"nakamoto_{l}"] = {"value":n, "rating":rate_nakamoto(n)}
@@ -5124,6 +5228,10 @@ class SolanaNetworkAnalyzer:
                 "age_sources": rec.age_sources,                          # v3.13 step 2
                 "pool_ranks": rec.pool_ranks,                            # v3.13 step 3 (mainnet; {} = in no pool)
                 "votes": rec.votes,                                      # v3.13 step 7
+                "shared_fate": rec.shared_fate,                          # v3.16
+                "uptime": rec.uptime,                                    # v3.16
+                "commission_record": rec.commission_record,              # v3.16
+                "checks": rec.checks,                                    # v3.16
                 "mev_commission": rec.mev_commission,
                 "is_sfdp": rec.is_sfdp,
                 "sfdp_state": rec.sfdp_state,
