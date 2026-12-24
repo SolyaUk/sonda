@@ -36,6 +36,12 @@ from Solana clusters and produces JSON snapshots.
   automatic check (`automation/geo_watch.py`) has a newer measurement. How an
   address gets here is written at the top of the file.
 
+- **`metros.yaml`**: large cities with their districts, suburbs and data center
+  towns. Everything that is counted by city is counted by metro.
+
+- **`network_names.yaml`**: numbers of networks by the names that databases gave
+  them, for epochs recorded before December 2026. Nothing to maintain.
+
 ## Usage (standalone, not via orchestrator)
 
 ```bash

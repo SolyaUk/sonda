@@ -215,6 +215,9 @@ class ClusterWorker:
         self.python_exe = sys.executable
         self.config_path = global_cfg["_config_path"]  # stashed for subprocess
 
+        self.last_snapshot = self._newest_snapshot()
+        self.epochs_done, self.to_archive = None, None       # (genesis, epoch) that epochs.py has seen, a snapshot waiting for it
+
         # Cycle metrics for daily summary
         self.metrics = {
             "cycles_ok": 0,
@@ -421,6 +424,38 @@ class ClusterWorker:
         logger.info(f"[{self.cluster}] record: {stats}")
         return snapshot
 
+    def _newest_snapshot(self):
+        """(path, (genesis, epoch)) of the last run before this start, so that an epoch that ends during a restart is archived too."""
+        files = sorted(self.snapshots_dir.glob(f"sonda-{self.cluster.replace('-beta', '')}-*.json"), key=lambda p: p.stat().st_mtime)
+        for path in reversed(files):
+            try:
+                with open(path) as f:
+                    snap = json.load(f)
+                return path, (snap.get("genesis_hash"), snap["epoch"])
+            except Exception as e:
+                logger.debug(f"[{self.cluster}] {path.name}: {e}")
+        return None
+
+    def _stage_epochs(self, snapshot_path: Path, snapshot: dict):
+        """v6.10: epochs.py after the start of the service and at the start of every epoch. It archives the last snapshot of
+        the epoch that is over and writes trends.json and moves.json. A failure never stops the worker, the next cycle tries again."""
+        now = (self.ts.get_cluster_state(self.cluster).get("genesis_hash"), snapshot.get("epoch"))
+        last, self.last_snapshot = self.last_snapshot, (snapshot_path, now)
+        if now[1] is None:
+            return
+        if last and None not in last[1] and last[1] != now:
+            self.to_archive = last[0]
+        if self.to_archive and not self.to_archive.exists():
+            self.to_archive = None
+        if self.epochs_done == now and not self.to_archive or self.ts.get_epoch_snapshot(self.cluster, now[1]) is None:
+            return                            # nothing new, or this epoch is not recorded yet: the first cycle only looks
+        rc = self._run_subprocess([self.python_exe, str(self.automation_dir / "epochs.py"), "--config", self.config_path, "--cluster", self.cluster]
+                                  + (["--archive", str(self.to_archive)] if self.to_archive else []), timeout=600, stage="epochs")
+        if rc == 0:
+            self.epochs_done, self.to_archive = now, None
+        else:
+            logger.warning(f"[{self.cluster}] epochs.py rc={rc}, again in the next cycle")
+
     def _stage_telegram(self, snapshot: dict):
         """Dispatch telegram events. Failures never block the pipeline."""
         try:
@@ -481,6 +516,12 @@ class ClusterWorker:
 
             # --- Stage 4: telegram events ---
             self._stage_telegram(snapshot)
+
+            # --- Stage 4b: trends, moves and the archive of epochs ---
+            try:
+                self._stage_epochs(snapshot_path, snapshot)
+            except Exception as e:
+                logger.warning(f"[{self.cluster}] epochs: {type(e).__name__}: {e}")
 
             # --- Stage 5: cleanup ---
             try:

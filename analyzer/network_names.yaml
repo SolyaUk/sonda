@@ -1,0 +1,337 @@
+# Networks by the names that geolocation databases gave them
+# =========================================================
+# epoch_snapshots kept only the name of the network until 2026-12-25, and the names
+# changed when a database did ("TERASWITCH", "TeraSwitch Networks Inc."). This table
+# gives every name seen since April 2026 its number, so that epochs.py can tell a new
+# provider from a new name. Built from the recorded address changes, which have numbers.
+# Epochs recorded later carry the provider themselves: nothing to add here.
+
+networks:
+  "COGENT-174": 174
+  "Cogent": 174
+  "Cogent Communications, LLC": 174
+  "LIBERTY-NETWORKS": 174
+  "ELISA-AS": 719
+  "PAYWARD-ASN-01": 1072
+  "Payward": 1072
+  "Payward, Inc.": 1072
+  "Arelion": 1299
+  "Arelion Sweden AB": 1299
+  "TWELVE99": 1299
+  "VELOXSERV": 3170
+  "VeloxServ": 3170
+  "VOXILITY": 3223
+  "Voxility LLP": 3223
+  "SERVER.UA LLC": 3236
+  "Server.ua": 3236
+  "GTT Communications Inc.": 3257
+  "GTT-BACKBONE": 3257
+  "BR": 3402
+  "Butterfly Research": 3402
+  "LG DACOM Corporation": 3786
+  "LGDACOM": 3786
+  "INTERDOTLINK": 5405
+  "Inter.link GmbH": 5405
+  "inter.link": 5405
+  "Frontier Communications of America, Inc.": 5650
+  "Verizon Business": 5650
+  "Cablevision Systems Corp.": 6128
+  "Optimum": 6128
+  "COLOBLOX": 6597
+  "Coloblox": 6597
+  "TTI-NET": 6663
+  "Türk Telekom International": 6663
+  "GIVEME CLOUD SP Z O O": 6681
+  "HURRICANE": 6939
+  "Hurricane Electric": 6939
+  "Hurricane Electric LLC": 6939
+  "AT&T": 7018
+  "ATT-INTERNET4": 7018
+  "DATABANK-LATISYS": 7226
+  "SERVERS-COM": 7979
+  "Servers.com": 7979
+  "Servers.com, Inc.": 7979
+  "UNSPECIFIED": 8285
+  "DELTA-BG-AS": 8860
+  "Delta HighTech": 8860
+  "Delta HighTech Ltd.": 8860
+  "RETN": 9002
+  "RETN Limited": 9002
+  "RETN-AS": 9002
+  "M247": 9009
+  "SK Broadband": 9318
+  "SKB-AS": 9318
+  "Spectrum": 10796
+  "TWC-10796-MIDWEST": 10796
+  "IMDC-AS12025": 12025
+  "Iron Mountain": 12025
+  "Orange España": 12479
+  "IMAQLIQ": 12555
+  "PULSANT-AS": 12703
+  "Pulsant": 12703
+  "LAMBDANET-AS": 13237
+  "365 Data Centers": 13645
+  "BROADBANDONE": 13645
+  "ASN-FLEXENTIAL": 13649
+  "Flexential": 13649
+  "Flexential Colorado Corp.": 13649
+  "DATABANK-DFW": 13767
+  "DataBank": 13767
+  "DigitalOcean, LLC": 14061
+  "AMAZON-AES": 14618
+  "RouterHosting LLC": 14956
+  "CHERRYSERVERS1-AS": 16125
+  "OVH": 16276
+  "OVH SAS": 16276
+  "OVHcloud": 16276
+  "AMAZON-02": 16509
+  "Amazon": 16509
+  "Amazon.com, Inc.": 16509
+  "ARTERIA Networks": 17506
+  "usen": 17506
+  "WEBNX": 18450
+  "WebNX": 18450
+  "WebNX, Inc.": 18450
+  "ENZUINC-US": 18978
+  "Enzu": 18978
+  "Enzu Inc": 18978
+  "IS-AS-1": 19318
+  "InterServer": 19318
+  "Interserver, Inc": 19318
+  "BESOV": 19344
+  "Sovereign-Sol": 19344
+  "CABLE-NET-1": 19366
+  "FDL-42": 19366
+  "Fibertown": 19366
+  "SERVERSIDE": 20326
+  "TERASWITCH": 20326
+  "TeraSwitch": 20326
+  "TeraSwitch Networks Inc.": 20326
+  "Teraswitch": 20326
+  "DP-BTR": 20355
+  "DartPoints": 20355
+  "DartPoints Operating Company, LLC": 20355
+  "AS-VULTR": 20473
+  "Edgevana": 20473
+  "The Constant Company, LLC": 20473
+  "Cox Communications Inc.": 22773
+  "RELIABLESITE": 23470
+  "ReliableSite": 23470
+  "ReliableSite.Net LLC": 23470
+  "UN-UKRAINE-AS": 24703
+  "HETZNER-AS": 24940
+  "Hetzner": 24940
+  "Hetzner Online GmbH": 24940
+  "VORBOSS": 25160
+  "Vorboss": 25160
+  "Vorboss Limited": 25160
+  "Limited Liability Company \"KYIVSKI TELEKOMUNIKATSIYNI MEREZHI\"": 25229
+  "Limited Liability Company KYIVSKI TELEKOMUNIKATSIYNI MEREZHI": 25229
+  "MOMENTUM-ACCESS": 25645
+  "MOMENTUM-ACCESS-EU": 25645
+  "Momentum": 25645
+  "FIBERSTATE": 26042
+  "FiberState, LLC": 26042
+  "Fiberstate": 26042
+  "DataWagon LLC": 27176
+  "LFLL-ASN": 27424
+  "Lucky Friday Labs": 27424
+  "ISPNET-AS": 27501
+  "isp.net": 27501
+  "RETN-LV": 28886
+  "VELIANET-AS": 29066
+  "velia.net": 29066
+  "velia.net Internetdienste GmbH": 29066
+  "VNET": 29405
+  "VNET a.s.": 29405
+  "VNET-AS": 29405
+  "HIVELOCITY, Inc.": 29802
+  "HVC-AS": 29802
+  "Hivelocity": 29802
+  "FDCSERVERS": 30058
+  "FDCservers": 30058
+  "AS-30083-US-VELIA-NET": 30083
+  "AS-PRIORITYCOLO": 30176
+  "PriorityColo": 30176
+  "RapidSpace": 31130
+  "Momentum Telecom, Inc.": 32209
+  "RETSINA01": 33487
+  "Retsina Software": 33487
+  "Retsina Technologies LTD.": 33487
+  "NETORN-AS": 34123
+  "Netorn": 34123
+  "Netorn LLC": 34123
+  "COSMONOVA-AS": 34867
+  "SERVETHEWORLD-AS": 34989
+  "ServeTheWorld": 34989
+  "ServeTheWorld AS": 34989
+  "AS-SKYNET-SPB": 35807
+  "SkyNet": 35807
+  "COMVIVE-AS": 39020
+  "Comvive": 39020
+  "BLACKNIGHT-AS": 39122
+  "Blacknight": 39122
+  "Blacknight Internet Solutions Limited": 39122
+  "01NODE FUNDING SRL": 41536
+  "01node": 41536
+  "AS-01NODE": 41536
+  "MIRAN-AS": 41722
+  "Miran": 41722
+  "Miran Ltd.": 41722
+  "Stargroup LLC": 41985
+  "NANO-AS": 43513
+  "GOOGLE": 43515
+  "YOUTUBE": 43515
+  "Hvosting": 43773
+  "PE Konstantin Vladimirovich Kravchenko": 43773
+  "FORNEX-AS": 44051
+  "Fornex": 44051
+  "Fornex Hosting S.L.": 44051
+  "SYNLINQ": 44486
+  "synlinq.de": 44486
+  "ALIBABA-CN-NET": 45102
+  "Alibaba": 45102
+  "Alibaba (US) Technology Co., Ltd.": 45102
+  "LIMESTONENETWORKS": 46475
+  "Limestone": 46475
+  "Limestone Networks, Inc.": 46475
+  "BETTER-THAN-CLOUD": 46873
+  "HOSTCOLOR": 46873
+  "Host Color": 46873
+  "\"Tvoi Net\" Ltd.": 47359
+  "CITYNET-ZP-AS": 47359
+  "23M": 47447
+  "23M GmbH": 47447
+  "FREEDOMINTERNET": 47447
+  "NETSEC-HK": 47447
+  "TTM": 47447
+  "AlbHost": 48014
+  "AlbHost SH.P.K.": 48014
+  "ASIMO-AS": 49127
+  "Asimo Networks": 49127
+  "Spartan Host Ltd": 50131
+  "Odido": 50266
+  "Odido Netherlands B.V.": 50266
+  "Serverius": 50673
+  "Serverius-as": 50673
+  "A2B": 51088
+  "A2B IP B.V.": 51088
+  "A2B Internet": 51088
+  "CONTABO": 51167
+  "Contabo": 51167
+  "Contabo GmbH": 51167
+  "NUXOA": 51202
+  "Enlink": 51945
+  "ManagedWay": 53292
+  "GORILLASERVERS": 53850
+  "GorillaServers": 53850
+  "GorillaServers, Inc.": 53850
+  "AS-PRIORITYCOLO2": 53999
+  "B2 Net Solutions Inc.": 55286
+  "HOSTCIRCLE-L-NL": 56504
+  "HostCircle": 56504
+  "HOSTKEY": 57043
+  "HOSTKEY B.V.": 57043
+  "HOSTKEY-AS": 57043
+  "ADMAN-AS": 57494
+  "Adman": 57494
+  "Adman LLC": 57494
+  "FUSIX-AS": 57866
+  "Fusix": 57866
+  "UVENSYS": 58010
+  "uvensys": 58010
+  "SCALAXY-AS": 58061
+  "Scalaxy": 58061
+  "Scalaxy B.V.": 58061
+  "LEASEWEB-APAC-SIN-11": 59253
+  "LinkCom": 59577
+  "CHERRYSERVERS2-AS": 59642
+  "WorldStream": 59642
+  "CDN77": 60068
+  "DataCamp": 60068
+  "Datacamp Limited": 60068
+  "Baytems Holdings Oy": 60414
+  "NETINCH": 60414
+  "NetInch": 60414
+  "LEASEWEB-NL-AMS-01": 60781
+  "LeaseWeb Netherlands B.V.": 60781
+  "Leaseweb": 60781
+  "ASTUTEHOSTING-VALUE": 63213
+  "Astute Internet": 63213
+  "GSLNETWORKS-AS-AP": 137409
+  "Eons Data Communications Limited": 138997
+  "CLOUDIZEPTYLTD-AS-AP": 154126
+  "Cloudize": 154126
+  "Cloudize Pty Ltd": 154126
+  "netcup": 197540
+  "netcup GmbH": 197540
+  "Staking Facilities GmbH": 198727
+  "ELSOUL LABO": 200261
+  "ELSOUL LABO B.V.": 200261
+  "RockawayX": 200871
+  "rockawayx-eu": 200871
+  "ANAFRA-AS": 201265
+  "MasterDC": 201265
+  "MEVSPACE sp. z o.o.": 201814
+  "Mevspace": 201814
+  "PRIVATE JOINT STOCK COMPANY \"DATAGROUP\"": 201814
+  "Equinix": 202732
+  "Monogon": 202732
+  "Monogon SE": 202732
+  "DC-P2": 203866
+  "VERSIJA": 203866
+  "CHERRYSERVERS3-AS": 204770
+  "Cherry Servers": 204770
+  "NTG-AS": 204770
+  "UAB \"Cherry Servers\"": 204770
+  "UAB Cherry Servers": 204770
+  "RockawayX Infra s.r.o.": 205064
+  "rockawayx-uae": 205064
+  "AMARUTU-TECHNOLOGY": 206264
+  "Amarutu": 206264
+  "Amarutu Technology Ltd": 206264
+  "FOUNTAINHEAD TECHNOLOGIES LIMITED": 207075
+  "Fountainhead Technologies": 207075
+  "HostSlim": 207083
+  "HostSlim-Global-Network": 207083
+  "CHERRYSERVERS7-AS": 210162
+  "LUX LITE LLC": 210421
+  "LuxLite": 210421
+  "CHERRYSERVERS6-AS": 213896
+  "CHERRYSERVERS5-AS": 214159
+  "TWINSTAKE": 214434
+  "Twinstake": 214434
+  "Twinstake Limited": 214434
+  "DEDICATEDNODES-AS": 214783
+  "Danny Nieuwenhuis trading as DedicatedNodes": 214783
+  "DedicatedNodes": 214783
+  "Evolus": 215120
+  "Evolus-IX": 215120
+  "DCS LLC": 215457
+  "CHERRYSERVERS4-AS": 216444
+  "AS262287": 262287
+  "Latitude.sh LTDA": 262287
+  "LEASEWEB-USA-DAL": 394380
+  "ALLNODES": 395201
+  "Allnodes": 395201
+  "Allnodes Inc": 395201
+  "COMCAST-7922": 396356
+  "LATITUDE-SH": 396356
+  "Latitude.sh": 396356
+  "GOOGLE-CLOUD-PLATFORM": 396982
+  "Google LLC": 396982
+  "TIER-NET": 397423
+  "Tier.Net": 397423
+  "Tier.Net Technologies LLC": 397423
+  "AS-S3RDVL": 397978
+  "S3RDV": 397978
+  "SOUTH 3RD VENTURES, LLC": 397978
+  "Helius": 399460
+  "AE": 399781
+  "Infraly, LLC": 400529
+  "AS-GLXY-DIGITAL": 400963
+  "Galaxy Digital": 400963
+  "Galaxy Digital LP": 400963
+  "DECENTRA": 402479
+  "Decentra Cloud": 402479
+  "Splizr-Networks-Pty-Ltd": 402479

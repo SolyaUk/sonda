@@ -141,6 +141,8 @@ sonda/
 │   ├── solana_history.py           Historical geo data collector
 │   ├── endpoints.yaml              Infrastructure endpoint configuration
 │   ├── dc_overrides.yaml           Hosting provider registry (names, sites, status pages)
+│   ├── metros.yaml                 Large cities with their suburbs and data center towns
+│   ├── network_names.yaml          Network names in epochs recorded before December 2026
 │   ├── geo_overrides.yaml          DZ-verified location overrides
 │   ├── geo_measured.yaml           Locations measured by ping and checked by hand
 │   └── README.md                   Detailed usage and reference
@@ -152,6 +154,7 @@ sonda/
 │   ├── split_history.py            Splits history into per-validator files
 │   ├── r2_upload.py                Cloudflare R2 upload (multi-mode)
 │   ├── timeseries.py               SQLite state tracking, event detection
+│   ├── epochs.py                   Trends, moves and the archive of epochs
 │   ├── vote_watch.py               Missed votes and share in finalization, every 20 s
 │   ├── pq_watch.py                 Post-quantum signatures in recent blocks
 │   ├── geo_watch.py                Locations of validators proven by ping
@@ -475,9 +478,40 @@ data.sonda.network/
 │   │   └── {identity}.json          ~5 KB each, 787 files
 │   ├── testnet/                     761 files
 │   └── devnet/                      36 files (mostly empty)
+├── epochs/
+│   ├── mainnet-beta/
+│   │   ├── trends.json              ~200 KB, one number per epoch since April 2026
+│   │   ├── moves.json               ~350 KB, where every validator was and when it moved
+│   │   ├── index.json               List of the archived snapshots
+│   │   └── 5eykt4Us/epoch-N.json.gz Last full snapshot of epoch N
+│   ├── testnet/
+│   ├── devnet/
+│   └── alpenglow-community/
 └── backups/
-    └── timeseries-YYYY-MM-DD.db.gz  Nightly SQLite backups
+    └── daily/timeseries-YYYY-MM-DD.db.gz  Nightly SQLite backups
 ```
+
+### Epochs: trends and moves
+
+Both files are written again at the start of every epoch. `epochs` and `dates` are the axis; every list next to them has one value per epoch.
+
+```json
+// trends.json
+{
+  "epochs": [961, 962], "dates": ["2026-04-24", "2026-04-26"],
+  "lines": { "validators": [760, 757], "nakamoto_provider": [1, 1], "hhi_country": [1684, 1566], "dz_stake_pct": [51.13, 51.25] },
+  "by": { "provider": { "TeraSwitch": { "stake_pct": [34.65, 34.52], "validators": [120, 118] } }, "country": {}, "city": {}, "client": {} }
+}
+
+// moves.json
+{
+  "places": [{ "provider": "Edgevana", "country_code": "SG", "city": "Singapore" }, { "provider": "Amarutu", "country_code": "HK", "city": "Hong Kong" }],
+  "moves": [{ "epoch": 1045, "vote": "HwcVgFSg...", "identity": "...", "from": 0, "to": 1, "stake_pct": 0.032, "returns": false }],
+  "stays": { "HwcVgFSg...": [[977, 1044, 0], [1045, null, 1]] }
+}
+```
+
+A move needs a new address, a new provider or city, and at least two epochs in both places. Validators that switch to a spare server and come back are not counted, and a database that corrects itself about an old address is not a move. The method: [`automation/epochs.py`](automation/epochs.py).
 
 ---
 
@@ -493,6 +527,7 @@ data.sonda.network/
 | BLS pubkey tracking | Live | All clusters |
 | Validator age, stake pool ranks | Live | Age on all clusters, pool ranks on mainnet |
 | Missed votes, share in finalization | Live | All clusters, in the public JSON |
+| Trends, moves, archive of epochs | Live | Every epoch since April 2026, in the public JSON |
 | systemd service | Live | 4 workers, auto-restart, daily log rotation |
 | Cloudflare R2 publishing | Live | data.sonda.network, public read |
 | Telegram notifications | Live | Debug bot (private) + SONDA Network Events (public) |
@@ -512,7 +547,7 @@ The same phases as on [sonda.network](https://sonda.network/#about).
 
 **Phase 2, in progress.** Validator table and profiles, validator age, stake pool ranks, datacenters by provider, cluster status and chain vitals are done. Next: range and region filters, validator profile redesign, methodology page.
 
-**Phase 3, planned.** Historical analytics: location history since 2021, per-epoch performance for validators and datacenters, decentralization trends, endpoint availability history, archive of network events.
+**Phase 3, started.** Historical analytics. The data is public already: decentralization trends and moves of validators for every epoch since April 2026, an archive of full snapshots since December 2026. Next: pages for it, location history since 2021, per-epoch performance for validators and datacenters, endpoint availability history.
 
 **Phase 4, planned.** Public API, JSON exports, attribution program for downstream tools.
 

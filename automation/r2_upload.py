@@ -4,7 +4,7 @@ r2_upload.py
 ============
 Uploads SONDA data files to Cloudflare R2.
 
-Three modes:
+Two modes:
 
 1. Cluster mode — uploads split files from current/{cluster}/*.json:
      python r2_upload.py --config config.yaml --cluster mainnet-beta
@@ -14,9 +14,6 @@ Three modes:
 2. Single-file mode — uploads one arbitrary file to a given R2 key
    (used by run_sonda.py for SQLite backup uploads):
      python r2_upload.py --config config.yaml --file /path/file --key backups/x.db.gz
-
-3. Programmatic use — upload_epoch_snapshot() can be imported by other
-   scripts to push gzipped epoch snapshots to epochs/{cluster}/epoch-N.json.gz.
 
 Exit code: 0 on success, 1 on any failure.
 """
@@ -151,16 +148,6 @@ def upload_cluster(s3, cfg: dict, cluster: str, dry_run: bool = False) -> dict:
 
     logger.info(f"  📊 {cluster}: {ok} uploaded, {failed} failed, {skipped} skipped")
     return {"ok": ok, "failed": failed, "skipped": skipped}
-
-
-def upload_epoch_snapshot(s3, cfg: dict, cluster: str, local_path: str,
-                          epoch: int, dry_run: bool = False) -> bool:
-    """Upload a gzipped epoch snapshot to R2 at epochs/{cluster}/epoch-N.json.gz.
-    Programmatic entry point for scripts that want to push epoch archives."""
-    bucket = cfg["r2"]["bucket"]
-    r2_key = f"epochs/{cluster}/epoch-{epoch}.json.gz"
-    path = Path(local_path)
-    return upload_file(s3, bucket, path, r2_key, dry_run=dry_run)
 
 
 def main():

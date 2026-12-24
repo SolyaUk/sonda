@@ -45,6 +45,11 @@ python3 geo_watch.py --ip 64.130.37.11 --at 50.11,8.68
   in SQLite (`/home/solya/sonda_data/timeseries.db`). Records changes
   (node_changes, ip_changes), tracks cluster_state (genesis_hash, slot)
   for rollback detection, builds epoch summaries when epoch wraps.
+- **`epochs.py`** - after a start and at the beginning of every epoch. Writes
+  `trends.json` (stake by country, provider, city and client, concentration,
+  adoption) and `moves.json` (where every validator was, when it moved, with how
+  much stake) from the database, archives the last full snapshot of the finished
+  epoch, uploads all of it to `epochs/<cluster>/`.
 - **`telegram.py`** — sends events to debug (private) and public Telegram
   channels based on `config.yaml` settings.
 
