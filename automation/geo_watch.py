@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-geo_watch.py - is a node where the databases say it is? Checked by ping (v1.0, 2026-12-24)
+geo_watch.py - is a node where the databases say it is? Checked by ping (v1.1, 2026-12-24)
 
 No answer comes back faster than light travels in fiber: 1 ms means that a node is
 at most 102 km away from the probe. So a short answer proves a place, and an answer
@@ -10,13 +10,19 @@ answers count, never the average, and a crooked route cannot make up a wrong pla
 in the worst case the place stays unproven.
 
 For every address of a validator, and again every RECHECK_DAYS:
-  1. probes of different networks near the place that SONDA shows now;
-  2. if they are not close (NEAR_MS), one probe in each big hub of the world;
+  1. probes of different networks near the place that SONDA shows now, or those that
+     were close to another node of the same provider in the same city;
+  2. if they are not close (NEAR_MS), more networks there, then one probe in each big
+     hub of the world;
   3. then probes in the cities inside the circle that the shortest answer leaves,
      again and again, until probes of two networks in one city are close;
   4. for a new place, probes in the cities around it: the closest one gives the name.
+Some cities have probes of FEW networks, and only one of them on a short route. When
+its answer is within SURE_MS, the databases name the same city and the whole search
+finds no closer place, that is accepted too, with "networks": 1.
 A probe may itself be recorded in a wrong place. So a city counts as proven only when
-the answers of all other probes allow it, and probes caught twice are not asked again.
+the answers of the other probes allow it (with just two witnesses, one probe on every
+continent is asked as well), and probes caught twice are not asked again.
 
 Verdicts:
   confirmed   the place is proven, and it is the one that SONDA shows
@@ -27,10 +33,11 @@ Verdicts:
 How exact it is: an answer in t ms leaves a circle of t * 102 km, 200 km at NEAR_MS.
 Real routes are not straight, so in practice it is the city or its surroundings;
 districts and neighbour cities stay as the databases have them ("Offenbach" and
-"Frankfurt am Main" are one place here). The published rtt_ms tells the circle.
+"Frankfurt am Main" are one place here). The published rtt_ms and the city of the
+probe, "from", tell the circle.
 
 Probes: Globalping (globalping.io), a public network, 250 tests an hour without an
-account. The first round over 1,200 addresses takes about two days.
+account. The first round over 1,300 addresses takes about two days.
 
 Run by run_sonda.py, one thread for all clusters. Writes <data_dir>/watch/geo.json,
 read by the analyzer on every cycle.
@@ -60,13 +67,16 @@ AGENT = "SONDA (https://sonda.network)"
 KM_PER_MS = 102.0      # light in fiber, there and back
 NEAR_MS = 2.0          # an answer within this proves the city, when a second network says the same
 NEAR_KM = 60           # one place: a city with its suburbs and the data centers around it
+DETOUR_MS = 10.0       # the shortest of the first answers: more networks of the same place are asked before the rest of the world
 SURE_MS = 0.5          # a new place with a longer answer: the cities around it are asked too, the closest one gives the name
+FEW = 3                # networks in a city where two witnesses may be too much to ask
 MARGIN_KM = 20         # databases give the center of a city, not the building
 PACKETS = 6            # per probe; the shortest answer counts
 FIRST, SPREAD = 4, 8   # probes in the first step; cities in every later one
-STEPS = 7
+STEPS = 8
 TESTS_PER_HOUR = 230   # one probe is one test
 RECHECK_DAYS = 7
+RETRY_DAYS = 3         # the node answers, but the place is not proven: other probes may have better routes
 KEEP_DAYS = 60         # a proven place that later checks could not prove again
 DISTRUST = 2           # a probe with this many impossible answers is recorded in a wrong place
 PROBES_S = 6 * 3600    # how often to read the list of probes
@@ -75,6 +85,7 @@ REPORT_S = 6 * 3600    # corrected locations go to the debug bot, at most one me
 HUBS = [("DE", "Frankfurt"), ("GB", "London"), ("PL", "Warsaw"), ("FI", "Helsinki"), ("US", "New York"), ("US", "Chicago"), ("US", "Dallas"),
         ("US", "Los Angeles"), ("BR", "Sao Paulo"), ("SG", "Singapore"), ("JP", "Tokyo"), ("HK", "Hong Kong"), ("AU", "Sydney"),
         ("ZA", "Johannesburg"), ("IN", "Mumbai"), ("AE", "Dubai")]
+CONTROL = [("DE", "Frankfurt"), ("US", "New York"), ("US", "Los Angeles"), ("SG", "Singapore"), ("BR", "Sao Paulo")]   # one per continent
 
 
 def iso(ts):
@@ -104,6 +115,9 @@ class Map:
             c = self.cities.setdefault(city, {"at": (loc["latitude"], loc["longitude"]), "nets": {}})
             c["nets"][loc["asn"]] = c["nets"].get(loc["asn"], False) or "datacenter-network" in (p.get("tags") or [])
 
+    def has(self, probe):
+        return probe[0] in self.cities and probe[1] in self.cities[probe[0]]["nets"]
+
     def around(self, at, radius):
         """Cities inside the circle, those with the most networks first."""
         near = [k for k, c in self.cities.items() if km(at, c["at"]) <= radius]
@@ -116,9 +130,10 @@ class Map:
         nets.sort(key=lambda a: not self.cities[city]["nets"][a])
         return [(city, a) for a in nets[:n]]
 
-    def hubs(self):
+    def hubs(self, names=HUBS):
+        """One probe in each of these cities."""
         out = []
-        for country, name in HUBS:
+        for country, name in names:
             same = [c for c in self.cities if (c[0], c[2]) == (country, name)]
             if same:
                 out += self.networks(max(same, key=lambda c: len(self.cities[c]["nets"])), 1)
@@ -129,16 +144,16 @@ class Map:
         return {p for p, ms in answers.items() if km(self.cities[p[0]]["at"], place) > ms * KM_PER_MS + MARGIN_KM}
 
 
-def first_probes(world, at):
-    """FIRST probes of different networks near the place: the closest cities, a few networks from each."""
-    picks, nets = [], set()
-    cities = sorted(world.around(at, NEAR_KM), key=lambda k: km(at, world.cities[k]["at"]))
-    for share in (2, FIRST):
-        for city in cities:
-            for p in world.networks(city, share, nets):
-                if len(picks) < FIRST:
-                    picks.append(p); nets.add(p[1])
-    return picks
+def near_probes(world, at, n, skip=()):
+    """n probes of different networks near the place: data centers before homes, the closest cities before those around."""
+    found = {}
+    for city in world.around(at, NEAR_KM):
+        for asn, center in world.cities[city]["nets"].items():
+            if asn not in skip:
+                rank = not center, km(at, world.cities[city]["at"]) > NEAR_KM / 2, random.random()
+                if asn not in found or rank < found[asn][0]:
+                    found[asn] = rank, (city, asn)
+    return [p for _, p in sorted(found.values())[:n]]
 
 
 def next_probes(world, answers, asked):
@@ -148,13 +163,14 @@ def next_probes(world, answers, asked):
     recorded in a wrong place does not lead astray.
     """
     against = lambda city: len(world.impossible(answers, world.cities[city]["at"]))
-    times = Counter(c for c, _ in asked)      # a city that answered over a detour gets another chance, after the new ones
+    times = Counter(c for c, _ in asked)
+    turn = lambda c: (against(c), (times[c] + 1) / len(world.cities[c]["nets"]) ** 0.5)     # large cities more often: an answer may have come over a detour
     for (city, _), ms in sorted(answers.items(), key=lambda x: (against(x[0][0]), x[1])):
         if ms <= NEAR_MS:
             picks = world.networks(city, FIRST, {a for c, a in asked if c == city})
         else:
             picks, places = [], []
-            for c in sorted(world.around(world.cities[city]["at"], ms * KM_PER_MS), key=lambda c: (against(c), times[c])):
+            for c in sorted(world.around(world.cities[city]["at"], ms * KM_PER_MS), key=turn):
                 at = world.cities[c]["at"]
                 if len(picks) < SPREAD and all(km(at, p) > NEAR_KM for p in places):
                     new = world.networks(c, 1, {a for x, a in asked if x == c})
@@ -187,6 +203,15 @@ def judge(world, at, answers):
     return None, city, facts                  # too far for the same place, too close to be disproved: shorter answers may tell
 
 
+def alone(world, at, answers):
+    """A city with FEW networks: one probe is right next to the node, the databases name the same city, and nothing contradicts it."""
+    (city, _), ms = min(answers.items(), key=lambda x: x[1])
+    here = world.cities[city]["at"]
+    if ms <= SURE_MS and km(at, here) <= NEAR_KM and not world.impossible(answers, here):
+        return "confirmed", city, {"rtt_ms": round(ms, 2), "networks": 1}
+    return None, None, {}
+
+
 class GeoCheck:
     """The whole check of one address. ping(ip, picks, port) -> {(city, asn): ms} is given from outside, so tests need no network."""
 
@@ -194,11 +219,14 @@ class GeoCheck:
         self.world, self.ping = world, ping
         self.answers = {}
 
-    def run(self, ip, at=None, port=None):
+    def run(self, ip, at=None, port=None, first=(), searched=False):
+        """first: probes that were close to a neighbour; they save tests, the proof stays the same.
+        searched: the whole search around that neighbour has found one network and no closer place."""
         answers, asked, tcp, tests = self.answers, set(), None, 0
-        hubs = self.world.hubs()
-        picks = (at and first_probes(self.world, at)) or hubs
-        verdict, city, facts, refined = None, None, {}, False
+        hubs, home = self.world.hubs(), near_probes(self.world, at, FIRST) if at else []
+        few = at and len(near_probes(self.world, at, FEW + 1)) <= FEW
+        picks = [p for p in first if self.world.has(p)] or home or hubs
+        verdict, city, facts, refined, controlled, again = None, None, {}, False, False, False
         for _ in range(STEPS):
             if not picks:
                 break
@@ -209,17 +237,31 @@ class GeoCheck:
             asked |= set(picks)
             answers.update({p: ms for p, ms in got.items() if p[0] in self.world.cities})
             verdict, city, facts = judge(self.world, at, answers)
+            if verdict and facts["networks"] < 3 and not controlled:
+                # only two witnesses: both may be recorded in a wrong place, and then a probe near the real one gives them away
+                controlled = True
+                picks = [p for p in self.world.hubs(CONTROL) if p[0] not in {c for c, _ in asked}]
+                if picks:
+                    continue
             if verdict == "moved" and facts["rtt_ms"] > SURE_MS and not refined:
                 refined = True
                 picks = [p for c in self.world.around(self.world.cities[city]["at"], NEAR_KM)
                          for p in self.world.networks(c, 1, {a for x, a in asked if x == c})][:SPREAD]
                 continue
+            if searched and few and answers and not verdict:
+                verdict, city, facts = alone(self.world, at, answers)
             if verdict or (not answers and len(asked) >= FIRST):
                 break
-            if min(answers.values(), default=1e9) > NEAR_MS and any(p not in asked for p in hubs):
-                picks = [p for p in hubs if p not in asked]
-            else:
-                picks = next_probes(self.world, answers, asked)
+            picks, best = [], min(answers.values(), default=1e9)
+            if best > NEAR_MS or few:         # nothing close yet: the place itself, more networks there if it may be a detour, then the hubs
+                picks = [p for p in home if p not in asked]
+                if not picks and at and not again and best <= DETOUR_MS and not self.world.impossible(answers, at):
+                    again = True
+                    picks = near_probes(self.world, at, SPREAD, {a for _, a in asked})
+                picks = picks or [p for p in hubs if p not in asked]
+            picks = picks or next_probes(self.world, answers, asked)
+        if few and answers and not verdict:   # some cities have too few probes for two witnesses
+            verdict, city, facts = alone(self.world, at, answers)
         return {"verdict": verdict or ("unclear" if answers else "silent"), "city": city if verdict else None, "tests": tests, **(facts if verdict else {})}
 
 
@@ -280,25 +322,34 @@ class Globalping:
                 if over <= 0:
                     self.wait(ts + 3601 - now)
                     break
-        r = requests.post(f"{API}/measurements", json=body, headers=self.headers, timeout=30)
-        if r.status_code in (400, 422):       # an address that may not be asked, or none of these probes is online now
-            return {}
-        if r.status_code == 429:              # somebody else uses the limit of this address too
-            self.wait(min(3600, max(60, int(r.headers.get("X-RateLimit-Reset") or 600))))
-            r = requests.post(f"{API}/measurements", json=body, headers=self.headers, timeout=30)
+        for left in (2, 1, 0):                # a lost answer must not throw away the tests already made for this address
+            try:
+                r = requests.post(f"{API}/measurements", json=body, headers=self.headers, timeout=30)
+            except requests.RequestException:
+                if not left:
+                    raise
+                self.wait(10)
+                continue
+            if r.status_code in (400, 422):   # an address that may not be asked, or none of these probes is online now
+                return {}
+            if r.status_code < 400 or not left:
+                break
+            limit = r.status_code == 429      # somebody else uses the limit of this address too
+            self.wait(min(3600, max(60, int(r.headers.get("X-RateLimit-Reset") or 600))) if limit else 10)
         r.raise_for_status()
         doc = r.json()
         self.spent.append((time.time(), int(doc.get("probesCount") or len(picks))))
-        deadline = time.time() + 60
+        deadline = time.time() + 90
         while time.time() < deadline:
             self.wait(1.5)
-            r = requests.get(f"{API}/measurements/{doc['id']}", headers=self.headers, timeout=30)
-            if r.status_code == 429:
+            try:
+                r = requests.get(f"{API}/measurements/{doc['id']}", headers=self.headers, timeout=30)
+                got = r.json() if r.status_code == 200 else None
+            except (requests.RequestException, ValueError):
+                got = None
+            if got is None:
                 self.wait(5)
-                continue
-            r.raise_for_status()
-            got = r.json()
-            if got["status"] != "in-progress":
+            elif got["status"] != "in-progress":
                 return self.read(got)
         raise RuntimeError(f"measurement {doc['id']} did not end")
 
@@ -327,6 +378,7 @@ class GeoWatch(threading.Thread):
         self.path = os.path.join(data_dir, "watch", "geo.json")
         self.world, self.world_ts, self.nodes, self.known, self.nodes_ts = None, 0, {}, Counter(), 0
         self.addresses, self.distrusted = {}, Counter()     # ip -> what is known, (city, asn) -> impossible answers
+        self.close = {}                                     # (provider, city in the databases) -> probes close to a node there, networks that proved it
         self.corrected, self.reported = [], time.time()
         self.load()
 
@@ -339,6 +391,7 @@ class GeoWatch(threading.Thread):
             if doc.get("format") == FORMAT:
                 self.addresses = doc["addresses"]
                 self.distrusted = Counter({((c, s, n), a): k for c, s, n, a, k in doc["distrusted"]})
+                self.close = {(asn, city): ([((c, s, n), a) for c, s, n, a in probes], k) for asn, city, probes, k in doc.get("close") or []}
         except FileNotFoundError:
             pass
         except Exception as e:
@@ -348,7 +401,8 @@ class GeoWatch(threading.Thread):
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         with open(self.path + ".tmp", "w") as f:
             json.dump({"format": FORMAT, "updated": iso(time.time()), "addresses": self.addresses,
-                       "distrusted": [[*c, a, k] for (c, a), k in self.distrusted.items()]}, f, separators=(",", ":"))
+                       "distrusted": [[*c, a, k] for (c, a), k in self.distrusted.items()],
+                       "close": [[*key, [[*c, a] for c, a in probes], k] for key, (probes, k) in self.close.items()]}, f, separators=(",", ":"))
         os.replace(self.path + ".tmp", self.path)
 
     def read_nodes(self):
@@ -369,7 +423,7 @@ class GeoWatch(threading.Thread):
                     if at and g.get("city") and g.get("country_code"):
                         known[(g["city"], g.get("region") or "", g["country_code"], *at)] += 1
                     node = {"name": r.get("name") or r.get("identity_pubkey", "")[:8], "cluster": cluster, "at": at, "port": r.get("gossip_port"),
-                            "city": g.get("city"), "country_code": g.get("country_code"),
+                            "city": g.get("city"), "country_code": g.get("country_code"), "asn": g.get("asn"),
                             "order": (kind == "rpc", rank, -(r.get("activated_stake_lamports") or 0))}
                     if ip not in nodes or node["order"] < nodes[ip]["order"]:
                         nodes[ip] = node
@@ -399,14 +453,16 @@ class GeoWatch(threading.Thread):
 
     def due(self):
         """Addresses to check now, the most important first: new ones by stake, then those checked longest ago."""
-        old = time.time() - RECHECK_DAYS * 86400
-        tried = lambda ip: self.addresses[ip]["tried_ts"] if ip in self.addresses else 0
-        return sorted((ip for ip in self.nodes if tried(ip) < old), key=lambda ip: (tried(ip), self.nodes[ip]["order"]))
+        now, known = time.time(), self.addresses
+        tried = lambda ip: 0 if ip not in known else 1 if "place" in known[ip] and "from" not in known[ip] else known[ip]["tried_ts"]     # 1: proven by v1.0
+        days = lambda ip: RETRY_DAYS if known.get(ip, {}).get("tried_verdict") == "unclear" else RECHECK_DAYS
+        return sorted((ip for ip in self.nodes if tried(ip) < now - days(ip) * 86400), key=lambda ip: (tried(ip), self.nodes[ip]["order"]))
 
     def check(self, ip):
         node, now = self.nodes[ip], time.time()
         check = GeoCheck(self.world, self.api.ping)
-        res = check.run(ip, node["at"], node["port"])
+        first, networks = self.close.get((node["asn"], node["city"])) or ((), 0)
+        res = check.run(ip, node["at"], node["port"], first, searched=networks == 1)
         old, day = self.addresses.get(ip) or {}, iso(now)[:10]
         if res["city"] is None:               # an earlier proof holds for a while
             keep = old if old.get("place") and now - old["ts"] < KEEP_DAYS * 86400 else {}
@@ -419,8 +475,13 @@ class GeoWatch(threading.Thread):
             self.corrected.append(f"{node['name']} ({node['cluster']}, {ip}): {node['city'] or 'unknown'}, {node['country_code'] or '??'} -> "
                                   f"{place['city']}, {place['country_code']}, {res['rtt_ms']} ms")
             logger.info("location corrected: " + self.corrected[-1])
-        self.addresses[ip] = {"verdict": res["verdict"], "place": place, "rtt_ms": res["rtt_ms"], "networks": res["networks"],
-                              "checked": day, "ts": int(now), "tried": day, "tried_ts": int(now), "tried_verdict": res["verdict"]}
+        self.addresses[ip] = {"verdict": res["verdict"], "place": place, "rtt_ms": res["rtt_ms"], "from": res["city"][2],
+                              "networks": res["networks"], "checked": day, "ts": int(now), "tried": day, "tried_ts": int(now), "tried_verdict": res["verdict"]}
+        best = {}
+        for p, ms in sorted(check.answers.items(), key=lambda x: x[1]):
+            if ms <= NEAR_MS and len(best) < FIRST:
+                best.setdefault(p[1], p)
+        self.close[(node["asn"], node["city"])] = [*best.values(), *self.world.networks(res["city"], FIRST - len(best), best)], res["networks"]
         for p in self.world.impossible(check.answers, self.world.cities[res["city"]]["at"]):
             self.distrusted[p] += 1
             if self.distrusted[p] == DISTRUST:
