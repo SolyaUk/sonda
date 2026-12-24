@@ -2,6 +2,14 @@
 """
 Solana Network Decentralization Analyzer v3.14
 ==============================================
+Changes in v3.14.1 (2026-12-24):
+- geolocation.measured.from: the city of the closest probe, which may be a
+  neighbour of the published one (a node of OVHcloud in Limburg an der Lahn is
+  "Frankfurt am Main" in the databases).
+- geolocation.measured.networks 1: the city has too few probes for two witnesses,
+  see geo_watch.py. Such nodes are counted in location_check.one_network, not in
+  location_check.proven.
+
 Changes in v3.14.0 (2026-12-24):
 - Locations of all validators are checked by ping (automation/geo_watch.py).
   geolocation.measured on every proven one; when the databases name another
@@ -349,7 +357,7 @@ MALBEC_PAGE_SIZE = 100   # max items per page for paginated endpoints
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.14.0"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.14.1"   # published in every snapshot; raise it with every change of the data
 
 CLUSTER_URLS = {
     "mainnet-beta": "https://api.mainnet-beta.solana.com",
@@ -4415,14 +4423,15 @@ class SolanaNetworkAnalyzer:
             addr = ipaddress.ip_address(ip)
             e, w = next((e for net, e in by_hand if addr in net), None), watched.get(ip)
             if w and (not e or w["checked"] >= str(e["checked"])):
-                e = {"region": "", **w["place"], **{k: w[k] for k in ("rtt_ms", "networks", "checked")}}
+                e = {"region": "", **w["place"], **{k: w.get(k) for k in ("rtt_ms", "from", "networks", "checked")}}
                 same = geo.latitude is not None and geo.longitude is not None and \
                     distance_km((geo.latitude, geo.longitude), (e["latitude"], e["longitude"])) <= SAME_PLACE_KM
             elif e:
                 same = (geo.country_code, normalize_city(geo.city)) == (e["country_code"], e["city"])
             else:
                 continue
-            geo.sources["_measured"] = {"rtt_ms": e["rtt_ms"], "networks": e["networks"], "checked": str(e["checked"])}
+            geo.sources["_measured"] = {"rtt_ms": e["rtt_ms"], "from": e.get("from", e["city"]),        # the city of the closest probe
+                                        "networks": e["networks"], "checked": str(e["checked"])}
             if not same:
                 before = {"country": geo.country_code, "city": geo.city, "region": geo.region, "latitude": geo.latitude,
                           "longitude": geo.longitude, "org": geo.asn_name, "asn": geo.asn}
@@ -4794,11 +4803,14 @@ class SolanaNetworkAnalyzer:
             "median_age_epochs": ages[len(ages) // 2] if ages else None,
         }
         # v3.14: how many locations are proven by ping, and how many of these the databases had wrong
-        proven = [r for r in online if r.ip_address in self.geo_data and self.geo_data[r.ip_address].sources.get("_measured")]
+        def networks(r):
+            geo = self.geo_data.get(r.ip_address)
+            return (geo.sources.get("_measured") or {}).get("networks", 0) if geo else 0
+        proven = [r for r in online if networks(r) >= 2]
         fixed = [r for r in proven if self.geo_data[r.ip_address].primary_source == "ping"]
         share = lambda rs: round(sum(r.stake_percentage or 0 for r in rs), 2)
         m["location_check"] = {"online": len(online), "proven": len(proven), "proven_stake_pct": share(proven),
-                               "corrected": len(fixed), "corrected_stake_pct": share(fixed)}
+                               "corrected": len(fixed), "corrected_stake_pct": share(fixed), "one_network": sum(networks(r) == 1 for r in online)}
 
         sc, sa, sci, spv = defaultdict(float), defaultdict(float), defaultdict(float), defaultdict(float)
         vs = []
