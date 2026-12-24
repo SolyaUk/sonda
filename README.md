@@ -187,6 +187,7 @@ sonda/
 │   ├── pq_watch.py                 Post-quantum signatures in recent blocks
 │   ├── geo_watch.py                Locations of validators proven by ping
 │   ├── pools_fetch.py              Stake pool ranks and on-chain pool stake
+│   ├── validator_series.py         Stake and performance of every validator, epoch by epoch, from the chain
 │   ├── steward_rules.py            Rules of the Jito stake pool, repeated from the chain
 │   ├── outage_from_credits.py      An outage counted from vote credits, for the time before SONDA saw it
 │   ├── dc_logos.py                 Hosting provider logos
@@ -499,7 +500,8 @@ data.sonda.network/
 │   │   ├── network_summary.json     ~100 KB (meta + metrics, no records)
 │   │   ├── validators.json          ~1.9 MB (~690 validators)
 │   │   ├── rpc.json                 ~130 KB
-│   │   └── infrastructure.json      ~160 KB (DZ, BAM, Jito, Harmonic)
+│   │   ├── infrastructure.json      ~160 KB (DZ, BAM, Jito, Harmonic)
+│   │   └── cards.json               ~135 KB, a few fields of every validator, for previews and widgets
 │   ├── testnet/
 │   ├── devnet/
 │   └── alpenglow-community/
@@ -516,6 +518,7 @@ data.sonda.network/
 │   │   ├── record.json              ~400 KB, outages and changes of commission
 │   │   ├── outages.json             ~45 KB, common outages of a provider, steadiness of every place
 │   │   ├── endpoints.json           ~35 KB, availability of public endpoints by day, and their outages
+│   │   ├── series/{vote}.json       ~8 KB, stake, performance and commissions of a validator since May 2024
 │   │   ├── index.json               List of the archived snapshots
 │   │   └── 5eykt4Us/epoch-N.json.gz Last full snapshot of epoch N
 │   ├── testnet/
@@ -528,7 +531,7 @@ data.sonda.network/
     └── daily/timeseries-YYYY-MM-DD.db.gz  Nightly SQLite backups
 ```
 
-### Epochs: trends, moves, records, outages and endpoints
+### Epochs: trends, moves, records, outages, endpoints and series
 
 The files are written again at the start of every epoch. `epochs` and `dates` are the axis; every list next to them has one value per epoch.
 
@@ -575,6 +578,18 @@ The files are written again at the start of every epoch. `epochs` and `dates` ar
 ```
 
 Every endpoint is asked once a minute from one server: a TCP connection, an HTTPS request, or, for the BAM nodes of mainnet, the list that BAM publishes. An outage is at least two failed checks in a row, given as start and minutes. Checks in which half of all endpoints fail at once say something about our server and do not count. Services on UDP do not answer such questions and are not listed. The method: [`automation/endpoint_history.py`](automation/endpoint_history.py).
+
+```json
+// series/{vote}.json, mainnet only: what the chain remembers, one value per epoch
+{ "vote": "HwcVgFSg...", "from_epoch": 612, "to_epoch": 1123, "stake_sol": [33184, 33252], "performance_pct": [95.75, 95.85],
+  "commission_pct": [7, 7], "mev_commission_pct": [100, 100] }
+
+// series/axis.json: when every epoch began, and the validator in the middle to compare with
+{ "from_epoch": 612, "to_epoch": 1123, "alpenglow_from_epoch": 1064, "starts": [1715085038, 1715282153], "validators": [300, 301],
+  "median_stake_sol": [218347.5, 203315], "median_performance_pct": [95.77, 95.87], "median_commission_pct": [5, 5], "median_mev_commission_pct": [8, 8] }
+```
+
+`performance_pct` is 100 for everything that could be earned by voting: until epoch 1063 vote credits compared with the best validator of the epoch, from epoch 1064 (Alpenglow) inflation rewards compared with what the stake and the leader slots of the validator could have earned. The method: [`automation/validator_series.py`](automation/validator_series.py).
 
 `not_seen` lists the time in which SONDA itself was not running; it does not count against anybody.
 

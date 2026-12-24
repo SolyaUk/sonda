@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-pools_fetch.py - performance stake pool ranks and pool stake for SONDA (v1.4, 2026-12-24)
+pools_fetch.py - performance stake pool ranks and pool stake for SONDA (v1.5, 2026-12-25)
 
 Writes <paths.data_dir>/pools_cache.json, which the analyzer (v3.13 step 3)
 glues onto validator records as `pool_ranks` and into `metrics.pools`.
@@ -33,6 +33,9 @@ Sources (mainnet only):
 
 Every source is independent: on an error the previous cache entry of that
 source is kept (with an `error` field) and the rest is refreshed.
+
+v1.5: the accounts that "check" reads also become files for the site, see
+validator_series.py.
 
 v1.4:
   check         new. The program keeps no reasons, and the API with its events
@@ -98,6 +101,7 @@ import yaml
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "analyzer"))
 import steward_rules
+import validator_series
 import validator_age
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -471,8 +475,9 @@ def fetch_jito(prev, force, rpc):
             "listed_later": [v for v in cycle["listed"] if v not in ranked], "ranked": ranked, "check": prev.get("check")}
 
 
-def read_histories(votes, urls):
+def read_histories(votes, urls, raws):
     """{vote: steward_rules.read_history()}, ten accounts of 65 KB per request, nodes without an API key first.
+    raws is filled with the accounts themselves.
     Public nodes stop answering for a while after a few megabytes, so a refusal is followed by a longer pause."""
     out, left = {}, list(votes)
     for url in sorted(filter(None, urls), key=lambda u: "key" in u.lower()):
@@ -485,6 +490,7 @@ def read_histories(votes, urls):
                 logger.info(f"check: {type(e).__name__}, {len(left) - i} accounts left")
                 time.sleep(5 * refused)
                 continue
+            raws.update({v: raw for v, raw in got.items() if raw})
             out.update({v: steward_rules.read_history(raw) for v, raw in got.items() if raw})
             refused, i = 0, i + 10
             time.sleep(0.3)
@@ -494,16 +500,19 @@ def read_histories(votes, urls):
     raise RuntimeError(f"{len(left)} of {len(votes)} ValidatorHistory accounts could not be read")
 
 
-def fetch_check(jito, force, rpc, epoch, others):
-    """v1.4: the rules of the steward applied by us, see steward_rules.py. others: validators outside the pool."""
+def fetch_check(jito, force, rpc, epoch, others, kept):
+    """v1.4: the rules of the steward applied by us, see steward_rules.py. others: validators outside the pool.
+    kept gets the accounts that were read: {"raws": {vote: ValidatorHistory}, "cluster": ClusterHistory}."""
     prev = jito.get("check") or {}
     if (prev.get("epoch"), prev.get("cycle")) == (epoch, jito["source_epoch"]) and not force:
         return prev
     listed = list(jito["ranked"]) + jito["listed_later"]
-    histories = read_histories(listed + sorted(set(others) - set(listed)), rpc.urls)
+    raws = {}
+    histories = read_histories(listed + sorted(set(others) - set(listed)), rpc.urls, raws)
     (config, owner), (cluster, _) = rpc.accounts_raw([STEWARD_CONFIG, CLUSTER_HISTORY])
     if not config or owner != STEWARD_PROGRAM or not cluster:
         raise RuntimeError("steward config or cluster history missing")
+    kept.update(raws=raws, cluster=cluster)
     cycle = {"epoch": jito["source_epoch"], "next_cycle_epoch": jito["next_cycle_epoch"], "listed": listed,
              "validators": {v: (e["score"], e["raw_score"], e["in_set"]) for v, e in jito["ranked"].items()}}
     out = steward_rules.check(histories, steward_rules.read_cluster(cluster), steward_rules.read_rules(config), cycle, epoch)
@@ -796,11 +805,13 @@ def main():
         os.replace(tmp.name, out_path)
         logger.info(f"written {out_path} ({os.path.getsize(out_path) // 1024} KB)")
 
+    kept = {}
     if not args.dry_run:
         write()                               # the check reads 45 MB and may take minutes: the rest does not wait for it
     if "check" in only and epoch is not None and "listed_later" in (pools.get("jito") or {}):
         try:
-            pools["jito"]["check"] = fetch_check(pools["jito"], args.force, rpc, epoch, known_validators(data_dir))
+            force = args.force or not validator_series.memory(cfg).exists()      # the first time the files do not wait for an epoch
+            pools["jito"]["check"] = fetch_check(pools["jito"], force, rpc, epoch, known_validators(data_dir), kept)
         except Exception as e:                # the last one stays; the analyzer looks at its epoch
             logger.warning(f"check: {clean(e)}")
     summary = {k: (v.get("total_ranked"), v.get("places"), v.get("source_epoch"), "ERR" if v.get("error") else "ok") for k, v in pools.items()}
@@ -811,6 +822,11 @@ def main():
         return
     if "check" in only:
         write()
+    if kept:                                  # v1.5: the same accounts once more, as files for the site
+        try:
+            validator_series.publish(kept["raws"], kept["cluster"], steward_rules.ALPENGLOW_MIGRATION_EPOCH, epoch, cfg)
+        except Exception as e:
+            logger.warning(f"series: {type(e).__name__}")
 
 
 if __name__ == "__main__":
