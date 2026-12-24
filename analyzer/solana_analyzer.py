@@ -2,6 +2,20 @@
 """
 Solana Network Decentralization Analyzer v3.13
 ==============================================
+Changes in v3.13 step 6 (2026-12-24):
+- xSHIN (Shinobi Frontier Pool, file version 3, pools_fetch.py v1.2):
+  pool_ranks.shinobi.status (staked | joining | leaving | eligible |
+  not_eligible), rank_eligible, target_sol; metrics.pools.shinobi
+  total_eligible, joining, leaving, ranked_by.
+- pool_ranks.<pool>.has_stake: more than POOL_DUST_SOL instead of any lamport.
+- Decentralization metrics are counted over the stake with a known location:
+  OFFLINE is no longer a country or a provider (located_stake_pct says how
+  much is known). superminority_*_20 and superminority_*_40: under Alpenglow
+  20% of stake offline ends one-round finality, 40% ends finality.
+- Genesis hash falls back to JSON-RPC and then to the last known value
+  (genesis_cached) instead of moving the run to the "nogenesis" cache keys.
+- Client ids 14 = FrankenBAM, 15 = Mithril, 16 = MithrilHarmonic.
+
 Changes in v3.13 step 5 follow-up (2026-10-09; patch marker SONDA_PATCH_v3_13e1):
 - Malbec paginated lists are read up to 200 pages (20 000 items) instead of
   20 pages: the DZ mainnet user list passed 2000 users and the newest ones
@@ -275,11 +289,9 @@ CLUSTER_URLS = {
     "mainnet-beta": "https://api.mainnet-beta.solana.com",
     "testnet": "https://api.testnet.solana.com",
     "devnet": "https://api.devnet.solana.com",
-    # Alpenglow community cluster — experimental Solana network for testing
-    # Alpenglow consensus algorithm. Default URL is Solya's own node (full
-    # control); fallbacks (Triton, Valid Blocks) are not implemented yet
-    # (see backlog #21). RPC URL can be overridden via --rpc-url or config.yaml.
-    "alpenglow-community": "http://84.32.71.43:8899",
+    # Alpenglow community cluster: runs protocol changes before the public
+    # networks. Public RPC of Valid Blocks; override via --rpc-url or config.yaml.
+    "alpenglow-community": "https://rpc.ag.validblocks.com",
 }
 CLUSTER_YAML_MAP = {
     "mainnet-beta": "mainnet",
@@ -314,7 +326,10 @@ METRIC_METHODOLOGY = {
             "control ≥33.33% of active stake on Solana. This is the threshold at which these "
             "entities could theoretically halt the network (break liveness). Higher values indicate "
             "greater resilience against coordinated attacks or infrastructure failures. "
-            "Measured across 4 dimensions: country, hosting provider (ASN), city, and individual validator."
+            "Measured across 4 dimensions: country, hosting provider (ASN), city, and individual validator. "
+            "The 33.33% line is the TowerBFT halting threshold, kept for comparison over time; clusters "
+            "running Alpenglow lose one-round finality at 20% of stake offline and finality at 40% "
+            "(see superminority at 20 and 40)."
         ),
         "reference": "https://news.earn.com/quantifying-decentralization-e39db233c28e",
         "scale": "1+ (higher = more decentralized)",
@@ -326,7 +341,9 @@ METRIC_METHODOLOGY = {
             "The smallest set of entities whose combined stake exceeds a given threshold. "
             "In Solana, the superminority (33.33%) can halt block production, the majority (50%) "
             "can influence consensus, and the supermajority (66.67%) has full control over the network. "
-            "Measured at three thresholds: 33.33%, 50%, and 66.67%."
+            "Measured at 20%, 33.33%, 40%, 50% and 66.67%. On Alpenglow a block is final after one "
+            "round of votes from 80% of stake or two rounds from 60%, so 20% offline is enough to lose "
+            "the fast path and 40% to stop finality."
         ),
         "scale": "Count of entities at each threshold",
     },
@@ -894,6 +911,9 @@ CLIENT_ID_BY_CODE = {
     11: "HarmonicFrankendancer",     # Trillium: "FD_Harmonic"
     12: "FireBAM",                   # Jito's Firedancer+BAM client; SONDA called it HarmonicFiredancer before v3.12
     13: "Raiku",
+    14: "FrankenBAM",                # v3.13 step 6: 14..16 from the shared registry
+    15: "Mithril",                   #   github.com/solana-foundation/solana-validator-client-ids
+    16: "MithrilHarmonic",
     19785: "Mithril",               # Overclock's client (Discord: Drt8...WskU runs mithril, version 0.0.0); 0x4D49 = ASCII "MI"
 }
 
@@ -928,6 +948,7 @@ POOLS_CACHE_FILE = "pools_cache.json"
 POOLS_CACHE_MAX_AGE_S = 4 * 3600         # older than this = reported as stale in metrics.pools
 POOL_KEYS = ("jito", "shinobi", "solstrategies", "jpool_perf")
 POOL_STAKE_KEY = {"jito": "jito", "shinobi": "shinobi", "solstrategies": "solstrategies", "jpool_perf": "jpool"}
+POOL_DUST_SOL = 1.5                      # v3.13 step 6: up to this much a pool only keeps the stake account open
 
 # v3.13 step 4: which DoubleZero environment serves which Solana cluster.
 # Alpenglow validators join the DZ mainnet environment with their alpenglow
@@ -984,6 +1005,7 @@ def normalize_client_id(client_id):
     SONDA canonical names (single source of truth, used in snapshots & frontend):
       Agave, Jito, Frankendancer, Firedancer, JitoBAM, FireBAM, Rakurai, Raiku,
       HarmonicAgave, HarmonicFrankendancer, HarmonicFiredancer, Paladin, Sig, Mithril,
+      MithrilHarmonic, FrankenBAM,
       Unknown (+ Unknown(N) for codes we don't know yet).
 
     Source-specific behaviour:
@@ -1820,6 +1842,7 @@ class SolanaNetworkAnalyzer:
         # v6.1: cluster identity and feature status (used for rollback detection
         # in timeseries and for frontend "pending features" display).
         self.genesis_hash = None
+        self.genesis_cached = False  # v3.13 step 6: True = nobody answered, this is the last known hash
         self.features = None  # {total_count, active_count, pending_count, pending: [...]}
         self.consensus = None  # v3.10: {mode, simd_0326, feature_id, activation_slot, activation_epoch}
         self.slot_index = None  # v3.10: populated by _fetch_epoch, used for activation_epoch
@@ -3212,7 +3235,7 @@ class SolanaNetworkAnalyzer:
                 p = pools.get(pool) or {}
                 e = (p.get("ranked") or {}).get(r.vote_account)
                 s = ((stake.get(POOL_STAKE_KEY[pool]) or {}).get("entries") or {}).get(r.vote_account)
-                has_stake = bool(s and (float(s.get("active_sol") or 0) + float(s.get("transient_sol") or 0)) > 0)
+                has_stake = bool(s and (float(s.get("active_sol") or 0) + float(s.get("transient_sol") or 0)) > POOL_DUST_SOL)
                 if not e and not has_stake:
                     continue
                 d = {"rank": e.get("rank") if e else None,
@@ -3229,6 +3252,9 @@ class SolanaNetworkAnalyzer:
                 elif pool == "shinobi" and e:
                     d["in_pool"] = e.get("in_pool"); d["pool_rank"] = e.get("pool_rank")
                     d["noneligibility"] = e.get("noneligibility") or []
+                    # v3.13 step 6: what the pool is doing with this validator, and its place among those that qualify
+                    d["status"] = e.get("status"); d["rank_eligible"] = e.get("rank_eligible")
+                    d["target_sol"] = round(float(e.get("target_pool_stake_sol") or 0), 2)
                 elif pool == "solstrategies" and e:
                     d["location_penalty"] = e.get("location_penalty"); d["components"] = e.get("components")
                 elif pool == "jpool_perf" and e:
@@ -3255,6 +3281,8 @@ class SolanaNetworkAnalyzer:
                           "validators_with_stake": sm.get("with_stake"), "matched": counts[pool]}
             if pool == "jito" and p.get("steward"):
                 meta[pool]["steward"] = {k: v for k, v in p["steward"].items() if k != "updated"}
+            if pool == "shinobi":                                       # v3.13 step 6
+                meta[pool].update({k: p.get(k) for k in ("total_eligible", "joining", "leaving", "ranked_by")})
         self.pools_meta = {"cache_generated": gen, "cache_age_s": age_s, "stale": stale, "pools": meta}
         far = sum(1 for d in age_diff if abs(d) > 3)
         logger.info("🏊 Pool ranks: " + ", ".join(f"{k} {counts[k]}" for k in POOL_KEYS)
@@ -3553,6 +3581,25 @@ class SolanaNetworkAnalyzer:
             logger.warning("⚠️  Genesis hash timeout after 15s")
         except Exception as e:
             logger.warning(f"⚠️  Genesis hash error: {e}")
+        # v3.13 step 6: the hash is a part of the per-chain cache keys (age, BLS
+        # keys, validator-info), so one failed call must not cost a whole cycle
+        for url in ([] if self.genesis_hash else self.rpc_urls):
+            try:
+                h = self._rpc_json_url(url, "getGenesisHash", timeout=8)
+            except Exception as e:
+                logger.debug(f"  getGenesisHash: {type(e).__name__}")   # no text: it may carry the RPC key
+                continue
+            if isinstance(h, str) and len(h) >= 32:
+                self.genesis_hash = h
+                logger.info(f"✅ Genesis hash over JSON-RPC: {h[:8]}...{h[-4:]}")
+                break
+        if self.genesis_hash:
+            self.api_cache.set("genesis", self.cluster, {"hash": self.genesis_hash})
+            return
+        last = (self.api_cache.get("genesis", self.cluster, 10**9) or {}).get("hash")
+        if last:
+            self.genesis_hash = last; self.genesis_cached = True
+            logger.warning(f"⚠️  Genesis hash: nobody answered, using the last known {last[:8]}...{last[-4:]}")
 
     def _fetch_features(self):
         """Fetch feature status from cluster via JSON RPC getProgramAccounts.
@@ -4073,7 +4120,7 @@ class SolanaNetworkAnalyzer:
         "Agave": "agave-line", "Jito": "agave-line", "JitoBAM": "agave-line",
         "HarmonicAgave": "agave-line", "Paladin": "agave-line",
         "Rakurai": "agave-line", "Raiku": "agave-line",
-        "Frankendancer": "frankendancer", "HarmonicFrankendancer": "frankendancer",
+        "Frankendancer": "frankendancer", "HarmonicFrankendancer": "frankendancer", "FrankenBAM": "frankendancer",
         "Firedancer": "firedancer",  # HarmonicFiredancer deliberately absent: own family (Firedancer 26.x numbering while Firedancer is on 1.1.x)
         "FireBAM": "firebam",
     }
@@ -4425,14 +4472,22 @@ class SolanaNetworkAnalyzer:
         m["stake_by_city"] = dict(sorted(sci.items(), key=lambda x:x[1], reverse=True))
         m["stake_by_provider"] = dict(sorted(spv.items(), key=lambda x:x[1], reverse=True))  # v3.11
 
-        cs, as_, cis, vss = list(sc.values()), list(sa.values()), list(sci.values()), [s for s in vs if s>0]
-        pvs = list(spv.values())  # v3.11: provider dimension
-        m["decentralization"] = {"methodology": METRIC_METHODOLOGY, "current": {}}
+        # v3.13 step 6: a validator that is down has no location, and "OFFLINE" is not a
+        # country or a provider. It stays in stake_by_*, but the metrics below are counted
+        # over the stake with a known location, rescaled to 100
+        def located(by):
+            known = [v for k, v in by.items() if k != "OFFLINE"]
+            total = sum(known)
+            return [v * 100.0 / total for v in known] if total > 0 else []
+        cs, as_, cis, vss = located(sc), located(sa), located(sci), [s for s in vs if s>0]
+        pvs = located(spv)  # v3.11: provider dimension
+        m["decentralization"] = {"methodology": METRIC_METHODOLOGY, "current": {},
+                                 "located_stake_pct": round(sum(v for k, v in sc.items() if k != "OFFLINE"), 2)}
         cur = m["decentralization"]["current"]
 
         for l, sh in [("country",cs),("asn",as_),("provider",pvs),("city",cis),("validator",vss)]:
             n = calc_nakamoto(sh); cur[f"nakamoto_{l}"] = {"value":n, "rating":rate_nakamoto(n)}
-        for thr in [33.33,50.0,66.67]:
+        for thr in [20.0,33.33,40.0,50.0,66.67]:  # v3.13 step 6: 20 and 40 are the Alpenglow lines
             ti = int(thr)
             for l, sh in [("country",cs),("asn",as_),("provider",pvs),("validator",vss)]:
                 cur[f"superminority_{l}_{ti}"] = {"value": calc_nakamoto(sh,thr)}
@@ -4720,6 +4775,7 @@ class SolanaNetworkAnalyzer:
             "epoch_completed_percent": self.epoch_completed_percent,
             # v6.1: cluster identity for rollback detection in timeseries
             "genesis_hash": self.genesis_hash,
+            "genesis_cached": self.genesis_cached,  # v3.13 step 6: last known hash, not confirmed this cycle
             # v6.1: pending/inactive features for frontend display
             "features": self.features,
             # v3.10: explicit consensus state (all clusters), see _derive_consensus

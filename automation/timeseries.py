@@ -46,6 +46,14 @@ from pathlib import Path
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
 
+
+def confirmed_genesis(snapshot):
+    """v6.9.5: the snapshot's genesis hash, or None when it is only the last known
+    one (genesis_cached). An unconfirmed hash next to a fresh epoch would look
+    like a rollback, or hide a regenesis."""
+    return None if snapshot.get("genesis_cached") else snapshot.get("genesis_hash")
+
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS node_changes (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -455,7 +463,7 @@ class TimeSeries:
         # rollback detection. Called every cycle, not just on epoch change.
         self.update_cluster_state(
             cluster,
-            snapshot.get("genesis_hash"),
+            confirmed_genesis(snapshot),
             snapshot.get("epoch"),
             snapshot.get("slot"),
         )
@@ -821,7 +829,7 @@ class TimeSeries:
         # If detected, skip comparison against previous epoch snapshots (since they
         # may be from a different chain or restart state). We still record the
         # current state for forward tracking.
-        current_genesis = snapshot.get("genesis_hash")
+        current_genesis = confirmed_genesis(snapshot)
         current_slot = snapshot.get("slot")
         rollback = self.detect_rollback(cluster, current_genesis, epoch, current_slot)
         if rollback["type"] == "regenesis":

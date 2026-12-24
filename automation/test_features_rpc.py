@@ -20,7 +20,7 @@ actual on-chain feature accounts from the cluster itself. This is the
 source of truth.
 
 Usage:
-    python3 test_features_rpc.py --rpc-url http://84.32.71.43:8899 --cluster alpenglow-community
+    python3 test_features_rpc.py --rpc-url https://rpc.ag.validblocks.com --cluster alpenglow-community
     python3 test_features_rpc.py --rpc-url https://api.mainnet-beta.solana.com --cluster mainnet-beta
     python3 test_features_rpc.py --rpc-url https://api.testnet.solana.com --cluster testnet
     python3 test_features_rpc.py --rpc-url https://api.devnet.solana.com --cluster devnet
