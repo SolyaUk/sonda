@@ -3,6 +3,12 @@
 Solana Network Decentralization Analyzer v3.13
 ==============================================
 Changes in v3.13 step 6 (2026-12-24):
+- The run starts from the first configured RPC that answers a short probe. A
+  dead primary used to cost the whole retry budget of the first critical call,
+  one to two minutes in every cycle. metrics.chain.configured_rpcs and
+  active_rpc (position in the chain, 1 = primary).
+- metrics.chain.stale_rpcs lists RPC addresses without the query part.
+- analyzer_version in the snapshot.
 - xSHIN (Shinobi Frontier Pool, file version 3, pools_fetch.py v1.2):
   pool_ranks.shinobi.status (staked | joining | leaving | eligible |
   not_eligible), rank_eligible, target_sol; metrics.pools.shinobi
@@ -265,6 +271,7 @@ RPC_TIMEOUT = 30
 # Keep len(chain) * RPC_URL_BUDGET well below the orchestrator's 900s.
 RPC_CRITICAL_BUDGET = 300
 RPC_URL_BUDGET = 120
+RPC_PROBE_TIMEOUT_S = 4   # v3.13 step 6: one getSlot per URL before the run, see _pick_rpc
 EP_CHECK_TIMEOUT = 4
 EP_CHECK_RETRIES = 2
 EP_CHECK_COOLDOWN = 0.1  # seconds between batches of checks
@@ -284,6 +291,8 @@ MALBEC_PAGE_SIZE = 100   # max items per page for paginated endpoints
 
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
+
+ANALYZER_VERSION = "3.13.6"   # published in every snapshot; raise it with every change of the data
 
 CLUSTER_URLS = {
     "mainnet-beta": "https://api.mainnet-beta.solana.com",
@@ -1869,6 +1878,7 @@ class SolanaNetworkAnalyzer:
 
     def fetch_all_data(self):
         logger.info("="*60); logger.info(f"🚀 Solana {self.cluster.upper()} Network Analysis"); logger.info("="*60)
+        self._pick_rpc()  # v3.13 step 6
         if not self._fetch_gossip(): return False
         if not self._fetch_validators(): return False
         # v3.10: genesis hash first (it keys the validator-info cache per
@@ -1905,6 +1915,31 @@ class SolanaNetworkAnalyzer:
         self._canonicalize_asn_names()  # v3.11: one name per ASN, provider level
         self._detect_co_hosted(); self._determine_version_status(); self._calculate_superminority()
         return True
+
+    def _pick_rpc(self):
+        """v3.13 step 6: start from the first configured RPC that answers.
+
+        The chain used to find out that its primary is dead only when the first
+        critical call had spent its whole retry budget. One getSlot per URL costs
+        a few seconds at most. URLs that did not answer are left out of failover
+        for this run; the next cycle probes them again. When nobody answers the
+        order stays as configured and the critical calls fail over as before.
+        """
+        silent = []
+        for url in self.rpc_urls if len(self.rpc_urls) > 1 else []:
+            try:
+                slot = self._rpc_json_url(url, "getSlot", [{"commitment": "processed"}], timeout=RPC_PROBE_TIMEOUT_S)
+            except Exception:
+                slot = None
+            if not isinstance(slot, int) or slot <= 0:
+                silent.append(url)
+                continue
+            if silent:
+                self._rpc_dead.update(silent)
+                self.cluster_url = url
+                logger.warning(f"⚠️  RPC: {len(silent)} of {len(self.rpc_urls)} did not answer the probe "
+                               f"({', '.join(u.split('?')[0] for u in silent)}); this run uses {url.split('?')[0]}")
+            return
 
     def _rpc_cli(self, tail, desc, critical=False, timeout=RPC_TIMEOUT):
         """Run `solana --url <active RPC> <tail>` (v3.9).
@@ -3425,8 +3460,10 @@ class SolanaNetworkAnalyzer:
             "halted_since": halted_since,
             "stake_in_gossip_pct": stake_in_gossip,
             "delinquent_stake_pct": delinquent_pct,
+            "configured_rpcs": len(self.rpc_urls),                    # v3.13 step 6
+            "active_rpc": self.rpc_urls.index(self.cluster_url) + 1,  # 1 = primary, higher = a fallback is in use
             "checked_rpcs": checked,
-            "stale_rpcs": stale,
+            "stale_rpcs": [u.split("?")[0] for u in stale],
             "rpc_disagreement": disagreement,
             "snapshot_rpc_stale": bool(moving) and self.cluster_url in stale,
         }
@@ -4771,6 +4808,7 @@ class SolanaNetworkAnalyzer:
 
         full = {
             "timestamp": self.run_timestamp, "cluster": self.cluster,
+            "analyzer_version": ANALYZER_VERSION,  # v3.13 step 6
             "epoch": self.current_epoch, "slot": self.current_slot,
             "epoch_completed_percent": self.epoch_completed_percent,
             # v6.1: cluster identity for rollback detection in timeseries
