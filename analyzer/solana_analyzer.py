@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
 """
-Solana Network Decentralization Analyzer v3.14
+Solana Network Decentralization Analyzer v3.15
 ==============================================
+Changes in v3.15.0 (2026-12-24):
+- geolocation.metro: the large city that a place belongs to (metros.yaml), or the
+  city itself. Databases name one data center "Frankfurt am Main", "Offenbach" or
+  "Eschborn"; everything that is counted by city now counts them as one place:
+  city_distribution, stake_by_city, decentralization, votes, IBRL. The record keeps
+  the city as the database has it.
+
 Changes in v3.14.2 (2026-12-24):
 - IBRL from /ibrl_slot_time of the BAM explorer. The per-block score that was
   published until now ended with TowerBFT at epoch 1063 (blocks of Alpenglow have
@@ -371,7 +378,7 @@ MALBEC_PAGE_SIZE = 100   # max items per page for paginated endpoints
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.14.2"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.15.0"   # published in every snapshot; raise it with every change of the data
 
 CLUSTER_URLS = {
     "mainnet-beta": "https://api.mainnet-beta.solana.com",
@@ -613,6 +620,7 @@ class GeolocationData:
     asn_name: str = "Unknown"
     asn_number: Optional[int] = None
     asn_name_raw: Optional[str] = None  # v3.11: source name before canonicalization
+    metro: Optional[str] = None         # v3.15: the large city that this one belongs to, or the city itself; everything counted by city uses it
     provider: Optional[str] = None      # v3.11: company the node is rented from (dc_overrides), see _canonicalize_asn_names
     isp: str = ""
     continent_code: str = ""
@@ -622,6 +630,11 @@ class GeolocationData:
     discrepancy: bool = False
     discrepancy_details: str = ""
     discrepancy_alternatives: Optional[dict] = None
+
+    @property
+    def city_key(self):
+        """v3.15: how this place is called in everything counted by city."""
+        return f"{self.metro or normalize_city(self.city)}, {self.country_code}"
     confidence: str = "unknown"
     ttl_days: int = DEFAULT_CACHE_DAYS
     cached_at: Optional[int] = None
@@ -1055,6 +1068,7 @@ GEO_WATCH_FILE = "geo.json"              # v3.14: automation/geo_watch.py, in WA
 IBRL_FIELDS = ("epoch", "ibrl_score", "slot_time_score", "avg_slot_time_ms", "median_block_build_ms", "raw_excess_ms",
                "blocks", "skipped_slots", "windows", "slow_windows", "flagged", "mean_flag", "slow_flag", "low_sample")
 IBRL_MAX_AGE = 3                         # epochs; older scores are not published
+METRO_KM = 40                            # v3.15: how far a metro reaches, metros.yaml
 SAME_PLACE_KM = 60                       # a city with its suburbs, NEAR_KM in geo_watch.py
 
 # v3.13 step 4: which DoubleZero environment serves which Solana cluster.
@@ -1222,6 +1236,34 @@ def normalize_city(city):
     """
     if not city: return city
     return city.split('(')[0].strip()
+
+
+class Metros:
+    """v3.15: metros.yaml. A large city with its districts, suburbs and data center towns is one place."""
+
+    def __init__(self, path=None):
+        self.names, self.centers = {}, defaultdict(list)
+        path = path or os.path.join(os.path.dirname(os.path.abspath(__file__)), "metros.yaml")
+        try:
+            with open(path, encoding="utf-8") as f:
+                rows = yaml.safe_load(f)["metros"]
+        except Exception as e:
+            logger.warning(f"⚠️  metros: {type(e).__name__}: {e}"); rows = []
+        for m in rows:
+            self.centers[m["country"]].append((m["name"], tuple(m["at"]), m.get("radius", METRO_KM)))
+            for name in (m["name"], *m.get("also", ())):
+                self.names[(m["country"], name)] = m["name"]
+
+    def of(self, city, country, lat=None, lon=None):
+        """The metro of a city, or the city itself (without the district) when it belongs to none."""
+        base = normalize_city(city)
+        if (country, base) in self.names:
+            return self.names[(country, base)]
+        if lat is not None and lon is not None:
+            near = [(distance_km((lat, lon), at), name) for name, at, radius in self.centers.get(country, ()) if distance_km((lat, lon), at) <= radius]
+            if near:
+                return min(near)[1]
+        return base
 
 
 # ========================================================================
@@ -3430,7 +3472,7 @@ class SolanaNetworkAnalyzer:
                 places["by_continent"][CONTINENTS.get(g.continent_code or continent_from_code(g.country_code), "Unknown")].append((sp, p))
                 places["by_country"][g.country_code].append((sp, p))
                 places["by_provider"][g.provider or g.asn_name].append((sp, p))
-                places["by_city"][f"{normalize_city(g.city)}, {g.country_code}"].append((sp, p))
+                places["by_city"][g.city_key].append((sp, p))
             out["finality"] = {
                 "one_round_pct": round(100.0 * ep["fast"] / ep["samples"], 1),
                 "signed_stake_pct": round(100.0 * ep["signed_sum"] / ep["samples"], 1),
@@ -3593,8 +3635,9 @@ class SolanaNetworkAnalyzer:
         for asn, c in counts.items():
             override = (self.dc_overrides.get(asn) or {}).get("display_name")
             self.asn_names[asn] = override or c.most_common(1)[0][0]
-        overridden = 0
+        overridden, metros = 0, Metros()
         for g in self.geo_data.values():
+            g.metro = metros.of(g.city, g.country_code, g.latitude, g.longitude)
             if g.asn_name_raw is None:
                 g.asn_name_raw = g.asn_name
             if g.asn and g.asn != "N/A":
@@ -4738,7 +4781,7 @@ class SolanaNetworkAnalyzer:
             g = self.geo_data.get(r.ip_address)
             if g:
                 cc[g.country_code] += 1; ac[g.asn] += 1  # v3.11: keyed by ASN number, names in metrics.asn_names
-                cic[f"{normalize_city(g.city)}, {g.country_code}"] += 1
+                cic[g.city_key] += 1
                 pc[g.provider or g.asn_name] += 1  # v3.13: provider level in every geo block
         result = {
             "country_distribution": dict(cc.most_common()),
@@ -4781,7 +4824,7 @@ class SolanaNetworkAnalyzer:
         return {
             "by_country": _avg_group(lambda r: self.geo_data.get(r.ip_address, GeolocationData(ip="")).country_code),
             "by_asn": _avg_group(lambda r: self.geo_data.get(r.ip_address, GeolocationData(ip="")).asn),  # v3.11: ASN number keys
-            "by_city": _avg_group(lambda r: f"{normalize_city(self.geo_data.get(r.ip_address, GeolocationData(ip='')).city)}, {self.geo_data.get(r.ip_address, GeolocationData(ip='')).country_code}"),
+            "by_city": _avg_group(lambda r: self.geo_data.get(r.ip_address, GeolocationData(ip="")).city_key),
         }
 
     def _ibrl_summary(self, vals):
@@ -4816,7 +4859,7 @@ class SolanaNetworkAnalyzer:
                 g = self.geo_data.get(r.ip_address)
                 if g:
                     cc[g.country_code] += 1; ac[g.asn] += 1  # v3.11: ASN number keys
-                    cic[f"{normalize_city(g.city)}, {g.country_code}"] += 1
+                    cic[g.city_key] += 1
                     pc[g.provider or g.asn_name] += 1
         m["country_distribution"] = dict(cc.most_common())
         m["asn_distribution"] = dict(ac.most_common())
@@ -4855,7 +4898,7 @@ class SolanaNetworkAnalyzer:
                 g = self.geo_data.get(r.ip_address)
                 if g:
                     # v3.11: stake_by_asn keyed by ASN number; provider = who the node is rented from
-                    sc[g.country_code]+=sp; sa[g.asn]+=sp; sci[f"{normalize_city(g.city)}, {g.country_code}"]+=sp
+                    sc[g.country_code]+=sp; sa[g.asn]+=sp; sci[g.city_key]+=sp
                     spv[g.provider or g.asn_name]+=sp
             else: sc["OFFLINE"]+=sp; sa["OFFLINE"]+=sp; sci["OFFLINE"]+=sp; spv["OFFLINE"]+=sp
 
@@ -5038,6 +5081,7 @@ class SolanaNetworkAnalyzer:
                 "latitude": geo.latitude, "longitude": geo.longitude,
                 "asn": geo.asn, "asn_name": geo.asn_name, "asn_number": geo.asn_number,
                 "asn_name_raw": geo.asn_name_raw, "provider": geo.provider,  # v3.11
+                "metro": geo.metro,  # v3.15
                 "isp": geo.isp, "continent_code": geo.continent_code,
                 "confidence": geo.confidence, "discrepancy": geo.discrepancy,
                 "discrepancy_details": geo.discrepancy_details,
