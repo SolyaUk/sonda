@@ -2,7 +2,12 @@
 """
 Solana Network Decentralization Analyzer v3.13
 ==============================================
-Changes in v3.13 step 7 (2026-12-25):
+Changes in v3.13.8 (2026-12-24):
+- record.votes.possible stays 0 for a validator that votes and is paid nothing,
+  because its stake is too small or too new (vote_watch.py v1.1). It used to be
+  shown as one that missed every vote.
+
+Changes in v3.13 step 7 (2026-12-24):
 - Missed votes and share in finalization from automation/vote_watch.py, every
   cluster: record.votes {epoch, admitted, possible, missed, missed_own,
   missed_own_pct, finality_pct, outages, previous}; missed_own leaves out the
@@ -306,7 +311,7 @@ MALBEC_PAGE_SIZE = 100   # max items per page for paginated endpoints
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.13.7"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.13.8"   # published in every snapshot; raise it with every change of the data
 
 CLUSTER_URLS = {
     "mainnet-beta": "https://api.mainnet-beta.solana.com",

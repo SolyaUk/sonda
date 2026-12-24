@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-vote_watch.py - missed votes and share in finalization, for every validator (v1.0, 2026-12-25)
+vote_watch.py - missed votes and share in finalization, for every validator (v1.1, 2026-12-24)
 
 Under Alpenglow a vote is paid in lamports, in proportion to stake. Vote credits
 therefore tell how big a validator is, and say nothing about how well it votes.
@@ -27,6 +27,9 @@ The number of votes can still be read from them:
   everybody's votes. Such a growth does not divide by its vote, and the interval
   is left out for this validator. The shorter the interval, the fewer are lost:
   with 20 s a validator with 1% of stake is measured about three quarters of the time.
+  A vote of a very small or a very new stake earns less than one lamport, that is
+  nothing. Credits of such a validator stand still while lastVote moves on: it votes,
+  and there is nothing to count (votes possible stay 0).
 
   Share in finalization. rootSlot of a vote account is the last final slot whose
   certificate, as written into a block, carries the signature of the validator.
@@ -74,7 +77,7 @@ import yaml
 
 logger = logging.getLogger("vote_watch")
 
-FORMAT = 1
+FORMAT = 2             # 2: a validator that votes and is paid nothing is no longer taken for a silent one
 POLL_S = 20            # see "Coverage" above
 SAVE_S = 120           # the analyzer reads the file once a minute
 RPC_TIMEOUT_S = 15
@@ -105,7 +108,7 @@ def iso(ts):
 # ---------------------------------------------------------------------------
 
 def read_sample(result, ts):
-    """getVoteAccounts result -> one sample. votes: {vote account: (stake, credits, root slot, admitted)}."""
+    """getVoteAccounts result -> one sample. votes: {vote account: (stake, credits, root slot, admitted, last vote)}."""
     votes, epochs, roots = {}, Counter(), Counter()
     for v in (result.get("current") or []) + (result.get("delinquent") or []):
         stake = int(v.get("activatedStake") or 0)
@@ -114,7 +117,7 @@ def read_sample(result, ts):
         entries = [e for e in v.get("epochCredits") or [] if e[0] < MARKER]
         epoch, credits = (entries[-1][0], entries[-1][1]) if entries else (-1, 0)
         root, admitted = int(v.get("rootSlot") or 0), v.get("epochVoteAccount") is not False
-        votes[v["votePubkey"]] = (stake, credits, root, admitted)
+        votes[v["votePubkey"]] = (stake, credits, root, admitted, int(v.get("lastVote") or 0))
         if admitted:
             epochs[epoch] += stake; roots[root] += stake
     if not roots:
@@ -432,7 +435,7 @@ class VoteWatch(Watch):
         ep = self.now
         if sample["signed"] >= 0.5:        # share in finalization
             ep["samples"] += 1; ep["fast"] += sample["signed"] >= ONE_ROUND; ep["signed_sum"] += sample["signed"]
-            for vote, (_, _, root, admitted) in sample["votes"].items():
+            for vote, (_, _, root, admitted, _) in sample["votes"].items():
                 row = row_of(ep, vote)
                 row["admitted"] = admitted; row["n"] += 1; row["fin"] += root >= sample["root"]
         if self.last:
@@ -442,6 +445,7 @@ class VoteWatch(Watch):
     def count(self, ep, prev, cur):
         a, b = prev["votes"], cur["votes"]
         grew = {v: b[v][1] - a[v][1] for v in b if v in a and b[v][1] >= a[v][1]}
+        grew = {v: d for v, d in grew.items() if d or b[v][4] <= prev["root"]}   # votes, but a vote of it earns nothing
         span, ep["last_slot"] = cur["root"] - prev["root"], cur["root"]
         if span > MAX_SPAN:
             return
