@@ -880,6 +880,7 @@ class TimeSeries:
                 "client": r.get("client_type", ""),
                 "version": r.get("version", ""),
                 "delinquent": r.get("delinquent", False),
+                **({"measured": True} if geo.get("measured") else {}),
             })
 
         # ---- ASN+City clustering (baseline for DC incident detection) ----
@@ -1618,7 +1619,9 @@ class TimeSeries:
             pv = prev_ids.get(vid)
             if not pv:
                 continue
-            if pv.get("country") and cur_v.get("country") and pv["country"] != cur_v["country"]:
+            # v6.9.7: a location corrected by a measurement (geo_measured.yaml) is not a move
+            if pv.get("country") and cur_v.get("country") and pv["country"] != cur_v["country"] \
+                    and pv.get("measured") == cur_v.get("measured"):
                 country_moves.append({
                     "id": vid, "from": pv["country"], "to": cur_v["country"]
                 })

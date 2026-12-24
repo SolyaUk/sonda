@@ -31,6 +31,10 @@ from Solana clusters and produces JSON snapshots.
 
 - **`geo_overrides.example.yaml`** — template for the above.
 
+- **`geo_measured.yaml`**: locations measured by ping where the databases
+  are wrong. Wins over every other source. How an address gets here is
+  written at the top of the file.
+
 ## Usage (standalone, not via orchestrator)
 
 ```bash

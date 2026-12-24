@@ -41,7 +41,7 @@ SONDA is built for a specific question: how to make tactical decisions about Sol
 
 **Per-validator and per-datacenter history.** Validators move datacenters. Operators switch to backup nodes. ASNs grow and shrink. SONDA tracks all of this over time, with location history going back to epoch 196 (2021).
 
-**Verified data foundation.** Every IP is checked against four independent geolocation providers (DB-IP, IPInfo, GeoJS, ip-api), with DoubleZero device locations used as protocol-verified ground truth. Without this foundation, every map and metric on top of it would inherit the errors of whichever single source was chosen.
+**Verified data foundation.** Every IP is checked against four independent geolocation providers (DB-IP, IPInfo, GeoJS, ip-api), with DoubleZero device locations used as protocol-verified ground truth, and corrected by ping measurements where all of them are wrong. Without this foundation, every map and metric on top of it would inherit the errors of whichever single source was chosen.
 
 **Multi-cluster coverage.** Mainnet, testnet, devnet, and `alpenglow-community`, the community cluster where protocol changes run before the public networks. It started with the Alpenglow consensus, which mainnet has been running since epoch 1064, and has been testing post-quantum transaction signatures since December 2026. Each cluster looks very different. SONDA covers all four with the same pipeline.
 
@@ -134,6 +134,7 @@ sonda/
 │   ├── endpoints.yaml              Infrastructure endpoint configuration
 │   ├── dc_overrides.yaml           Hosting provider registry (names, sites, status pages)
 │   ├── geo_overrides.yaml          DZ-verified location overrides
+│   ├── geo_measured.yaml           Locations measured by ping, where databases are wrong
 │   └── README.md                   Detailed usage and reference
 │
 ├── automation/                     Orchestration and pipeline glue

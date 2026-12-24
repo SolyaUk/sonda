@@ -3,6 +3,9 @@
 Solana Network Decentralization Analyzer v3.13
 ==============================================
 Changes in v3.13.8 (2026-12-24):
+- Locations measured by ping (geo_measured.yaml) win over the databases:
+  primary_source "ping", geolocation.measured {rtt_ms, networks, checked}; what
+  the database said moves to discrepancy_alternatives.
 - record.votes.possible stays 0 for a validator that votes and is paid nothing,
   because its stake is too small or too new (vote_watch.py v1.1). It used to be
   shown as one that missed every vote.
@@ -253,6 +256,7 @@ import logging
 import base64
 import struct
 import hashlib
+import ipaddress
 from datetime import datetime, timezone
 from typing import Dict, List, Tuple, Optional, Any, Set
 from dataclasses import dataclass, asdict, field
@@ -986,6 +990,8 @@ VOTES_MIN_POSSIBLE = 500                 # no percentage of missed votes over fe
 FINALITY_MIN_SAMPLES = 100               # no share in finalization over fewer samples than this
 FINALITY_RARE_PCT = 20.0                 # "rarely in the final certificate"
 CONTINENTS = {"EU": "Europe", "NA": "North America", "AS": "Asia", "SA": "South America", "OC": "Oceania", "AF": "Africa"}
+
+GEO_MEASURED_FILE = "geo_measured.yaml"  # v3.13.8: next to this file
 
 # v3.13 step 4: which DoubleZero environment serves which Solana cluster.
 # Alpenglow validators join the DZ mainnet environment with their alpenglow
@@ -1772,6 +1778,15 @@ def save_geo_overrides(path, overrides_dict):
     except Exception as e:
         logger.warning(f"⚠️  geo_overrides save: {e}")
 
+def load_measured_locations(path):
+    """v3.13.8: geo_measured.yaml -> [(network, entry)], the most specific network first."""
+    try:
+        with open(path) as f:
+            rows = (yaml.safe_load(f) or {}).get("locations") or []
+        return sorted(((ipaddress.ip_network(e["ip"]), e) for e in rows), key=lambda x: -x[0].prefixlen)
+    except Exception as e:
+        logger.warning(f"⚠️  measured locations: {e}"); return []
+
 def generate_dz_overrides(dz_device_records):
     """Generate geo overrides from DZ device locations (protocol-verified)."""
     overrides = {}
@@ -1942,6 +1957,7 @@ class SolanaNetworkAnalyzer:
         except PrimarySourceError as e:
             logger.warning(f"⚠️  DB-IP failed: {e}, secondary sources used")
         self._apply_geo_overrides()
+        self._apply_measured_locations()  # v3.13.8
         self._canonicalize_asn_names()  # v3.11: one name per ASN, provider level
         self._detect_co_hosted(); self._determine_version_status(); self._calculate_superminority()
         return True
@@ -4284,6 +4300,31 @@ class SolanaNetworkAnalyzer:
         if applied or unresolved:
             logger.info(f"🗺️  Geo overrides: {', '.join(parts)}")
 
+    def _apply_measured_locations(self):
+        """v3.13.8: a location measured by ping wins over what the databases say about the address."""
+        measured = load_measured_locations(os.path.join(os.path.dirname(os.path.abspath(__file__)), GEO_MEASURED_FILE))
+        moved = 0
+        for ip, geo in self.geo_data.items() if measured else ():
+            addr = ipaddress.ip_address(ip)
+            e = next((e for net, e in measured if addr in net), None)
+            if not e:
+                continue
+            geo.sources["_measured"] = {"rtt_ms": e["rtt_ms"], "networks": e["networks"], "checked": str(e["checked"])}
+            if (geo.country_code, normalize_city(geo.city)) != (e["country_code"], e["city"]):
+                before = {"country": geo.country_code, "city": geo.city, "region": geo.region, "latitude": geo.latitude,
+                          "longitude": geo.longitude, "org": geo.asn_name, "asn": geo.asn}
+                geo.discrepancy_alternatives = {**(geo.discrepancy_alternatives or {}), geo.primary_source: before}
+                geo.discrepancy_details = f"ping={e['city']}, {e['country_code']}; {geo.primary_source}={geo.city}, {geo.country_code}"
+                geo.discrepancy = True
+                for k in ("city", "region", "country_code", "latitude", "longitude"):
+                    setattr(geo, k, e[k])
+                geo.country, geo.continent_code = country_name_from_code(geo.country_code), continent_from_code(geo.country_code)
+                geo.primary_source = "ping"
+                moved += 1
+            geo.confidence = "high"
+        if moved:
+            logger.info(f"Measured locations: {moved} addresses corrected")
+
     def _detect_co_hosted(self):
         c = 0
         for ip, nodes in self.ip_to_records.items():
@@ -4840,6 +4881,8 @@ class SolanaNetworkAnalyzer:
                 d["geolocation"]["discrepancy_alternatives"] = geo.discrepancy_alternatives
             if geo.sources.get("_geo_override"):
                 d["geolocation"]["geo_override"] = geo.sources["_geo_override"]
+            if geo.sources.get("_measured"):
+                d["geolocation"]["measured"] = geo.sources["_measured"]   # v3.13.8
         else:
             d["geolocation"] = None
 

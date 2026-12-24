@@ -1,0 +1,129 @@
+# Locations measured by ping
+# ==========================
+# No answer comes back faster than light travels in fiber: 1 ms means that a node is
+# at most 100 km away. A long detour only makes the time longer, so it can hide a
+# right location, but it cannot make up a wrong one.
+#
+# An address gets here when databases disagree with the measurement: probes of at
+# least two different networks in the city (or right next to it) got an answer
+# within 2 ms. These entries win over every database, see _apply_measured_locations
+# in solana_analyzer.py.
+#
+# ip         one address, or a network of which several addresses were measured
+# rtt_ms     the shortest answer from that city
+# addresses  how many addresses were measured
+# networks   how many networks the probes with an answer within 2 ms belong to
+#
+# Probes: Globalping (globalping.io).
+
+locations:
+- ip: 45.152.160.0/24
+  city: Frankfurt am Main
+  region: Hesse
+  country_code: DE
+  latitude: 50.1155
+  longitude: 8.6842
+  rtt_ms: 0.7
+  addresses: 12
+  networks: 5
+  checked: 2026-12-24
+- ip: 45.135.201.224
+  city: Frankfurt am Main
+  region: Hesse
+  country_code: DE
+  latitude: 50.1155
+  longitude: 8.6842
+  rtt_ms: 1.35
+  addresses: 1
+  networks: 2
+  checked: 2026-12-24
+- ip: 67.213.113.0/24
+  city: Frankfurt am Main
+  region: Hesse
+  country_code: DE
+  latitude: 50.1155
+  longitude: 8.6842
+  rtt_ms: 0.58
+  addresses: 2
+  networks: 4
+  checked: 2026-12-24
+- ip: 216.10.30.0/24
+  city: Chicago
+  region: Illinois
+  country_code: US
+  latitude: 41.85
+  longitude: -87.65
+  rtt_ms: 1.01
+  addresses: 2
+  networks: 3
+  checked: 2026-12-24
+- ip: 216.18.201.138
+  city: Ogden
+  region: Utah
+  country_code: US
+  latitude: 41.223
+  longitude: -111.9738
+  rtt_ms: 0.09
+  addresses: 1
+  networks: 3
+  checked: 2026-12-24
+- ip: 216.18.214.178
+  city: Ogden
+  region: Utah
+  country_code: US
+  latitude: 41.223
+  longitude: -111.9738
+  rtt_ms: 0.16
+  addresses: 1
+  networks: 3
+  checked: 2026-12-24
+- ip: 216.18.215.218
+  city: Ogden
+  region: Utah
+  country_code: US
+  latitude: 41.223
+  longitude: -111.9738
+  rtt_ms: 0.15
+  addresses: 1
+  networks: 3
+  checked: 2026-12-24
+- ip: 108.171.206.218
+  city: Ogden
+  region: Utah
+  country_code: US
+  latitude: 41.223
+  longitude: -111.9738
+  rtt_ms: 0.07
+  addresses: 1
+  networks: 3
+  checked: 2026-12-24
+- ip: 64.239.117.200
+  city: Newark
+  region: New Jersey
+  country_code: US
+  latitude: 40.7357
+  longitude: -74.1724
+  rtt_ms: 0.09
+  addresses: 1
+  networks: 4
+  checked: 2026-12-24
+- ip: 103.88.233.107
+  city: "S\u00e3o Paulo"
+  region: "S\u00e3o Paulo"
+  country_code: BR
+  latitude: -23.5558
+  longitude: -46.6396
+  rtt_ms: 0.81
+  addresses: 1
+  networks: 3
+  checked: 2026-12-24
+- ip: 91.232.31.246
+  city: Kyiv
+  region: Kyiv City
+  country_code: UA
+  latitude: 50.4501
+  longitude: 30.5234
+  rtt_ms: 0.36
+  addresses: 1
+  networks: 4
+  checked: 2026-12-24
