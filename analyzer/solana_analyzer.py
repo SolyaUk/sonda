@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """
-Solana Network Decentralization Analyzer v3.16
+Solana Network Decentralization Analyzer v3.17
 ==============================================
+Changes in v3.17.0 (2026-12-25):
+- record.logo: path of our own copy of the picture behind icon_url, or null
+  (automation/validator_logos.py). icon_url stays as the operator wrote it.
+
 Changes in v3.16.0 (2026-12-25):
 - What a validator does for the network, as facts without weights or points:
   record.shared_fate {pct, provider_pct, city_pct, country_pct}: the share of
@@ -392,7 +396,7 @@ MALBEC_PAGE_SIZE = 100   # max items per page for paginated endpoints
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.16.0"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.17.0"   # published in every snapshot; raise it with every change of the data
 
 CLUSTER_URLS = {
     "mainnet-beta": "https://api.mainnet-beta.solana.com",
@@ -702,6 +706,7 @@ class NodeInfo:
     checks: Optional[Dict] = None                    # v3.16: see CHECK_LIMITS
     testnet_pubkey: Optional[str] = None
     icon_url: Optional[str] = None
+    logo: Optional[str] = None                       # v3.17: our copy of it, a path on data.sonda.network
     website: Optional[str] = None
     details: Optional[str] = None
     # BLS (Alpenglow consensus, SIMD-0387). Currently fetched only for
@@ -2095,6 +2100,7 @@ class SolanaNetworkAnalyzer:
         self._attach_pool_ranks()    # v3.13 step 3: pools_cache.json, non-critical
         self._attach_votes()         # v3.13 step 7: watch/<cluster>_votes.json, non-critical
         self._attach_record()        # v3.16: epochs/<cluster>/record.json, non-critical
+        self._attach_logos()         # v3.17: validator_logos/index.json, non-critical
         self._drop_old_ibrl()        # v3.14.2
         self._fetch_features()
         self._fetch_chain_vitals()  # v3.11, non-critical
@@ -3494,6 +3500,23 @@ class SolanaNetworkAnalyzer:
             return
         except Exception as e:
             logger.warning(f"⚠️  Record: {path} is unreadable ({type(e).__name__}: {e})")
+
+    def _attach_logos(self):
+        """v3.17: record.logo, as long as the copy is of the address that the operator publishes now."""
+        if not self.data_dir:
+            return
+        path = os.path.join(self.data_dir, "validator_logos", "index.json")
+        try:
+            with open(path) as f:
+                votes = json.load(f)["votes"]
+            for r in self.records:
+                row = votes.get(r.vote_account) if r.is_validator and r.icon_url else None
+                if row and row["url"] == r.icon_url.strip():
+                    r.logo = f"assets/validators/{r.vote_account}.png?v={row['sha256'][:8]}"
+        except FileNotFoundError:
+            return
+        except Exception as e:
+            logger.warning(f"⚠️  Logos: {path} is unreadable ({type(e).__name__}: {e})")
 
     def _judge_validators(self):
         """v3.16: record.shared_fate and record.checks for everybody with stake."""
@@ -5240,6 +5263,7 @@ class SolanaNetworkAnalyzer:
                 "bls_pubkey": rec.bls_pubkey,
                 "website": rec.website,
                 "icon_url": rec.icon_url,
+                "logo": rec.logo,                                        # v3.17
                 "details": rec.details,  # v6.3 — was missing from output despite being set in _fetch_validator_info
                 "bam_node": rec.bam_node,
                 "bam_region": rec.bam_region,
