@@ -77,7 +77,6 @@ import yaml
 
 logger = logging.getLogger("vote_watch")
 
-FORMAT = 2             # 2: a validator that votes and is paid nothing is no longer taken for a silent one
 POLL_S = 20            # see "Coverage" above
 SAVE_S = 120           # the analyzer reads the file once a minute
 RPC_TIMEOUT_S = 15
@@ -280,6 +279,7 @@ class Watch(threading.Thread):
     """A thread that asks the RPC of one cluster every few seconds. Never raises, never blocks the shutdown."""
 
     name_ = "watch"
+    format_ = 0        # of the state file; raise it when an older state must not be continued
 
     def __init__(self, cluster, rpc_urls, data_dir, stop, poll_s, persist=True):
         super().__init__(name=f"{self.name_}-{cluster}", daemon=True)
@@ -295,6 +295,7 @@ class Watch(threading.Thread):
     def step(self): raise NotImplementedError          # one sample
     def state(self): raise NotImplementedError         # dict for the file, None = nothing to save yet
     def restore(self, doc): raise NotImplementedError  # the same dict back after a restart
+    def restore_old(self, doc): pass                   # a state of an older format: what of it is still true
     def reset(self): raise NotImplementedError         # a new chain
 
     def rpc(self, method, params=None):
@@ -345,14 +346,14 @@ class Watch(threading.Thread):
     def save(self):
         state = self.state() if self.persist else None
         if state:
-            self.write(self.path, {"format": FORMAT, "cluster": self.cluster, "genesis": self.genesis, "updated": iso(time.time()), **state})
+            self.write(self.path, {"format": self.format_, "cluster": self.cluster, "genesis": self.genesis, "updated": iso(time.time()), **state})
 
     def load(self):
         try:
             with open(self.path) as f:
                 doc = json.load(f)
-            if doc.get("format") == FORMAT and doc.get("genesis") == self.genesis:
-                self.restore(doc)
+            if doc.get("genesis") == self.genesis:
+                self.restore(doc) if doc.get("format") == self.format_ else self.restore_old(doc)
         except FileNotFoundError:
             pass
         except Exception as e:
@@ -397,6 +398,7 @@ def row_of(ep, vote):
 class VoteWatch(Watch):
 
     name_ = "votes"
+    format_ = 2        # 2: a validator that votes and is paid nothing is no longer taken for a silent one
 
     def __init__(self, cluster, rpc_urls, data_dir, stop, poll_s=POLL_S, persist=True):
         super().__init__(cluster, rpc_urls, data_dir, stop, poll_s, persist)
@@ -414,6 +416,10 @@ class VoteWatch(Watch):
         """Go on from where the last run stopped: the pause becomes one longer interval."""
         self.now, self.previous, self.last = doc["now"], doc["previous"], doc["last"]
         self.counter = VoteCounter(doc["lamports_per_vote"])
+
+    def restore_old(self, doc):
+        """The count of this epoch starts anew, the finished epoch stays."""
+        self.previous = doc.get("previous")
 
     def reset(self):
         if self.now:
@@ -490,7 +496,7 @@ class VoteWatch(Watch):
     def archive_epoch(self, ep):
         if not self.persist:
             return
-        self.write(self.archive_path(ep["epoch"], "json"), {"format": FORMAT, "cluster": self.cluster, "genesis": self.genesis, **ep})
+        self.write(self.archive_path(ep["epoch"], "json"), {"format": self.format_, "cluster": self.cluster, "genesis": self.genesis, **ep})
         raw = self.archive_path(ep["epoch"], "jsonl")
         if os.path.exists(raw):
             with open(raw, "rb") as f, gzip.open(raw + ".gz", "ab") as g:   # "ab": the epoch may come back after a cluster restart

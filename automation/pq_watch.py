@@ -114,6 +114,7 @@ def new_hour(ts):
 class PqWatch(Watch):
 
     name_ = "pq"
+    format_ = 2
 
     def __init__(self, cluster, rpc_urls, data_dir, stop, poll_s=POLL_S, persist=True):
         super().__init__(cluster, rpc_urls, data_dir, stop, poll_s, persist)
