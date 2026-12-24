@@ -5,6 +5,10 @@ Solana Network Decentralization Analyzer v3.18
 Changes in v3.18.1 (2026-12-25):
 - metrics.providers.<name>.logo only when the file is on R2, null otherwise,
   with ?v= and the start of its checksum like record.logo.
+- endpoint.shared: every region of the service leads to the same servers, so
+  it is not a server per region. Since 2026-12-08 all ntp.<region>.jito.wtf
+  names are time.google.com: 32 records for 4 servers became 8, without a
+  location, because an anycast address has none.
 
 Changes in v3.18.0 (2026-12-24):
 - metrics.sources: how fresh every outside source is. Some of them stop without
@@ -772,6 +776,7 @@ class NodeInfo:
     endpoint_label: Optional[str] = None
     endpoint_port: Optional[int] = None
     endpoint_reachable: Optional[bool] = None
+    endpoint_shared: bool = False          # v3.18.1: every region of the service leads to the same servers
     endpoint_bam_id: Optional[str] = None  # for BAM API mapping
     endpoint_check: Optional[str] = None   # v3.12: per-entry check method from endpoints.yaml, e.g. "tcp:50055"
     _ep_source: str = ""  # transient, not exported
@@ -2033,7 +2038,24 @@ def load_endpoints(config_path, cluster):
                         eps.append({"provider": provider, "service": service, "label": label,
                                     "ip": rip, "port": None, "source": value, "resolved_via": "dns",
                                     "bam_id": bam_id, "check": check})
-    return eps
+    return _mark_shared(eps)
+
+
+def _mark_shared(eps):
+    """v3.18.1: names of several regions that all lead to the same addresses are one service behind them.
+    Every region keeps one record, marked as shared."""
+    names = defaultdict(lambda: defaultdict(set))
+    for ep in eps:
+        if ep["resolved_via"] == "dns":
+            names[ep["provider"], ep["service"]][ep["label"]].add(ep["ip"])
+    shared = {k for k, regions in names.items() if len(regions) > 1 and len({frozenset(ips) for ips in regions.values()}) == 1}
+    out = []
+    for ep in eps:
+        k = (ep["provider"], ep["service"])
+        ep["shared"] = k in shared
+        if not ep["shared"] or ep["ip"] == min(names[k][ep["label"]]):
+            out.append(ep)
+    return out
 
 
 # ========================================================================
@@ -3054,8 +3076,9 @@ class SolanaNetworkAnalyzer:
                 endpoint_provider=ep['provider'], endpoint_service=ep['service'],
                 endpoint_label=ep['label'], endpoint_port=ep.get('port'),
                 endpoint_bam_id=ep.get('bam_id'), endpoint_check=ep.get('check'),
-                is_jito=(ep['provider']=='jito'), _ep_source=ep.get('source',''))
-            self.all_ips.add(ep['ip']); self.records.append(node); self.endpoint_records.append(node); c+=1
+                endpoint_shared=ep['shared'], is_jito=(ep['provider']=='jito'), _ep_source=ep.get('source',''))
+            if not ep['shared']: self.all_ips.add(ep['ip'])
+            self.records.append(node); self.endpoint_records.append(node); c+=1
         logger.info(f"✅ {c} endpoints loaded")
 
     def _create_bam_endpoints_from_api(self):
@@ -5458,6 +5481,7 @@ class SolanaNetworkAnalyzer:
                 "label": rec.endpoint_label,
                 "port": rec.endpoint_port,
                 "reachable": rec.endpoint_reachable,
+                "shared": rec.endpoint_shared,
             }
 
         # Co-hosted
