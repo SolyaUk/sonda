@@ -63,6 +63,13 @@ import yaml
 # Module logger — formatters are set in main() based on config
 logger = logging.getLogger("run_sonda")
 
+# Public RPC nodes that need no key, asked only when none of the rpc_urls of the
+# cluster answers. The community cluster is run by validators for tests, and its
+# nodes come and go. Both were checked on 2026-12-24: every call that SONDA makes.
+RESERVE_RPCS = {
+    "alpenglow-community": ["https://rpc.ag.validator1.net", "https://rpc.communitycluster.org"],
+}
+
 SECRET_ARGS = re.compile(r"('--[\w-]*(?:key|token)[\w-]*', ')[^']+|(\?[\w.-]*(?:key|token)[\w.-]*=)[^\s&'\")>]+")
 
 
@@ -356,6 +363,8 @@ class ClusterWorker:
         ]
         for url in rpc_urls:
             argv += ["--rpc-url", url]
+        for url in RESERVE_RPCS.get(self.cluster, []):
+            argv += ["--rpc-reserve", url]
         if endpoints.exists():
             argv += ["--endpoints", str(endpoints)]
         if geo_overrides.exists():
@@ -780,6 +789,7 @@ def _start_watchers(config: dict, notifier, shutdown: threading.Event) -> list:
             urls = [urls] if isinstance(urls, str) else [u for u in urls if u]
             if not c.get("enabled", True) or not c.get("watch", True) or not urls:
                 continue
+            urls += [u for u in RESERVE_RPCS.get(cluster, []) if u not in urls]
             watched.append(cluster)
             out.append(VoteWatch(cluster, urls, paths["data_dir"], shutdown))
             if cluster in FEATURES:

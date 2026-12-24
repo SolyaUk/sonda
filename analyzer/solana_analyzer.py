@@ -8,6 +8,7 @@ Changes in v3.14.0 (2026-12-24):
   place, the proven one is published and theirs moves to discrepancy_alternatives.
 - metrics.validators.location_check {online, proven, proven_stake_pct, corrected,
   corrected_stake_pct}.
+- --rpc-reserve: public RPC nodes for a run in which no configured one answers.
 
 Changes in v3.13.9 (2026-12-24):
 - 13 RPC calls in a cycle instead of 25, so mainnet and devnet fit into the free
@@ -1889,7 +1890,7 @@ def load_endpoints(config_path, cluster):
 
 class SolanaNetworkAnalyzer:
     def __init__(self, dbip_key="", ipinfo_token="", cluster="mainnet-beta", endpoints_config="endpoints.yaml",
-                 rpc_url=None, geo_overrides_path=None, dc_overrides_path=None, data_dir=None):
+                 rpc_url=None, geo_overrides_path=None, dc_overrides_path=None, data_dir=None, rpc_reserve=None):
         self.cluster = cluster
         self.data_dir = data_dir                 # v3.13: sonda_data dir (oracle index, pools cache)
         # v3.9: rpc_url is a single URL or an ordered list (primary first).
@@ -1898,6 +1899,7 @@ class SolanaNetworkAnalyzer:
         urls = rpc_url if isinstance(rpc_url, (list, tuple)) else ([rpc_url] if rpc_url else [])
         self.rpc_urls = [u for u in urls if u] or [CLUSTER_URLS.get(cluster, CLUSTER_URLS["mainnet-beta"])]
         self.cluster_url = self.rpc_urls[0]
+        self.rpc_reserve = [u for u in rpc_reserve or [] if u not in self.rpc_urls]  # v3.14: see _pick_rpc
         self._rpc_dead = set()  # URLs that exhausted their budget in this run
         self._probe_slot = None  # v3.13.9: (url, slot) that answered the probe of this run
         self.geo_service = GeolocationService(dbip_key, ipinfo_token)
@@ -2012,9 +2014,13 @@ class SolanaNetworkAnalyzer:
         a few seconds at most. URLs that did not answer are left out of failover
         for this run; the next cycle probes them again. When nobody answers the
         order stays as configured and the critical calls fail over as before.
+
+        v3.14: the reserve (--rpc-reserve) comes after all configured URLs. A node
+        from it joins the chain only for a run in which none of them answered, so
+        it has no say in the cluster status as long as they work.
         """
-        silent = []
-        for url in self.rpc_urls if len(self.rpc_urls) > 1 else []:
+        silent, chain = [], self.rpc_urls + self.rpc_reserve
+        for url in chain if len(chain) > 1 else []:
             try:
                 slot = self._rpc_json_url(url, "getSlot", [{"commitment": "processed"}], timeout=RPC_PROBE_TIMEOUT_S)
             except Exception:
@@ -2023,6 +2029,8 @@ class SolanaNetworkAnalyzer:
                 silent.append(url)
                 continue
             self._probe_slot = (url, slot)
+            if url not in self.rpc_urls:
+                self.rpc_urls.append(url)
             if silent:
                 self._rpc_dead.update(silent)
                 self.cluster_url = url
@@ -5118,6 +5126,8 @@ def main():
     parser.add_argument("--cluster", choices=["mainnet-beta","testnet","devnet","alpenglow-community"], default="mainnet-beta")
     parser.add_argument("--rpc-url", action="append", default=None,
                         help="RPC URL; repeat the flag to define a fallback chain (first = primary)")
+    parser.add_argument("--rpc-reserve", action="append", default=None,
+                        help="public RPC URL for a run in which no --rpc-url answers; may be repeated")
     parser.add_argument("--endpoints", default="endpoints.yaml")
     parser.add_argument("--geo-overrides", default="geo_overrides.yaml", help="Geo overrides YAML (auto-generated from DZ + admin)")
     parser.add_argument("--dc-overrides", default=None, help="dc_overrides.yaml (default: next to this script); provider names for ASNs")
@@ -5130,7 +5140,7 @@ def main():
     a = SolanaNetworkAnalyzer(dbip_key=args.dbip_key, ipinfo_token=ipinfo, cluster=args.cluster,
                               endpoints_config=args.endpoints, rpc_url=args.rpc_url,
                               geo_overrides_path=args.geo_overrides,
-                              dc_overrides_path=args.dc_overrides, data_dir=args.data_dir)
+                              dc_overrides_path=args.dc_overrides, data_dir=args.data_dir, rpc_reserve=args.rpc_reserve)
     if not a.fetch_all_data(): sys.exit(EXIT_CRITICAL)
     if args.export or args.output: a.export_data(output_file=args.output)
     else: a.print_full_report()

@@ -45,12 +45,12 @@ clusters:
     enabled: true
   # Alpenglow community cluster: runs protocol changes before the public
   # networks. A node of your own must be started with --full-rpc-api
-  # (getClusterNodes is not part of the minimal RPC API).
+  # (getClusterNodes is not part of the minimal RPC API). When none of these
+  # answers, two public nodes are asked, see RESERVE_RPCS in run_sonda.py.
   alpenglow-community:
     interval: 60
     rpc_urls:
       - http://YOUR_ALPENGLOW_NODE_IP:8899
-      - http://64.130.37.11:8899
       - https://rpc.ag.validblocks.com
     enabled: true
 
