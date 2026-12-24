@@ -13,7 +13,7 @@
 **Project Twitter:** [@SondaNetwork](https://x.com/SondaNetwork)
 
 > [!NOTE]
-> SONDA is built and maintained by [Solya Validator](https://solya.studio) as a public good. The pipeline runs continuously on production, updating every 60 seconds for mainnet and alpenglow-community, every 5 minutes for testnet and devnet. Phase 1 dashboard shipped as part of [Colosseum Frontier 2026](https://colosseum.org/frontier). Phase 2 pages (per-validator, per-datacenter) are in active development.
+> SONDA is built and maintained by [Solya Validator](https://solya.studio) as a public good. The pipeline runs continuously on production, updating every 60 seconds for mainnet and alpenglow-community, every 5 minutes for testnet and devnet. Phase 1 shipped as part of [Colosseum Frontier 2026](https://colosseum.org/frontier); since then the validator table and the per-validator and per-provider pages have gone live for all four clusters.
 
 ---
 
@@ -39,11 +39,11 @@ SONDA is built for a specific question: how to make tactical decisions about Sol
 
 **Tactical placement for operators.** Where should the next validator node go? Which cities and ASNs already concentrate too much stake? Which datacenters have a track record of stability versus recurring delinquency? SONDA aggregates the data you would otherwise collect by hand.
 
-**Per-validator and per-datacenter history.** Validators move datacenters. Operators switch to backup nodes. ASNs grow and shrink. SONDA tracks all of this over time, with location history going back to epoch 196 (2021). Per-validator and per-datacenter pages are rolling out in Phase 2.
+**Per-validator and per-datacenter history.** Validators move datacenters. Operators switch to backup nodes. ASNs grow and shrink. SONDA tracks all of this over time, with location history going back to epoch 196 (2021).
 
 **Verified data foundation.** Every IP is checked against four independent geolocation providers (DB-IP, IPInfo, GeoJS, ip-api), with DoubleZero device locations used as protocol-verified ground truth. Without this foundation, every map and metric on top of it would inherit the errors of whichever single source was chosen.
 
-**Multi-cluster coverage.** Mainnet, testnet, devnet, and the experimental `alpenglow-community` cluster where Anza is testing the Alpenglow consensus algorithm. Each cluster looks very different. SONDA covers all four with the same pipeline.
+**Multi-cluster coverage.** Mainnet, testnet, devnet, and `alpenglow-community`, the community cluster where protocol changes run before the public networks. It started with the Alpenglow consensus, which mainnet has been running since epoch 1064, and has been testing post-quantum transaction signatures since December 2026. Each cluster looks very different. SONDA covers all four with the same pipeline.
 
 **Decentralization metrics as foundation, not headline.** Nakamoto, HHI, Gini, and Shannon entropy across four dimensions (country, ASN, city, validator) are computed every cycle and published as part of the data. They support the tactical pages rather than being the primary product.
 
@@ -87,11 +87,13 @@ Each IP receives a confidence score (high, medium, low) based on source agreemen
 
 | Metric | Dimensions | What it reveals |
 |---|---|---|
-| **Nakamoto Coefficient** | Country, ASN, City, Validator | Minimum entities to control 33% of stake |
-| **Superminority** | Country, ASN, Validator (at 33 / 50 / 66%) | Geographic and organizational concentration thresholds |
-| **HHI** | Country, ASN, Validator | Market concentration (competitive vs monopolistic) |
+| **Nakamoto Coefficient** | Country, ASN, Provider, City, Validator | Minimum entities to control 33% of stake |
+| **Superminority** | Country, ASN, Provider, Validator (at 20 / 33 / 40 / 50 / 66%) | Geographic and organizational concentration thresholds. 20 and 40 are the Alpenglow lines: that much stake offline ends one-round finality, and finality itself |
+| **HHI** | Country, ASN, Provider, Validator | Market concentration (competitive vs monopolistic) |
 | **Gini Coefficient** | Validators | Stake inequality distribution |
-| **Shannon Entropy** | Country, ASN, Validator | Diversity and evenness of distribution |
+| **Shannon Entropy** | Country, ASN, Provider, Validator | Diversity and evenness of distribution |
+
+Stake whose location is unknown (validators that are down) is published separately and is not counted as a country or a provider.
 
 ### Infrastructure Intelligence
 
@@ -102,7 +104,9 @@ Each IP receives a confidence score (high, medium, low) based on source agreemen
 | **Rakurai** | MEV-optimized validator detection, geo distribution |
 | **Trillium** | Client types, vote latency, slot duration, SFDP status |
 | **Endpoints** | 90+ infrastructure endpoints with per-service reachability checks |
-| **Alpenglow** | BLS pubkey adoption, feature activation status, genesis hash, rollback detection |
+| **Stake pools** | Ranks and stake in Jito, xSHIN, SOL Strategies and JPool, the pool's own reasons, number of funded places |
+| **Validator age** | Epochs with vote credits, counted the way Jito does it (JIP-25) from on-chain ValidatorHistory |
+| **Protocol** | Consensus mode, feature gates, BLS pubkeys, genesis hash, rollback detection, cluster status from every configured RPC |
 
 ---
 
@@ -111,9 +115,11 @@ Each IP receives a confidence score (high, medium, low) based on source agreemen
 ```
 sonda/
 ├── analyzer/                       Core network analysis pipeline
-│   ├── solana_analyzer.py          Real-time snapshot collector (2,800 lines)
-│   ├── solana_history.py           Historical geo data collector (1,250 lines)
+│   ├── solana_analyzer.py          Real-time snapshot collector
+│   ├── validator_age.py            Validator age (JIP-25) from on-chain data
+│   ├── solana_history.py           Historical geo data collector
 │   ├── endpoints.yaml              Infrastructure endpoint configuration
+│   ├── dc_overrides.yaml           Hosting provider registry (names, sites, status pages)
 │   ├── geo_overrides.yaml          DZ-verified location overrides
 │   └── README.md                   Detailed usage and reference
 │
@@ -124,7 +130,10 @@ sonda/
 │   ├── split_history.py            Splits history into per-validator files
 │   ├── r2_upload.py                Cloudflare R2 upload (multi-mode)
 │   ├── timeseries.py               SQLite state tracking, event detection
+│   ├── pools_fetch.py              Stake pool ranks and on-chain pool stake
+│   ├── dc_logos.py                 Hosting provider logos
 │   ├── telegram.py                 Public and debug bot notifications
+│   ├── update.sh                   One-command server update with rehearsal and rollback
 │   ├── config.example.yaml         Configuration template
 │   └── README.md                   Configuration and operation guide
 │
@@ -161,7 +170,7 @@ run_sonda.py (systemd)
         │  1. analyzer/solana_analyzer.py         │
         │     ├── Gossip + validators (Solana CLI)│
         │     ├── Genesis hash, features          │
-        │     ├── BLS pubkeys (Alpenglow only)    │
+        │     ├── BLS pubkeys, validator age      │
         │     ├── External APIs (BAM, DZ, etc.)   │
         │     ├── 4-source geolocation engine     │
         │     └── Write snapshot JSON (~5MB)      │
@@ -185,7 +194,7 @@ run_sonda.py (systemd)
 
 ### Cluster rollback detection
 
-The `alpenglow-community` cluster experiences regenesis events approximately weekly and snapshot-based restarts more frequently. SONDA's timeseries layer distinguishes three rollback types using `genesis_hash`, `epoch`, and `slot`:
+The `alpenglow-community` cluster is restarted from a new genesis or from a snapshot whenever its tests need it. SONDA's timeseries layer distinguishes three rollback types using `genesis_hash`, `epoch`, and `slot`:
 
 | Scenario | Signal | Response |
 |---|---|---|
@@ -202,12 +211,13 @@ Not all data changes at the same rate. SONDA caches intelligently.
 | Source | TTL | Rationale |
 |---|---|---|
 | Gossip, Validators, Epoch | Always fresh | Core monitoring, never cached |
-| DZ devices, users, multicast | 2 min | Real-time infrastructure awareness |
+| DZ devices, users, multicast | 5 min | Three clusters share one source |
 | BAM validators, nodes | 2 min | Fast-changing connections |
 | Trillium | 30 min | Updates several times per epoch |
 | Rakurai | 1 hour | Validator list changes slowly |
 | BAM IBRL, stake | 1 hour | Calculated per epoch |
-| validator-info | 4 hours | On-chain, rarely changes |
+| Stake pools | 30 min | Pools rescore from several times per epoch to once in ten epochs |
+| validator-info | 15 min | On-chain names, sites and icons |
 | Geolocation | 7 to 30 days | Adaptive TTL with jitter, separate SQLite DB |
 | SFDP epoch data | Permanent | Historical data, never changes |
 
@@ -301,6 +311,9 @@ git config core.hooksPath .githooks
 # 5. Start
 sudo systemctl start sonda.service
 journalctl -u sonda.service -f
+
+# 6. Update later: rehearsal on a copy, restart, automatic way back if the new version publishes nothing
+bash automation/update.sh
 ```
 
 Detailed operational instructions: [`systemd/README.md`](systemd/README.md), [`automation/README.md`](automation/README.md).
@@ -374,7 +387,7 @@ Structured JSON with predictable field schemas per node role.
 }
 ```
 
-Three new top-level fields versus older versions: `genesis_hash`, `features`, and per-validator `bls_pubkey`. The first two are populated for every cluster. `bls_pubkey` is currently populated only for `alpenglow-community` (SIMD-0387 active there); other clusters will follow once the VAT feature activates.
+`genesis_hash`, `features`, `consensus` and the per-validator `bls_pubkey` are populated on every cluster.
 
 ### Historical timeline (`solana_history.py`)
 
@@ -425,7 +438,7 @@ data.sonda.network/
 ├── current/
 │   ├── mainnet-beta/
 │   │   ├── network_summary.json     ~100 KB (meta + metrics, no records)
-│   │   ├── validators.json          ~1.2 MB (~780 validators)
+│   │   ├── validators.json          ~1.9 MB (~690 validators)
 │   │   ├── rpc.json                 ~130 KB
 │   │   └── infrastructure.json      ~160 KB (DZ, BAM, Jito, Harmonic)
 │   ├── testnet/
@@ -451,52 +464,38 @@ data.sonda.network/
 | Historical collector | Complete | Initial pull done April 2026; re-runnable for gap fills |
 | Multi-source geolocation | Live | DB-IP Starter plan + IPInfo + GeoJS + ip-api |
 | Cluster rollback detection | Live | Three-type detection deployed May 2026 with Alpenglow integration |
-| BLS pubkey tracking | Live | Currently `alpenglow-community` only |
+| BLS pubkey tracking | Live | All clusters |
+| Validator age, stake pool ranks | Live | Age on all clusters, pool ranks on mainnet |
 | systemd service | Live | 4 workers, auto-restart, daily log rotation |
 | Cloudflare R2 publishing | Live | data.sonda.network, public read |
 | Telegram notifications | Live | Debug bot (private) + SONDA Network Events (public) |
 | Public dashboard Phase 1 | Live | sonda.network, all 4 clusters |
-| Per-validator pages | In progress | Phase 2 |
-| Per-datacenter pages | In progress | Phase 2 |
+| Validator table and per-validator pages | Live | Filters, performance bands, age, pool ranks |
+| Hosting provider pages | Live | Cities, performance and concentration per provider |
 
 ---
 
 ## Roadmap
 
-**Phase 1 (delivered)**
-- Core analyzer with 4-source geolocation
-- Infrastructure mapping for BAM, DoubleZero, Rakurai, Jito, Harmonic
-- API cache with per-source TTL strategy
-- Geo overrides with full audit trail
-- Historical collector back to 2021
-- Resume and update modes for fault-tolerant collection
-- Multi-cluster automation (mainnet, testnet, devnet, `alpenglow-community`)
-- Public dashboard at sonda.network
+The same phases as on [sonda.network](https://sonda.network/#about).
 
-**Phase 2 (in development)**
-- Per-validator pages with field-change timeline and location history
-- Per-datacenter pages with hosting analytics and incident history
-- Epoch snapshot auto-push to R2 with full backfill
-- Cluster-wide time series (Nakamoto, HHI, Gini trends)
-- Endpoint health uptime API
+**Phase 0, done.** Validator analyzer with multi-source geolocation, data distribution on Cloudflare R2, automated snapshots, Telegram bot for network events, historical collector back to 2021.
 
-**Phase 3 (planned)**
-- BLS pubkey adoption tracking expanded to all clusters once SIMD-0357 (VAT) activates
-- RPC fallback chain for the `alpenglow-community` cluster
-- Infrastructure health score (synthetic SONDA metric for validator ranking)
-- Public API access with JSON exports
-- Attribution program for downstream tools
+**Phase 1, done.** sonda.network on four clusters.
 
-**Phase 4 and beyond**
-- Synthetic Validator Score and Datacenter Score composites
-- Embeddable widgets, custom alerts, watchlists
-- Internationalization
+**Phase 2, in progress.** Validator table and profiles, validator age, stake pool ranks, datacenters by provider, cluster status and chain vitals are done. Next: range and region filters, validator profile redesign, methodology page.
+
+**Phase 3, planned.** Historical analytics: location history since 2021, per-epoch performance for validators and datacenters, decentralization trends, endpoint availability history, archive of network events.
+
+**Phase 4, planned.** Public API, JSON exports, attribution program for downstream tools.
+
+**Phase 5, vision.** Validator Score and Datacenter Score, embeddable widgets, custom alerts, watchlists, internationalization.
 
 ---
 
 ## Built By
 
-Created and maintained by [Solya Validator](https://solya.studio), an independent Solana validator running since September 2021. Currently hosted in Singapore (AS20473 Vultr/Edgevana, same provider as São Paulo). Relocated in May 2026.
+Created and maintained by [Solya Validator](https://solya.studio), an independent Solana validator running since September 2021. Hosted in Hong Kong since September 2026 (AS206264, Amarutu Technology).
 
 Identity: `HwN6eoEe9N3kwHi66hpQDBMFPk6ASQGthWKPX5MZmisp`
 Vote: [`HwcVgFSgmfeeF7zGFUBLoVA8Hpx8rtwyfCrJ1npBaSVC`](https://stakewiz.com/validator/HwcVgFSgmfeeF7zGFUBLoVA8Hpx8rtwyfCrJ1npBaSVC)
