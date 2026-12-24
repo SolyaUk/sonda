@@ -1122,6 +1122,56 @@
   tags: ["transit"]
 
 
+# ----------------------------------------------------------------------------
+# Added 2026-12-24: networks with validators that had no entry and so no logo
+# ----------------------------------------------------------------------------
+
+# Google Cloud customers' range, the same company as AS15169
+"AS396982":
+  display_name: "Google"
+  website: "https://cloud.google.com"
+
+# Second network of PriorityColo (Toronto), see AS30176
+"AS53999":
+  display_name: "PriorityColo"
+  website: "https://www.prioritycolo.com"
+
+# Staking Facilities, Munich: an operator with a network of its own
+"AS198727":
+  display_name: "Staking Facilities"
+  website: "https://stakingfacilities.com"
+  tags: ["private"]
+
+"AS27501":
+  display_name: "isp.net"
+  website: "https://isp.net"
+
+"AS3223":
+  display_name: "Voxility"
+  website: "https://www.voxility.com"
+
+"AS3257":
+  display_name: "GTT"
+  website: "https://www.gtt.net"
+  tags: ["transit"]
+
+"AS14061":
+  display_name: "DigitalOcean"
+  website: "https://www.digitalocean.com"
+
+"AS719":
+  display_name: "Elisa"
+  website: "https://elisa.com"
+  tags: ["isp"]
+
+"AS31130":
+  display_name: "Rapid.Space"
+  website: "https://rapid.space"
+
+"AS203172":
+  display_name: "Qupra"
+  website: "https://www.qupra.nl"
+
 # ============================================================================
 # ASN_CITY-LEVEL OVERRIDES (specific DC location, overrides ASN-level)
 # Use ONLY when a specific city has a different brand from the ASN owner

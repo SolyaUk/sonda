@@ -48,6 +48,8 @@ try:
 except ImportError:
     sys.exit("Pillow is required: pip3 install --user pillow")
 
+from logo_tile import on_tile
+
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger("validator_logos")
 
@@ -181,7 +183,7 @@ def face(data):
         im = im.convert("RGB")
     out = io.BytesIO()
     im.save(out, format="PNG", optimize=True)
-    return out.getvalue()
+    return on_tile(out.getvalue())
 
 
 def load(url):

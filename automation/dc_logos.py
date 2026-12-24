@@ -12,7 +12,8 @@ For every "AS<n>" entry in analyzer/dc_overrides.yaml:
   3. otherwise DuckDuckGo's icon service (ICO);
   4. Google's generic "no favicon" globe is detected and rejected (its hash is
      learned at start by asking for a domain that cannot have a favicon).
-The image is squared (transparent padding) and resized to 64x64 PNG, saved
+The image is squared (transparent padding) and resized to 64x64 PNG; one that
+cannot be seen on the dark theme gets a light tile (logo_tile.py). It is saved
 under <data_dir>/dc_logos/AS<n>.png, uploaded to R2 as assets/dc/AS<n>.png,
 and assets/dc/index.json lists every ASN with source and sha256. Providers
 with several ASNs get the same image under each key.
@@ -46,6 +47,8 @@ try:
     from PIL import Image
 except ImportError:
     sys.exit("Pillow is required: pip3 install --user pillow")
+
+from logo_tile import on_tile
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("dc_logos")
@@ -150,7 +153,7 @@ def main():
 
     # Providers with several ASNs share one image: fetch once per website host
     by_host_png = {}
-    stats = {"fetched": 0, "cached": 0, "uploaded": 0, "no_logo": 0, "generic": 0, "errors": 0}
+    stats = {"fetched": 0, "cached": 0, "uploaded": 0, "no_logo": 0, "generic": 0, "errors": 0, "tiled": 0}
     now = time.time()
     for asn, entry in sorted(dc.items()):
         local = out_dir / f"{asn}.png"
@@ -205,6 +208,11 @@ def main():
                 by_host_png[host] = (png, origin)
             local.write_bytes(png)
             stats["fetched"] += 1
+        tiled = on_tile(png)
+        if tiled != png:
+            png = tiled
+            local.write_bytes(png)
+            stats["tiled"] += 1
         sha = hashlib.sha256(png).hexdigest()
         key = f"assets/dc/{asn}.png"
         prev = index["logos"].get(asn, {})

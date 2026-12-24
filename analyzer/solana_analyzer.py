@@ -2,6 +2,10 @@
 """
 Solana Network Decentralization Analyzer v3.18
 ==============================================
+Changes in v3.18.1 (2026-12-25):
+- metrics.providers.<name>.logo only when the file is on R2, null otherwise,
+  with ?v= and the start of its checksum like record.logo.
+
 Changes in v3.18.0 (2026-12-24):
 - metrics.sources: how fresh every outside source is. Some of them stop without
   an error: IBRL repeated the scores of October for 59 epochs, and the events of
@@ -417,7 +421,7 @@ MALBEC_PAGE_SIZE = 100   # max items per page for paginated endpoints
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.18.0"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.18.1"   # published in every snapshot; raise it with every change of the data
 
 CLUSTER_URLS = {
     "mainnet-beta": "https://api.mainnet-beta.solana.com",
@@ -3930,10 +3934,8 @@ class SolanaNetworkAnalyzer:
 
     def _providers_map(self):
         """v3.12: {provider: {asns, tags, website, incidents, logo}} for every
-        ASN seen in this run, merged with dc_overrides.yaml. Logo is the
-        conventional R2 path assets/dc/AS<n>.png of the first ASN (the logos
-        job writes one file per ASN; the frontend falls back on 404)."""
-        out = {}
+        ASN seen in this run, merged with dc_overrides.yaml."""
+        out, logos = {}, self._dc_logos()
         for asn, name in sorted(self.asn_names.items()):
             dc = self.dc_overrides.get(asn) or {}
             p = out.setdefault(name, {"asns": [], "tags": [], "website": None, "incidents": None, "logo": None})
@@ -3947,8 +3949,18 @@ class SolanaNetworkAnalyzer:
             # named after the provider's first ASN in dc_overrides, so it is
             # the same file on every cluster whatever ASN the provider uses
             # there. icon_url is an input of that job, not a frontend asset.
-            p["logo"] = p["logo"] or f"assets/dc/{self._registry_asn(name) or asn}.png"
+            p["logo"] = p["logo"] or logos.get(self._registry_asn(name)) or logos.get(asn)
         return out
+
+    def _dc_logos(self):
+        """v3.18.1: {asn: path} of the logos that are really on R2, from the index of automation/dc_logos.py."""
+        try:
+            with open(os.path.join(self.data_dir, "dc_logos", "index.json")) as f:
+                rows = json.load(f)["logos"]
+            return {asn: f"{r['logo']}?v={r['sha256'][:8]}" for asn, r in rows.items() if r.get("sha256")}
+        except Exception as e:
+            logger.warning(f"No index of provider logos ({type(e).__name__})")
+            return {}
 
     def _registry_asn(self, display_name):
         """v3.13: first plain ASN key in dc_overrides with this display_name."""
