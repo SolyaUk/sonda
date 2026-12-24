@@ -94,6 +94,7 @@ BACKUP_HOUR = 3                 # 03:00 UTC
 PRUNE_HOUR = 4                  # 04:00 UTC Sunday
 WAL_CHECKPOINT_INTERVAL = 3600  # Every 1 hour
 POOLS_INTERVAL = 1800           # v6.9.3 (SONDA_PATCH_v6_9_3): pools_fetch.py every 30 min
+FACES_INTERVAL = 86400          # v6.11: validator_logos.py once a day; every address is loaded once a week
 POOLS_TIMEOUT = 300
 
 BACKUP_RETENTION_DAYS = 7       # How long to keep local backups
@@ -718,6 +719,20 @@ class Maintenance:
                     logger.warning(f"pools_fetch.py not found at {script}")
             except Exception as e:
                 logger.warning(f"pools_fetch failed: {e}")
+
+        # v6.11: our copies of the logos of validators (validator_logos.py), first run right after start
+        if time.time() - float(self.state.get("last_faces_ts") or 0) >= FACES_INTERVAL:
+            self.state["last_faces_ts"] = time.time()
+            self._save_state()
+            try:
+                script = Path((self.config.get("paths") or {})["automation_dir"]) / "validator_logos.py"
+                if script.exists():
+                    r = subprocess.run([sys.executable, str(script), "--config", self.config["_config_path"]],
+                                       capture_output=True, timeout=1800, text=True)
+                    tail = (r.stdout + r.stderr).strip().splitlines()[-1:] or [""]
+                    logger.info(f"🖼  validator_logos rc={r.returncode}: {tail[0][:200]}")
+            except Exception as e:
+                logger.warning(f"validator_logos failed: {type(e).__name__}")
 
         # Hourly WAL checkpoint (prevent WAL file from growing indefinitely)
         if time.monotonic() - self.last_wal_checkpoint > WAL_CHECKPOINT_INTERVAL:

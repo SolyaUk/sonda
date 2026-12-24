@@ -168,6 +168,7 @@ sonda/
 │   ├── r2_upload.py                Cloudflare R2 upload (multi-mode)
 │   ├── timeseries.py               SQLite state tracking, event detection
 │   ├── epochs.py                   Trends, moves, records and the archive of epochs
+│   ├── validator_logos.py          Our own copies of the logos that validators publish
 │   ├── vote_watch.py               Missed votes and share in finalization, every 20 s
 │   ├── pq_watch.py                 Post-quantum signatures in recent blocks
 │   ├── geo_watch.py                Locations of validators proven by ping
@@ -501,6 +502,9 @@ data.sonda.network/
 │   ├── testnet/
 │   ├── devnet/
 │   └── alpenglow-community/
+├── assets/
+│   ├── dc/AS<n>.png                 Logos of hosting providers
+│   └── validators/<vote>.png        Logos of validators, 96x96; index.json says what could not be loaded and why
 └── backups/
     └── daily/timeseries-YYYY-MM-DD.db.gz  Nightly SQLite backups
 ```

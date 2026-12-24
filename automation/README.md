@@ -53,6 +53,11 @@ python3 geo_watch.py --ip 64.130.37.11 --at 50.11,8.68
   the last full snapshot of the finished epoch, uploads all of it to
   `epochs/<cluster>/`. On mainnet it reads the ValidatorHistory account of every
   new validator once.
+- **`validator_logos.py`** - once a day. Loads the logos that validators publish in
+  their validator-info, turns them into 96x96 PNG and uploads them to
+  `assets/validators/`, so that a visitor's browser does not have to ask 275
+  hosts of strangers. Private addresses, unusual ports, large and slow answers
+  are refused.
 - **`telegram.py`** — sends events to debug (private) and public Telegram
   channels based on `config.yaml` settings.
 
