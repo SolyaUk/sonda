@@ -26,6 +26,10 @@ output, uploads to R2, sends Telegram alerts.
 - **`telegram.py`** — sends events to debug (private) and public Telegram
   channels based on `config.yaml` settings.
 
+### Updating
+- **`update.sh`** - updates a running deployment from GitHub with one command,
+  see [Updating the server](#updating-the-server).
+
 ### Utilities
 - **`split_history.py`** — one-time tool that split historical validator
   data (from `solana_history.py` output) into per-validator files. Already
@@ -53,6 +57,33 @@ nano config.yaml
 ```
 
 Then install the systemd unit (see `../systemd/README.md`).
+
+## Updating the server
+
+First time (it also creates the shortcut `~/sonda-update`):
+
+```bash
+git -C ~/sonda fetch -q && bash <(git -C ~/sonda show origin/main:automation/update.sh)
+```
+
+After that:
+
+```bash
+~/sonda-update          # update to the newest commit on GitHub
+~/sonda-update --back   # return to the version before the last update
+~/sonda-update --log    # show the last run
+```
+
+What it does: compares the server with GitHub, compiles the new code and runs
+the new analyzer for devnet and mainnet in a temporary copy, and only then moves
+the repository forward and restarts the service. If the service does not publish
+data made by the new version, it goes back to the previous commit and restarts
+again. The update runs in the background, so a lost connection does not stop it:
+the same command shows it again, and the result comes to the debug bot.
+
+It stops before touching anything if a file changed on the server is also part of
+the update. `analyzer/geo_overrides.yaml` is rewritten by the analyzer itself and
+is not in the way.
 
 ## Configuration reference
 
