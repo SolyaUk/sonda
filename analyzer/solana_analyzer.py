@@ -2,6 +2,18 @@
 """
 Solana Network Decentralization Analyzer v3.13
 ==============================================
+Changes in v3.13.9 (2026-12-24):
+- 13 RPC calls in a cycle instead of 25, so mainnet and devnet fit into the free
+  plan of the RPC provider. Feature gates are read every 10 minutes and at the
+  start of every epoch, their descriptions (`solana feature status`, 8 calls)
+  once a day, the genesis hash of the public networks once an hour; the cluster
+  status uses what the probe of the same run has asked already.
+- features stay filled when the RPC refuses the list: the one read earlier in the
+  same epoch is used. An empty list no longer counts as "no features".
+- consensus.source "cache": when neither the gates nor the CLI answer, the last
+  known mode of this chain is kept instead of falling back to "tower".
+- API keys never reach the logs.
+
 Changes in v3.13.8 (2026-12-24):
 - Locations measured by ping (geo_measured.yaml) win over the databases:
   primary_source "ping", geolocation.measured {rtt_ms, networks, checked}; what
@@ -295,6 +307,15 @@ RPC_TIMEOUT = 30
 RPC_CRITICAL_BUDGET = 300
 RPC_URL_BUDGET = 120
 RPC_PROBE_TIMEOUT_S = 4   # v3.13 step 6: one getSlot per URL before the run, see _pick_rpc
+
+# v3.13.9: how long an answer that hardly ever changes is used again. A provider
+# counts calls (the free Helius plan gives 1M a month, 33 thousand a day), and one
+# call in every cycle of mainnet and devnet together is 1,600 a day.
+FEATURE_TTL_S = 600             # on-chain feature gates; read anew at the start of every epoch
+FEATURE_TEXT_TTL_S = 24 * 3600  # `solana feature status`: 8 RPC calls, needed for the descriptions only
+GENESIS_TTL_S = 3600            # for the clusters below; the community cluster gets a new genesis now and then
+GENESIS_FIXED = ("mainnet-beta", "testnet", "devnet")
+FEATURE_PROGRAM = "Feature111111111111111111111111111111111111"
 EP_CHECK_TIMEOUT = 4
 EP_CHECK_RETRIES = 2
 EP_CHECK_COOLDOWN = 0.1  # seconds between batches of checks
@@ -315,7 +336,7 @@ MALBEC_PAGE_SIZE = 100   # max items per page for paginated endpoints
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.13.8"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.13.9"   # published in every snapshot; raise it with every change of the data
 
 CLUSTER_URLS = {
     "mainnet-beta": "https://api.mainnet-beta.solana.com",
@@ -699,7 +720,7 @@ def run_solana_cmd(args, timeout=RPC_TIMEOUT, retries=RPC_RETRIES, desc="", crit
                         logger.error(f"Invalid JSON from {desc}: {e}")
                         return None
             else:
-                error_msg = result.stderr.strip()[:150] or f"exit code {result.returncode}"
+                error_msg = no_key(result.stderr.strip())[:150] or f"exit code {result.returncode}"
         except subprocess.TimeoutExpired:
             error_msg = f"timeout after {timeout}s"
         except Exception as e:
@@ -730,6 +751,11 @@ def run_solana_cmd(args, timeout=RPC_TIMEOUT, retries=RPC_RETRIES, desc="", crit
         else:
             logger.error(f"{desc} failed after {retries}: {error_msg[:200]}")
             return None
+
+
+def no_key(text):
+    """An RPC URL, or a message with one inside, without the API key: providers put it after the question mark."""
+    return re.sub(r"\?[\w.-]+=[^\s\"')>]+", "", text)
 
 
 def resolve_dns(domain):
@@ -1858,6 +1884,7 @@ class SolanaNetworkAnalyzer:
         self.rpc_urls = [u for u in urls if u] or [CLUSTER_URLS.get(cluster, CLUSTER_URLS["mainnet-beta"])]
         self.cluster_url = self.rpc_urls[0]
         self._rpc_dead = set()  # URLs that exhausted their budget in this run
+        self._probe_slot = None  # v3.13.9: (url, slot) that answered the probe of this run
         self.geo_service = GeolocationService(dbip_key, ipinfo_token)
         self.api_cache = APICache()
         self.endpoints_config = endpoints_config
@@ -1917,8 +1944,8 @@ class SolanaNetworkAnalyzer:
         rpc_note = f" (custom RPC)" if self.cluster_url not in CLUSTER_URLS.values() else ""
         chain = ""
         if len(self.rpc_urls) > 1:
-            chain = f" (1/{len(self.rpc_urls)}, fallbacks: {', '.join(self.rpc_urls[1:])})"
-        logger.info(f"💡 Cluster: {self.cluster} | RPC: {self.cluster_url}{rpc_note}{chain} | Run: {self.run_timestamp}")
+            chain = f" (1/{len(self.rpc_urls)}, fallbacks: {', '.join(no_key(u) for u in self.rpc_urls[1:])})"
+        logger.info(f"💡 Cluster: {self.cluster} | RPC: {no_key(self.cluster_url)}{rpc_note}{chain} | Run: {self.run_timestamp}")
 
     def fetch_all_data(self):
         logger.info("="*60); logger.info(f"🚀 Solana {self.cluster.upper()} Network Analysis"); logger.info("="*60)
@@ -1980,11 +2007,12 @@ class SolanaNetworkAnalyzer:
             if not isinstance(slot, int) or slot <= 0:
                 silent.append(url)
                 continue
+            self._probe_slot = (url, slot)
             if silent:
                 self._rpc_dead.update(silent)
                 self.cluster_url = url
                 logger.warning(f"⚠️  RPC: {len(silent)} of {len(self.rpc_urls)} did not answer the probe "
-                               f"({', '.join(u.split('?')[0] for u in silent)}); this run uses {url.split('?')[0]}")
+                               f"({', '.join(no_key(u) for u in silent)}); this run uses {no_key(url)}")
             return
 
     def _rpc_cli(self, tail, desc, critical=False, timeout=RPC_TIMEOUT):
@@ -2013,7 +2041,7 @@ class SolanaNetworkAnalyzer:
             if not alive:
                 logger.error(f"❌ {desc}: all {len(self.rpc_urls)} RPC URLs failed in this run")
                 return None
-            logger.warning(f"🔁 RPC failover ({desc}): {self.cluster_url} -> {alive[0]}")
+            logger.warning(f"🔁 RPC failover ({desc}): {no_key(self.cluster_url)} -> {no_key(alive[0])}")
             self.cluster_url = alive[0]
 
     def _fetch_gossip(self):
@@ -3529,20 +3557,18 @@ class SolanaNetworkAnalyzer:
 
     def _rpc_json(self, method, params=None, timeout=15):
         """Single JSON-RPC call against the active RPC URL (v3.11)."""
-        r = requests.post(self.cluster_url,
-                          json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params or []},
-                          timeout=timeout)
-        r.raise_for_status()
-        j = r.json()
-        if "error" in j:
-            raise RuntimeError(f"{method}: {j['error']}")
-        return j.get("result")
+        return self._rpc_json_url(self.cluster_url, method, params, timeout)
 
     def _rpc_json_url(self, url, method, params=None, timeout=5):
-        """JSON-RPC call against a specific URL (v3.12, cluster status)."""
-        r = requests.post(url, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params or []},
-                          timeout=timeout)
-        r.raise_for_status()
+        """JSON-RPC call against a specific URL (v3.12, cluster status). The text of
+        an error goes to the logs, so it never carries the URL with its API key."""
+        try:
+            r = requests.post(url, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params or []},
+                              timeout=timeout)
+        except requests.RequestException as e:
+            raise RuntimeError(f"{method}: {type(e).__name__}") from None
+        if r.status_code >= 400:
+            raise RuntimeError(f"{method}: HTTP {r.status_code}")
         j = r.json()
         if "error" in j:
             raise RuntimeError(f"{method}: {j['error']}")
@@ -3562,20 +3588,24 @@ class SolanaNetworkAnalyzer:
         or finality lag above CHAIN_DEGRADED_LAG_SLOTS.
         """
         results = {}
+        probed, probe_slot = self._probe_slot or (None, None)
         for url in self.rpc_urls:
+            if url == probed == self.cluster_url and self.genesis_hash and not self.genesis_cached:
+                results[url] = (self.genesis_hash, probe_slot)   # v3.13.9: both were asked at the start of this run
+                continue
             try:
                 g = self._rpc_json_url(url, "getGenesisHash")
                 s = self._rpc_json_url(url, "getSlot", [{"commitment": "processed"}])
                 results[url] = (g, s)
             except Exception as e:
-                logger.debug(f"  chain status: {url} did not answer: {e}")
+                logger.debug(f"  chain status: {no_key(url)} did not answer: {type(e).__name__}")
         checked = len(results)
         genesis_set = {g for g, _ in results.values() if g}
         disagreement = "genesis" if len(genesis_set) > 1 else None
         moving, stale, no_prev = [], [], []
         now = time.time()
         for url, (g, s) in results.items():
-            key = f"{self.cluster}:{url}"
+            key = f"{self.cluster}:{no_key(url)}"
             prev = self.api_cache.get("chain_slot", key, 6 * 3600)
             self.api_cache.set("chain_slot", key, {"slot": s, "ts": now})
             if s is None or not prev or prev.get("slot") is None:
@@ -3625,7 +3655,7 @@ class SolanaNetworkAnalyzer:
             "configured_rpcs": len(self.rpc_urls),                    # v3.13 step 6
             "active_rpc": self.rpc_urls.index(self.cluster_url) + 1,  # 1 = primary, higher = a fallback is in use
             "checked_rpcs": checked,
-            "stale_rpcs": [u.split("?")[0] for u in stale],
+            "stale_rpcs": [no_key(u) for u in stale],
             "rpc_disagreement": disagreement,
             "snapshot_rpc_stale": bool(moving) and self.cluster_url in stale,
         }
@@ -3760,6 +3790,11 @@ class SolanaNetworkAnalyzer:
         Different genesis = different chain (regenesis). Same genesis with lower
         epoch = cluster restart from snapshot. See section 8.5 of system prompt.
         """
+        if self.cluster in GENESIS_FIXED:
+            known = (self.api_cache.get("genesis", self.cluster, GENESIS_TTL_S) or {}).get("hash")
+            if known:
+                self.genesis_hash = known
+                return
         logger.info("🔗 Fetching genesis hash...")
         try:
             # genesis-hash doesn't support --output json (returns plain string)
@@ -3775,7 +3810,7 @@ class SolanaNetworkAnalyzer:
                 else:
                     logger.warning(f"⚠️  Genesis hash response unexpected: {r.stdout[:100]!r}")
             else:
-                logger.warning(f"⚠️  Genesis hash fetch failed: {r.stderr.strip()[:150]}")
+                logger.warning(f"⚠️  Genesis hash fetch failed: {no_key(r.stderr.strip())[:150]}")
         except subprocess.TimeoutExpired:
             logger.warning("⚠️  Genesis hash timeout after 15s")
         except Exception as e:
@@ -3830,131 +3865,19 @@ class SolanaNetworkAnalyzer:
           self.features = {total_count, active_count, pending_count,
                            pending: [{id, description, activation_epoch}, ...]}
         """
-        logger.info("🎛️  Fetching features (JSON RPC)...")
-
-        # Step 1 — get feature accounts via JSON RPC
-        try:
-            rpc_payload = {
-                "jsonrpc": "2.0", "id": 1,
-                "method": "getProgramAccounts",
-                "params": [
-                    "Feature111111111111111111111111111111111111",
-                    {"encoding": "base64"},
-                ],
-            }
-            r = requests.post(
-                self.cluster_url,
-                json=rpc_payload,
-                timeout=30,
-                headers={"Content-Type": "application/json"},
-            )
-            r.raise_for_status()
-            data = r.json()
-            if "error" in data:
-                logger.warning(f"⚠️  Feature RPC error: {data['error']}")
-                accounts = None
-            else:
-                accounts = data.get("result") or []
-                if not isinstance(accounts, list):
-                    logger.warning(f"⚠️  Feature RPC returned unexpected shape: {type(accounts)}")
-                    accounts = None
-        except requests.exceptions.RequestException as e:
-            logger.warning(f"⚠️  Feature RPC network error: {e}")
-            accounts = None
-        except (ValueError, KeyError) as e:
-            logger.warning(f"⚠️  Feature RPC parse error: {e}")
-            accounts = None
-
-        # v3.10.1: when getProgramAccounts failed (429, no account index on a
-        # fallback node) features stay null for this cycle, but we still run
-        # the CLI below and read the consensus mode from its status column.
-        if accounts is None:
+        # Steps 1 and 2: the gates themselves. Step 3: descriptions, from the
+        # CLI. Without the gates its status column tells the consensus mode, so
+        # then it has to be a fresh one (v3.10.1); features stay null.
+        features_raw = self._feature_gates()
+        cli = self._cli_feature_table(FEATURE_TEXT_TTL_S if features_raw is not None else 0)
+        descriptions = {pk: row[2] for pk, row in cli.items() if row[2]}
+        if features_raw is None:
             logger.warning("  ⚠️  feature accounts unavailable this cycle; consensus will come from CLI catalog status")
-        else:
-            logger.info(f"  📡 Got {len(accounts)} feature accounts from cluster")
-
-        # Step 2 — parse activation state from each account's bincode data.
-        # Feature account data layout (bincode Option<u64>):
-        #   - 0x00 → None (pending, not yet activated)
-        #   - 0x01 + 8 bytes LE u64 → Some(activation_slot), so feature is active
-        features_raw = []
-        for entry in (accounts or []):
-            pubkey = entry.get("pubkey")
-            account = entry.get("account") or {}
-            data_field = account.get("data")
-            # Solana returns data as [base64_str, "base64"] tuple
-            if isinstance(data_field, list) and len(data_field) >= 1:
-                data_b64 = data_field[0]
-            elif isinstance(data_field, str):
-                data_b64 = data_field
-            else:
-                data_b64 = ""
-            try:
-                raw_bytes = base64.b64decode(data_b64) if data_b64 else b""
-            except Exception:
-                raw_bytes = b""
-
-            if not raw_bytes:
-                # Empty or malformed account data — skip
-                continue
-
-            discriminator = raw_bytes[0]
-            if discriminator == 0:
-                # Pending — feature exists on chain but not yet activated
-                features_raw.append({
-                    "id": pubkey,
-                    "status": "pending",
-                    "activation_slot": None,
-                })
-            elif discriminator == 1 and len(raw_bytes) >= 9:
-                # Active — activation_slot is bytes 1..9 as little-endian u64
-                slot = struct.unpack("<Q", raw_bytes[1:9])[0]
-                features_raw.append({
-                    "id": pubkey,
-                    "status": "active",
-                    "activation_slot": slot,
-                })
-            # Otherwise — unknown format, skip silently
-
-        # Step 3 — best-effort descriptions via CLI with --display-all.
-        # --display-all is critical: without it, CLI hides "old" active features
-        # and we'd only get descriptions for recently activated ones.
-        descriptions = {}
-        cli_status = {}  # v3.10.1: pk -> (status text, activation slot text)
-        try:
-            cli_r = subprocess.run(
-                ["solana","--url",self.cluster_url,"feature","status","--display-all"],
-                capture_output=True, text=True, timeout=30,
-            )
-            if cli_r.returncode == 0:
-                for line in cli_r.stdout.splitlines():
-                    line = line.rstrip()
-                    if not line or line.startswith("Feature ") or line.startswith("Software ") \
-                       or line.startswith("Tool ") or line.startswith("---") \
-                       or line.startswith("To "):
-                        continue
-                    parts = [p.strip() for p in line.split("|")]
-                    if len(parts) < 4:
-                        continue
-                    pk = parts[0]
-                    if not pk or len(pk) < 32:
-                        continue
-                    desc = "|".join(parts[3:]).strip()
-                    if desc:
-                        descriptions[pk] = desc
-                    cli_status[pk] = (parts[1], parts[2])
-                logger.info(f"  📝 Got {len(descriptions)} feature descriptions from CLI")
-            else:
-                logger.warning(f"⚠️  CLI feature status returned {cli_r.returncode} — descriptions unavailable")
-        except subprocess.TimeoutExpired:
-            logger.warning("⚠️  CLI feature status timeout — descriptions unavailable")
-        except Exception as e:
-            logger.warning(f"⚠️  CLI feature status error: {e} — descriptions unavailable")
 
         # v3.13: gates the local CLI catalog does not know yet (the CLI is
         # older than the cluster) get their description from the agave master
         # catalog. Only fetched when something is actually missing.
-        missing = [f["id"] for f in features_raw if f["id"] not in descriptions]
+        missing = [f["id"] for f in features_raw or [] if f["id"] not in descriptions]
         if missing:
             agave = self._agave_feature_names()
             filled = 0
@@ -3963,9 +3886,16 @@ class SolanaNetworkAnalyzer:
                     descriptions[pk] = agave[pk]; filled += 1
             logger.info(f"  📚 agave catalog: {filled}/{len(missing)} missing descriptions filled")
 
-        if accounts is None:
+        chain_key = self._chain_key()
+        if features_raw is None:
+            self.features = None
+            if not cli:   # nobody answered at all; within one chain the mode never goes back
+                last = self.api_cache.get("consensus", chain_key, 10**9)
+                self.consensus = {**last, "source": "cache"} if last else self._derive_consensus([], {}, source="cli")
+                logger.warning(f"⚠️  Consensus: nobody answered, using {'the last known mode ' + last['mode'] if last else 'the default'}")
+                return
             cli_raw = []
-            for pk, (st, sl) in cli_status.items():
+            for pk, (st, sl, _) in cli.items():
                 m = re.search(r"active since epoch (\d+)", st)
                 cli_raw.append({
                     "id": pk,
@@ -3973,7 +3903,6 @@ class SolanaNetworkAnalyzer:
                     "activation_slot": int(sl) if sl.isdigit() else None,
                     "activation_epoch": int(m.group(1)) if m else None,
                 })
-            self.features = None
             self.consensus = self._derive_consensus(cli_raw, descriptions, source="cli")
             logger.info(f"🏔  Consensus (from CLI): {self.consensus['mode']} (SIMD-0326 {self.consensus['simd_0326']}, id {self.consensus['feature_id']})")
             return
@@ -4018,11 +3947,127 @@ class SolanaNetworkAnalyzer:
         }
         logger.info(f"✅ Features: {active_count} active, {len(pending)} pending (total {total})")
         self.consensus = self._derive_consensus(features_raw, descriptions)
+        self.api_cache.set("consensus", chain_key, self.consensus)
         logger.info(f"🏔  Consensus: {self.consensus['mode']} (SIMD-0326 {self.consensus['simd_0326']}, id {self.consensus['feature_id']})")
         if pending:
             for p in pending[:5]:
                 desc = p.get("description") or "(no description in CLI catalog)"
                 logger.info(f"  ⏳ Pending: {p['id'][:12]}... {desc[:70]}")
+
+    def _chain_key(self):
+        """Cache key of this chain: a regenesis starts everything anew."""
+        return f"{self.cluster}:{(self.genesis_hash or 'nogenesis')[:8]}"
+
+    def _feature_gates(self):
+        """v3.13.9: on-chain feature gates [{id, status, activation_slot}], None when they cannot be read.
+
+        A gate changes its state only when an epoch begins, so the list is read
+        once in FEATURE_TTL_S and at the start of every epoch. When the RPC refuses
+        (429, no account index), the list read earlier in the same epoch still
+        holds; only a gate created since then is missing from it.
+        """
+        def known(ttl):
+            doc = self.api_cache.get("feature_gates", self._chain_key(), ttl) or {}
+            return doc.get("gates") if doc.get("epoch") == self.current_epoch else None
+
+        gates = known(FEATURE_TTL_S)
+        if gates:
+            logger.info(f"🎛️  Features: {len(gates)} gates from cache")
+            return gates
+        logger.info("🎛️  Fetching features (JSON RPC)...")
+        try:
+            accounts = self._rpc_json("getProgramAccounts", [FEATURE_PROGRAM, {"encoding": "base64"}], timeout=30)
+            if not isinstance(accounts, list) or not accounts:   # an empty list: this node does not index the program
+                raise RuntimeError("no feature accounts in the answer")
+        except Exception as e:
+            gates = known(10**9)
+            logger.warning(f"⚠️  Feature RPC: {e}" + ("; using the list read earlier in this epoch" if gates else ""))
+            return gates
+        logger.info(f"  📡 Got {len(accounts)} feature accounts from cluster")
+
+        # Step 2: parse activation state from each account's bincode data.
+        # Feature account data layout (bincode Option<u64>):
+        #   - 0x00 is None (pending, not yet activated)
+        #   - 0x01 + 8 bytes LE u64 is Some(activation_slot), so the feature is active
+        gates = []
+        for entry in accounts:
+            pubkey = entry.get("pubkey")
+            account = entry.get("account") or {}
+            data_field = account.get("data")
+            # Solana returns data as [base64_str, "base64"] tuple
+            if isinstance(data_field, list) and len(data_field) >= 1:
+                data_b64 = data_field[0]
+            elif isinstance(data_field, str):
+                data_b64 = data_field
+            else:
+                data_b64 = ""
+            try:
+                raw_bytes = base64.b64decode(data_b64) if data_b64 else b""
+            except Exception:
+                raw_bytes = b""
+
+            if not raw_bytes:
+                # Empty or malformed account data
+                continue
+
+            discriminator = raw_bytes[0]
+            if discriminator == 0:
+                # Pending: the feature exists on chain but is not activated yet
+                gates.append({
+                    "id": pubkey,
+                    "status": "pending",
+                    "activation_slot": None,
+                })
+            elif discriminator == 1 and len(raw_bytes) >= 9:
+                # Active: activation_slot is bytes 1..9 as little-endian u64
+                slot = struct.unpack("<Q", raw_bytes[1:9])[0]
+                gates.append({
+                    "id": pubkey,
+                    "status": "active",
+                    "activation_slot": slot,
+                })
+            # Otherwise an unknown format, skipped silently
+        self.api_cache.set("feature_gates", self._chain_key(), {"epoch": self.current_epoch, "gates": gates})
+        return gates
+
+    def _cli_feature_table(self, max_age_s):
+        """v3.13.9: {feature id: [status, activation slot, description]} from
+        `solana feature status --display-all`, {} when it fails.
+
+        --display-all is critical: without it the CLI hides "old" active features.
+        The command makes 8 RPC calls, a third of all that a cycle used to make, and
+        its descriptions stay the same for months, so an answer not older than
+        max_age_s is used again. When the command fails, an older one is better
+        than none, but only for the descriptions (max_age_s > 0).
+        """
+        key = self._chain_key()
+        table = self.api_cache.get("feature_cli", key, max_age_s)
+        if table:
+            return table
+        table = {}
+        try:
+            r = subprocess.run(["solana", "--url", self.cluster_url, "feature", "status", "--display-all"],
+                               capture_output=True, text=True, timeout=30)
+            if r.returncode == 0:
+                for line in r.stdout.splitlines():
+                    line = line.rstrip()
+                    if not line or line.startswith(("Feature ", "Software ", "Tool ", "---", "To ")):
+                        continue
+                    parts = [p.strip() for p in line.split("|")]
+                    if len(parts) >= 4 and len(parts[0]) >= 32:
+                        table[parts[0]] = [parts[1], parts[2], "|".join(parts[3:]).strip()]
+            else:
+                logger.warning(f"⚠️  CLI feature status returned {r.returncode}")
+        except subprocess.TimeoutExpired:
+            logger.warning("⚠️  CLI feature status timeout")
+        except Exception as e:
+            logger.warning(f"⚠️  CLI feature status: {type(e).__name__}")
+        if table:
+            self.api_cache.set("feature_cli", key, table)
+            logger.info(f"  📝 Got {len(table)} feature descriptions from CLI")
+        elif max_age_s:
+            table = self.api_cache.get("feature_cli", key, 10**9) or {}
+        return table
 
     def _agave_feature_names(self):
         """v3.13: {feature pubkey: description} from the agave master feature

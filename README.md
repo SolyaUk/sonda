@@ -344,7 +344,7 @@ Detailed operational instructions: [`systemd/README.md`](systemd/README.md), [`a
 | ip-api | Discrepancy resolution (no key needed) | 45 req/min |
 | RIPE Stat | ASN name lookup (no key needed) | Unlimited |
 | [Cloudflare R2](https://cloudflare.com/products/r2/) | Public data hosting (automation only) | 10 GB storage free |
-| [Helius](https://helius.dev/) | Recommended mainnet RPC (automation) | 1M credits/month on free tier (paid Developer plan: 10M/month) |
+| [Helius](https://helius.dev/) | Recommended mainnet and devnet RPC (automation) | 1M credits/month on free tier, SONDA needs about 0.65M; the public RPC takes over when they run out |
 | [Telegram BotFather](https://t.me/BotFather) | Notification bots (automation only) | Free |
 
 ---
