@@ -13,6 +13,22 @@ output, uploads to R2, sends Telegram alerts.
 - **`run_once.py`** — diagnostic. Runs the full pipeline once for one
   cluster and exits. Useful for testing changes before restarting service.
 
+### Watchers (threads of the orchestrator)
+- **`vote_watch.py`** - one `getVoteAccounts` call every 20 seconds per cluster.
+  Counts missed votes and the share in finalization of every validator from the
+  rewards that the network pays for votes. The method is described in the file.
+- **`pq_watch.py`** - reads the newest blocks once a minute on clusters with
+  version 2 transactions and counts post-quantum signatures.
+
+Both write to `sonda_data/watch/`; the analyzer adds the numbers to the snapshot.
+A failure there never stops the workers. `watch: false` in a cluster's config
+turns them off. Either file can be run by hand and then writes nothing:
+
+```bash
+python3 vote_watch.py --config config.yaml --cluster testnet --minutes 3
+python3 pq_watch.py --config config.yaml
+```
+
 ### Pipeline steps (called by orchestrator)
 - **`split_snapshot.py`** — splits the full snapshot JSON (5+ MB) into
   4 smaller cluster-specific files (`network_summary.json`, `validators.json`,

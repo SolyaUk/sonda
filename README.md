@@ -108,6 +108,19 @@ Stake whose location is unknown (validators that are down) is published separate
 | **Validator age** | Epochs with vote credits, counted the way Jito does it (JIP-25) from on-chain ValidatorHistory |
 | **Protocol** | Consensus mode, feature gates, BLS pubkeys, genesis hash, rollback detection, cluster status from every configured RPC |
 
+### Voting under Alpenglow
+
+Vote credits are lamports now and only repeat the stake. The number of votes can still be read from them, and SONDA does it every 20 seconds on every cluster.
+
+| Metric | What it is |
+|---|---|
+| **Missed votes** | Exact count per validator and epoch: growth of credits divided by the lamports of one vote. Votes that many validators missed together, because the leader wrote few votes into its block, are counted apart |
+| **Outages** | When a validator stopped voting, for how long, and how many votes it cost |
+| **Share in finalization** | How often a validator's signature is in the certificate that makes a block final. By continent, country, provider and city it is shown next to the share of stake |
+| **Post-quantum signatures** | On clusters with version 2 transactions: the share of ML-DSA-44 signatures and the size of such transactions |
+
+The method and how it was checked: [`automation/vote_watch.py`](automation/vote_watch.py), [`automation/pq_watch.py`](automation/pq_watch.py).
+
 ---
 
 ## Repository Layout
@@ -130,6 +143,8 @@ sonda/
 │   ├── split_history.py            Splits history into per-validator files
 │   ├── r2_upload.py                Cloudflare R2 upload (multi-mode)
 │   ├── timeseries.py               SQLite state tracking, event detection
+│   ├── vote_watch.py               Missed votes and share in finalization, every 20 s
+│   ├── pq_watch.py                 Post-quantum signatures in recent blocks
 │   ├── pools_fetch.py              Stake pool ranks and on-chain pool stake
 │   ├── dc_logos.py                 Hosting provider logos
 │   ├── telegram.py                 Public and debug bot notifications
@@ -466,6 +481,7 @@ data.sonda.network/
 | Cluster rollback detection | Live | Three-type detection deployed May 2026 with Alpenglow integration |
 | BLS pubkey tracking | Live | All clusters |
 | Validator age, stake pool ranks | Live | Age on all clusters, pool ranks on mainnet |
+| Missed votes, share in finalization | Live | All clusters, in the public JSON |
 | systemd service | Live | 4 workers, auto-restart, daily log rotation |
 | Cloudflare R2 publishing | Live | data.sonda.network, public read |
 | Telegram notifications | Live | Debug bot (private) + SONDA Network Events (public) |

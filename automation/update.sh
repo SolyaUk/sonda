@@ -240,7 +240,11 @@ worker() {
   # the analyzer keeps this file up to date by itself, so the rehearsal starts from the live copy
   git -C "$REPO" diff --quiet HEAD -- analyzer/geo_overrides.yaml || cp "$REPO/analyzer/geo_overrides.yaml" "$TMP/repo/analyzer/"
   "$PY" -m py_compile "$TMP"/repo/analyzer/*.py "$TMP"/repo/automation/*.py || fail "the code does not compile" "Nothing was changed."
-  say "  compiles"
+  for c in run_sonda timeseries telegram vote_watch pq_watch; do   # what the service loads at its start
+    [ ! -f "$TMP/repo/automation/$c.py" ] || (cd "$TMP/repo/automation" && "$PY" -c "import $c") \
+      || fail "$c.py does not load" "Nothing was changed."
+  done
+  say "  compiles and loads"
   for c in $SMOKE; do
     rehearse "$c" || fail "the rehearsal on $c did not pass" "Nothing was changed, the service runs the old version."
   done
