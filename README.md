@@ -181,6 +181,7 @@ sonda/
 │   ├── r2_upload.py                Cloudflare R2 upload (multi-mode)
 │   ├── timeseries.py               SQLite state tracking, event detection
 │   ├── epochs.py                   Trends, moves, records and the archive of epochs
+│   ├── endpoint_history.py         When block engines, BAM nodes and entrypoints did not answer
 │   ├── validator_logos.py          Our own copies of the logos that validators publish
 │   ├── vote_watch.py               Missed votes and share in finalization, every 20 s
 │   ├── pq_watch.py                 Post-quantum signatures in recent blocks
@@ -189,7 +190,7 @@ sonda/
 │   ├── steward_rules.py            Rules of the Jito stake pool, repeated from the chain
 │   ├── outage_from_credits.py      An outage counted from vote credits, for the time before SONDA saw it
 │   ├── dc_logos.py                 Hosting provider logos
-│   ├── logo_tile.py                A light tile for logos that the dark theme would swallow
+│   ├── logo_tile.py                A tile for logos that the dark or the light theme would swallow
 │   ├── telegram.py                 Public and debug bot notifications
 │   ├── update.sh                   One-command server update with rehearsal and rollback
 │   ├── config.example.yaml         Configuration template
@@ -514,6 +515,7 @@ data.sonda.network/
 │   │   ├── moves.json               ~350 KB, where every validator was and when it moved
 │   │   ├── record.json              ~400 KB, outages and changes of commission
 │   │   ├── outages.json             ~45 KB, common outages of a provider, steadiness of every place
+│   │   ├── endpoints.json           ~35 KB, availability of public endpoints by day, and their outages
 │   │   ├── index.json               List of the archived snapshots
 │   │   └── 5eykt4Us/epoch-N.json.gz Last full snapshot of epoch N
 │   ├── testnet/
@@ -526,7 +528,7 @@ data.sonda.network/
     └── daily/timeseries-YYYY-MM-DD.db.gz  Nightly SQLite backups
 ```
 
-### Epochs: trends, moves, records and common outages
+### Epochs: trends, moves, records, outages and endpoints
 
 The files are written again at the start of every epoch. `epochs` and `dates` are the axis; every list next to them has one value per epoch.
 
@@ -561,6 +563,18 @@ The files are written again at the start of every epoch. `epochs` and `dates` ar
                "validators_90d_ago": 3, "came_90d": 2, "left_90d": 1, "quit_90d": 0 }]
 }
 ```
+
+```json
+// endpoints.json: when the public endpoints did not answer
+{
+  "dates": ["2026-09-26", "2026-09-27"],
+  "endpoints": [{ "provider": "jito", "service": "bam", "region": "tyo", "since": "2026-06-01", "down_since": null,
+                  "up_30d_pct": 100, "up_90d_pct": 99.926, "up_pct": 98.676, "down_30d_min": 0, "down_90d_min": 95, "down_min": 3904,
+                  "outages_90d": 1, "days": [100, 100], "outages": [[1783125525, 3669], [1793972291, 95]] }]
+}
+```
+
+Every endpoint is asked once a minute from one server: a TCP connection, an HTTPS request, or, for the BAM nodes of mainnet, the list that BAM publishes. An outage is at least two failed checks in a row, given as start and minutes. Checks in which half of all endpoints fail at once say something about our server and do not count. Services on UDP do not answer such questions and are not listed. The method: [`automation/endpoint_history.py`](automation/endpoint_history.py).
 
 `not_seen` lists the time in which SONDA itself was not running; it does not count against anybody.
 

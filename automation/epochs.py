@@ -48,6 +48,9 @@ Places (outages.json) also say who came and who went in 90 days, as the differen
 two ends: validators = validators_90d_ago + came_90d - left_90d (now in another place)
 - quit_90d (no longer in the set); null while the record is shorter than that.
 
+endpoints.json: when block engines, BAM nodes, entrypoints and other public endpoints did not answer,
+see endpoint_history.py.
+
 Run by run_sonda.py after the first cycle and at the start of every epoch. By hand:
   python3 epochs.py --config config.yaml --cluster mainnet-beta [--no-upload] [--archive SNAPSHOT]
 """
@@ -68,6 +71,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import yaml
+
+import endpoint_history
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger("epochs")
@@ -684,13 +689,23 @@ def main():
         mine = (config.get("clusters") or {}).get(args.cluster) or {}
         chain = read_chain(out / "commission_chain.json", list(cluster.rows[-1]), mine.get("rpc_urls") or [mine.get("rpc_url")], validator_age)
     up = Uptime(conn, cluster)
-    conn.close()
     record, outages = cluster.record(up, chain), common_outages(cluster, up)
     docs = {"trends.json": trends, "moves.json": moves, "record.json": record, "outages.json": outages}
     for name, doc in docs.items():
         save(out / name, doc)
     logger.info(f"{args.cluster}: epochs {cluster.epochs[0]}..{cluster.epochs[-1]}, {len(moves['moves'])} moves, {len(outages['events'])} common outages, shared fate {trends['lines']['shared_fate'][-1]}%")
-    if not args.no_upload and not all([upload(out / name, name) for name in docs]):
+    done = args.no_upload or all([upload(out / name, name) for name in docs])
+
+    # last, because the first run takes minutes on mainnet; without it everything else is still published
+    try:
+        answers = endpoint_history.history(conn, args.cluster, up, out / "endpoints_state.json", cluster.meta())
+        save(out / "endpoints.json", answers)
+        if not args.no_upload:
+            upload(out / "endpoints.json", "endpoints.json")
+        logger.info(f"{args.cluster}: {len(answers['endpoints'])} endpoints, {sum(bool(e['down_since']) for e in answers['endpoints'])} do not answer now")
+    except Exception as e:
+        logger.warning(f"{args.cluster}: no endpoint history: {type(e).__name__}: {e}")
+    if not done:
         sys.exit(1)
 
 
