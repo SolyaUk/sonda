@@ -449,6 +449,28 @@ class Notifier:
         """Plain text for the debug bot, e.g. the locations that geo_watch.py corrected."""
         self.debug_bot.send(_esc(text))
 
+    def _note_sources(self, cluster: str, sources: dict):
+        """metrics.sources of the analyzer (v3.18): one message when an outside source has
+        stopped, one when it is alive again. Debug bot only."""
+        if not sources:
+            return
+        known = self.state.setdefault("stale_sources", {}).setdefault(cluster, [])
+        stale = sorted(k for k, v in sources.items() if v.get("stale"))
+        if stale == known:
+            return
+        for name in stale:
+            if name not in known:
+                v = sources[name]
+                since = f"its figures are of epoch {v['epoch']}" if v.get("epoch") is not None else \
+                    f"nothing in it has changed since {v['changed'][:16].replace('T', ' ')} UTC" if v.get("changed") else "it does not answer"
+                hidden = f" Not published until it is back: {', '.join(v['hidden'])}." if v.get("hidden") else ""
+                self.send_data_quality_warning(cluster, f"Source {name} has stopped: {since}.{hidden}")
+        for name in known:
+            if name in sources and name not in stale:
+                self.send_data_quality_warning(cluster, f"Source {name} is alive again.")
+        self.state["stale_sources"][cluster] = stale
+        self._save_state()
+
     # -- main dispatch per snapshot -----------------------------------------
 
     def process_snapshot(self, cluster: str, snapshot: dict) -> dict:
@@ -473,6 +495,7 @@ class Notifier:
             return sent
 
         is_public = cluster in self.public_clusters
+        self._note_sources(cluster, (snapshot.get("metrics") or {}).get("sources") or {})
 
         # Clear error counter — we got a successful snapshot
         # (Success of record_snapshot is implicit here; stage errors are

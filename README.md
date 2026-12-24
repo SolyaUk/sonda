@@ -125,7 +125,8 @@ Published per validator (`shared_fate`, `uptime`, `commission_record`, `checks`)
 | **Rakurai** | MEV-optimized validator detection, geo distribution |
 | **Trillium** | Client types, vote latency, slot duration, SFDP status |
 | **Endpoints** | 90+ infrastructure endpoints with per-service reachability checks |
-| **Stake pools** | Ranks and stake in Jito, xSHIN, SOL Strategies and JPool, the pool's own reasons, number of funded places |
+| **Stake pools** | Ranks and stake in Jito, xSHIN, SOL Strategies and JPool, the pool's own reasons, number of funded places. Scores and shares of Jito come from the account of its steward program on chain |
+| **Outlook for the Jito pool** | The rules of the steward applied to the same accounts by SONDA: which of them a validator would fail, its rank and whether it would have a place if the next scoring ran today. The last scoring is repeated as a test, and the outlook is published only while at least 98% of the scores come out the same as on chain |
 | **Validator age** | Epochs with vote credits, counted the way Jito does it (JIP-25) from on-chain ValidatorHistory |
 | **Protocol** | Consensus mode, feature gates, BLS pubkeys, genesis hash, rollback detection, cluster status from every configured RPC |
 
@@ -141,6 +142,18 @@ Vote credits are lamports now and only repeat the stake. The number of votes can
 | **Post-quantum signatures** | On clusters with version 2 transactions: the share of ML-DSA-44 signatures and the size of such transactions |
 
 The method and how it was checked: [`automation/vote_watch.py`](automation/vote_watch.py), [`automation/pq_watch.py`](automation/pq_watch.py).
+
+### How old a figure may be
+
+An outside source can stop without an error: it keeps answering, with the figures of last month. One score did that for 59 epochs before anybody noticed. So every source is judged in every snapshot, by the epoch of its figures where it names one, otherwise by the last time that the value of any validator changed. `metrics.sources` in `network_summary.json` has the result:
+
+| Field | Meaning |
+|---|---|
+| `epoch` | Epoch of the figures, when the source names it |
+| `changed` | Last time that something in it changed, when it does not |
+| `max_epochs`, `max_days` | The age that is still accepted |
+| `stale` | Older than that |
+| `hidden` | Fields of the validators that are not published until the source is back |
 
 ---
 

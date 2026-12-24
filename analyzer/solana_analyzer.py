@@ -1,12 +1,33 @@
 #!/usr/bin/env python3
 """
-Solana Network Decentralization Analyzer v3.17
+Solana Network Decentralization Analyzer v3.18
 ==============================================
-Changes in v3.17.0 (2026-12-25):
+Changes in v3.18.0 (2026-12-24):
+- metrics.sources: how fresh every outside source is. Some of them stop without
+  an error: IBRL repeated the scores of October for 59 epochs, and the events of
+  the Jito steward were a cycle behind. A source that names the epoch of its
+  figures is judged by it, the others by the last time that the value of any
+  validator changed. Figures of a stale source are not published, unless the
+  site shows their date (pools, DoubleZero).
+- pool_ranks.jito from the chain (pools_fetch.py v1.4): in_set (has a share of
+  the pool in this cycle); failed from our own repetition of the rules of the
+  steward (automation/steward_rules.py), null when it did not come out the same
+  as on chain. metrics.pools.pools.jito.places counts the validators with a
+  share now, steward.next_places and steward.next_cycle_epoch say what is next.
+- pool_ranks.jito.next {rank, place, failed, commission_max, mev_commission_avg,
+  age, bam_epochs, votes_ratio_pct}: what the next scoring would say if it ran
+  today, also for validators that are not in the pool yet (rank null).
+  metrics.pools.pools.jito.next {scoring_epoch, as_of_epoch, places, eligible,
+  last_place, rules, match_pct, compared}.
+- metrics.post_quantum.features on every cluster: the state of the gates of
+  SIMD-0759 and SIMD-0742. The rest of the block exists only where version 2
+  transactions are counted.
+
+Changes in v3.17.0 (2026-12-24):
 - record.logo: path of our own copy of the picture behind icon_url, or null
   (automation/validator_logos.py). icon_url stays as the operator wrote it.
 
-Changes in v3.16.0 (2026-12-25):
+Changes in v3.16.0 (2026-12-24):
 - What a validator does for the network, as facts without weights or points:
   record.shared_fate {pct, provider_pct, city_pct, country_pct}: the share of
   stake at the same provider or in the same country, everything that would go
@@ -396,7 +417,7 @@ MALBEC_PAGE_SIZE = 100   # max items per page for paginated endpoints
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.17.0"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.18.0"   # published in every snapshot; raise it with every change of the data
 
 CLUSTER_URLS = {
     "mainnet-beta": "https://api.mainnet-beta.solana.com",
@@ -1091,6 +1112,24 @@ GEO_WATCH_FILE = "geo.json"              # v3.14: automation/geo_watch.py, in WA
 IBRL_FIELDS = ("epoch", "ibrl_score", "slot_time_score", "avg_slot_time_ms", "median_block_build_ms", "raw_excess_ms",
                "blocks", "skipped_slots", "windows", "slow_windows", "flagged", "mean_flag", "slow_flag", "low_sample")
 IBRL_MAX_AGE = 3                         # epochs; older scores are not published
+
+# v3.18: the age at which figures of an outside source are too old. In epochs where the source names its
+# epoch, in days without a single changed value where it does not.
+SOURCE_MAX_EPOCHS = {"ibrl": IBRL_MAX_AGE, "trillium": 3, "shinobi": 2, "solstrategies": 2, "jpool_perf": 2}
+SOURCE_MAX_DAYS = {"trillium": 3, "bam": 3, "rakurai": 14, "doublezero": 3}
+# What disappears from the records with it. The pools and DoubleZero show their own date, and the list
+# of Rakurai may well stand still for weeks, so these are only marked.
+SOURCE_FIELDS = {
+    "ibrl": ("ibrl",),
+    "trillium": ("slot_duration_median", "mean_vote_latency", "median_vote_latency", "mev_commission", "is_sfdp", "sfdp_state"),
+    "bam": ("bam_node", "bam_region"),
+}
+
+# v3.18: gates of post-quantum signatures, found in the agave catalog by the SIMD number in their text. The
+# community cluster runs development ids of its own, the same as in FEATURES of automation/pq_watch.py.
+PQ_GATES = {"tx_v2": "simd0759", "tx_8192_bytes": "simd0742"}
+PQ_GATE_IDS = {"alpenglow-community": {"tx_v2": "TxV2Dev111111111111111111111111111111111111",
+                                       "tx_8192_bytes": "8KTXNkRZFexjDHadwxurDbhuchNWptwkzPxVTgVDCMy9"}}
 METRO_KM = 40                            # v3.15: how far a metro reaches, metros.yaml
 # v3.16: record.checks. A validator passes with less than votes_missed_pct of its votes missed, online_90d_pct or
 # more online, ibrl_score or more for its slots, commission_pct or less for itself and of MEV
@@ -2025,6 +2064,8 @@ class SolanaNetworkAnalyzer:
         self._vote_epoch_credits = {}            # v3.13: {vote: [(epoch, earned), ...]} from getVoteAccounts
         self._oracle_index_cache = None          # v3.13: loaded once per run by _oracle_index
         self.pools_meta = None                   # v3.13 step 3: metrics.pools (mainnet, when the cache exists)
+        self.sources = None                      # v3.18: metrics.sources
+        self.pq_gates = {}                       # v3.18: gates of post-quantum signatures, see PQ_GATES
         self.votes_doc = None                    # v3.13 step 7: vote_watch.py file of this cluster
         self.records: List[NodeInfo] = []
         self.all_ips: Set[str] = set()
@@ -2101,7 +2142,7 @@ class SolanaNetworkAnalyzer:
         self._attach_votes()         # v3.13 step 7: watch/<cluster>_votes.json, non-critical
         self._attach_record()        # v3.16: epochs/<cluster>/record.json, non-critical
         self._attach_logos()         # v3.17: validator_logos/index.json, non-critical
-        self._drop_old_ibrl()        # v3.14.2
+        self._judge_sources()        # v3.18
         self._fetch_features()
         self._fetch_chain_vitals()  # v3.11, non-critical
         # v3.10: BLS pubkeys on every cluster (VAT is active on mainnet and
@@ -3608,7 +3649,7 @@ class SolanaNetworkAnalyzer:
         doc = self._load_watch("pq")
         hours = (doc or {}).get("hours", [])[-24:]
         if not hours:
-            return None
+            return {"features": self.pq_gates} if self.pq_gates else None    # v3.18: nothing to count, only the gates
         total = {k: sum(h[k] for h in hours) for k in ("blocks", "txs", "bytes", "pq_txs", "pq_bytes", "unreadable")}
         merged = {k: dict(sum((Counter(h[k]) for h in hours), Counter())) for k in ("versions", "signatures")}
         classic = total["txs"] - total["pq_txs"]
@@ -3666,6 +3707,9 @@ class SolanaNetworkAnalyzer:
         stale = age_s is None or age_s > POOLS_CACHE_MAX_AGE_S
         counts = Counter()
         age_diff = []
+        # v3.18: our own repetition of the rules of the Jito steward: once an epoch, so two epochs old is too old
+        check = (pools.get("jito") or {}).get("check") or {}
+        outlook = check.get("next") if self.current_epoch is not None and self.current_epoch - check.get("epoch", -9) <= 1 else None
         for r in self.records:
             if not (r.is_validator and r.vote_account):
                 continue
@@ -3675,7 +3719,8 @@ class SolanaNetworkAnalyzer:
                 e = (p.get("ranked") or {}).get(r.vote_account)
                 s = ((stake.get(POOL_STAKE_KEY[pool]) or {}).get("entries") or {}).get(r.vote_account)
                 has_stake = bool(s and (float(s.get("active_sol") or 0) + float(s.get("transient_sol") or 0)) > POOL_DUST_SOL)
-                if not e and not has_stake:
+                then = ((outlook or {}).get("validators") or {}).get(r.vote_account) if pool == "jito" else None
+                if not e and not has_stake and not then:
                     continue
                 d = {"rank": e.get("rank") if e else None,
                      "score": e.get("score") if e else None,
@@ -3684,11 +3729,15 @@ class SolanaNetworkAnalyzer:
                      "source_epoch": p.get("source_epoch"),
                      "updated": p.get("updated")}
                 if pool == "jito" and e:
-                    d["eligible"] = e.get("eligible")
-                    d["failed"] = [k[:-6] if k.endswith("_score") else k
-                                   for k, v in (e.get("components") or {}).items() if v == 0]
-                    d["validator_age"] = e.get("validator_age")
-                elif pool == "shinobi" and e:
+                    d["eligible"], d["in_set"], d["validator_age"] = e.get("eligible"), e.get("in_set"), e.get("validator_age")
+                    if e.get("components") is not None:                 # the cache of pools_fetch 1.2
+                        d["failed"] = [k[:-6] for k, v in e["components"].items() if v == 0]
+                    else:
+                        d["failed"] = [] if e.get("eligible") else \
+                            (check.get("failed") or {}).get(r.vote_account) if check.get("cycle") == p.get("source_epoch") else None
+                if then:
+                    d["next"] = then
+                if pool == "shinobi" and e:
                     d["in_pool"] = e.get("in_pool"); d["pool_rank"] = e.get("pool_rank")
                     d["noneligibility"] = e.get("noneligibility") or []
                     # v3.13 step 6: what the pool is doing with this validator, and its place among those that qualify
@@ -3699,7 +3748,7 @@ class SolanaNetworkAnalyzer:
                 elif pool == "jpool_perf" and e:
                     d["has_perf_stake"] = bool(e.get("has_perf_stake")); d["perf_stake_sol"] = e.get("perf_stake_sol") or 0  # v3.13 step 4
                 out[pool] = d
-                counts[pool] += 1
+                counts[pool] += bool(e or has_stake)
             r.pool_ranks = out
             ja = (out.get("jito") or {}).get("validator_age")
             if ja is not None and r.age_epochs is not None and r.age_as_of_epoch is not None:
@@ -3720,6 +3769,9 @@ class SolanaNetworkAnalyzer:
                           "validators_with_stake": sm.get("with_stake"), "matched": counts[pool]}
             if pool == "jito" and p.get("steward"):
                 meta[pool]["steward"] = {k: v for k, v in p["steward"].items() if k != "updated"}
+            if pool == "jito":                                          # v3.18
+                meta[pool]["next"] = {**{k: v for k, v in outlook.items() if k != "validators"}, "as_of_epoch": check["epoch"],
+                                      "match_pct": check["match_pct"], "compared": check["compared"]} if outlook else None
             if pool == "shinobi":                                       # v3.13 step 6
                 meta[pool].update({k: p.get(k) for k in ("total_eligible", "joining", "leaving", "ranked_by")})
         self.pools_meta = {"cache_generated": gen, "cache_age_s": age_s, "stale": stale, "pools": meta}
@@ -4109,6 +4161,7 @@ class SolanaNetworkAnalyzer:
             logger.info(f"  📚 agave catalog: {filled}/{len(missing)} missing descriptions filled")
 
         chain_key = self._chain_key()
+        self._find_pq_gates(features_raw)
         if features_raw is None:
             self.features = None
             if not cli:   # nobody answered at all; within one chain the mode never goes back
@@ -4291,6 +4344,28 @@ class SolanaNetworkAnalyzer:
             table = self.api_cache.get("feature_cli", key, 10**9) or {}
         return table
 
+    def _find_pq_gates(self, gates):
+        """v3.18: {name: {"id", "active", "since_slot", "epoch"}} of PQ_GATES. id is null while agave has no such
+        gate, active is null when the gates of the cluster could not be read. epoch: when it became active,
+        or, for a gate that waits on chain, when it will: the next one."""
+        try:
+            names, state = self._agave_feature_names(), {g["id"]: g for g in gates or []}
+            for name, simd in PQ_GATES.items():
+                known = [pk for pk, text in names.items() if re.sub(r"[^a-z0-9]", "", text.lower()).startswith(simd)]
+                known += [pk for pk in (PQ_GATE_IDS.get(self.cluster) or {}).get(name, "").split()]
+                pk = next((pk for pk in known if pk in state), known[0] if known else None)
+                g = state.get(pk)
+                slot, epoch = (g or {}).get("activation_slot"), None
+                if g and g["status"] == "active" and slot is not None:
+                    epoch = self._epoch_of_slot(slot)
+                elif g and self.current_epoch is not None:
+                    epoch = self.current_epoch + 1
+                self.pq_gates[name] = {"id": pk, "active": None if gates is None else bool(g and g["status"] == "active"),
+                                       "since_slot": slot, "epoch": epoch}
+        except Exception as e:
+            self.pq_gates = {}
+            logger.warning(f"⚠️  Post-quantum gates: {type(e).__name__}: {e}")
+
     def _agave_feature_names(self):
         """v3.13: {feature pubkey: description} from the agave master feature
         catalog, cached in api_cache for AGAVE_FEATURE_NAMES_TTL_S. On any
@@ -4311,6 +4386,13 @@ class SolanaNetworkAnalyzer:
         except Exception as e:
             logger.warning(f"⚠️  agave feature catalog: {e}; using the stale copy if any")
             return self.api_cache.get("feature_names", "agave-master", 10**9) or {}
+
+    def _epoch_of_slot(self, slot):
+        """The epoch of a slot of this chain, counted back from now in epochs of the present length."""
+        if slot is None or not self.slots_in_epoch or None in (self.current_slot, self.current_epoch, self.slot_index):
+            return None
+        start = self.current_slot - self.slot_index
+        return self.current_epoch if slot >= start else self.current_epoch - (start - slot + self.slots_in_epoch - 1) // self.slots_in_epoch
 
     def _derive_consensus(self, features_raw, descriptions, source="rpc"):
         """Explicit consensus state of the cluster (v3.10).
@@ -4343,13 +4425,8 @@ class SolanaNetworkAnalyzer:
                     "activation_slot": None, "activation_epoch": None, "source": source}
         act_slot = hit.get("activation_slot")
         act_epoch = hit.get("activation_epoch")  # set on the CLI path only
-        if (act_epoch is None and act_slot is not None and self.slots_in_epoch and self.current_slot is not None
-                and self.current_epoch is not None and self.slot_index is not None):
-            epoch_start = self.current_slot - self.slot_index
-            if act_slot >= epoch_start:
-                act_epoch = self.current_epoch
-            else:
-                act_epoch = self.current_epoch - ((epoch_start - act_slot + self.slots_in_epoch - 1) // self.slots_in_epoch)
+        if act_epoch is None:
+            act_epoch = self._epoch_of_slot(act_slot)
         return {
             "mode": "alpenglow" if hit["status"] == "active" else "tower",
             "simd_0326": hit["status"],
@@ -4806,6 +4883,7 @@ class SolanaNetworkAnalyzer:
             "rpc": self._cat_metrics(rpc),
             "endpoints": ep_metrics,
             "pools": self.pools_meta,  # v3.13 step 3 (mainnet; null without a cache)
+            "sources": self.sources,   # v3.18 (null on clusters without outside sources of their own)
             "votes": self._vote_metrics(all_val),  # v3.13 step 7 (every cluster; null while vote_watch.py is not running)
             "post_quantum": self._pq_metrics(),    # v3.13 step 7 (null without version 2 transactions)
             "doublezero": dz_metrics,
@@ -4957,12 +5035,76 @@ class SolanaNetworkAnalyzer:
             "slow_windows_pct": round(100 * sum(n(r, "slow_windows") for r in vals) / max(1, sum(n(r, "windows") for r in vals)), 2),
         }
 
-    def _drop_old_ibrl(self):
-        """v3.14.2: a source that stopped must not look alive. Scores appear an hour after the epoch, so 3 epochs is a dead source."""
-        if self.ibrl_epoch is not None and self.current_epoch is not None and self.current_epoch - self.ibrl_epoch > IBRL_MAX_AGE:
-            logger.warning(f"  ⚠️  IBRL scores are of epoch {self.ibrl_epoch}, now it is {self.current_epoch}: not published")
+    def _judge_sources(self):
+        """v3.18: metrics.sources, and no figures of a source that has stopped (see SOURCE_MAX_EPOCHS)."""
+        now, out = datetime.now(timezone.utc), {}
+        path = os.path.join(self.data_dir, "sources", f"{self.cluster}.json") if self.data_dir else None
+        seen, news = {}, False
+        try:
+            if path:
+                with open(path) as f:
+                    seen = json.load(f)
+        except FileNotFoundError:
+            pass
+        except Exception as e:
+            logger.warning(f"⚠️  Sources: {path} is unreadable ({type(e).__name__}), starting over")
+
+        def by_epoch(name, epoch, limit=None):
+            nonlocal news
+            limit, last = limit or SOURCE_MAX_EPOCHS[name], seen.get(name) or {}
+            # no answer this time: one failed request does not make a source old, the clock goes on
+            if epoch is not None and epoch != last.get("epoch") or "epoch" not in last:
+                seen[name], news = {"epoch": epoch, "asked": self.current_epoch}, True
+                last = seen[name]
+            epoch = last["epoch"]
+            start = epoch if epoch is not None else last["asked"]
+            old = None not in (start, self.current_epoch) and self.current_epoch - start > limit
+            out[name] = {"epoch": epoch, "changed": None, "max_epochs": limit, "max_days": None, "stale": old}
+
+        def by_values(name, values):
+            nonlocal news
+            last, limit = seen.get(name) or {}, SOURCE_MAX_DAYS[name]
+            known = last.get("values")
+            if known is None or values and (not known or any(known.get(k, v) != v for k, v in values.items())):
+                seen[name], news = {"changed": now.isoformat(timespec="seconds"), "values": values}, True
+                last = seen[name]
+            days = (now - datetime.fromisoformat(last["changed"])).total_seconds() / 86400
+            out[name] = {"epoch": None, "changed": last["changed"], "max_epochs": None, "max_days": limit, "stale": days > limit}
+
+        if self.cluster == "mainnet-beta":
+            by_epoch("ibrl", self.ibrl_epoch)
+            rows = self.trillium_data
+            epochs = [int(v["epoch"]) for v in rows.values() if str(v.get("epoch") or "").isdigit()]
+            if epochs or "epoch" in (seen.get("trillium") or {}):
+                by_epoch("trillium", max(epochs, default=None))
+            else:
+                by_values("trillium", {pk: v.get("slot_duration_median") for pk, v in rows.items()})
+            by_values("bam", {pk: v.get("bam_node_connection") for pk, v in self.bam_validators_api.items()})
+            if self.rakurai_data:        # all rows as one value: who joins and who leaves is news too
+                rows = json.dumps(sorted(self.rakurai_data.items()), sort_keys=True)
+                by_values("rakurai", {"all": hashlib.sha256(rows.encode()).hexdigest()[:16]})
+            else:
+                by_values("rakurai", {})
+            by_values("doublezero", {r.identity_pubkey: f"{r.dz_device_name} {r.dz_connection_type}" for r in self.records if r.dz_connected})
+            for name, p in ((self.pools_meta or {}).get("pools") or {}).items():
+                cycle = (p.get("steward") or {}).get("num_epochs_between_scoring")
+                by_epoch(name, p.get("source_epoch"), cycle + 1 if cycle else 11 if name == "jito" else None)
+        for name, d in out.items():
+            d["hidden"] = list(SOURCE_FIELDS.get(name, ())) if d["stale"] else []
+            if not d["hidden"]:
+                continue
+            logger.warning(f"  ⚠️  Source {name} is too old (epoch {d['epoch']}, last change {d['changed']}): not published")
             for r in self.records:
-                r.ibrl = None
+                for k in d["hidden"]:
+                    setattr(r, k, None)
+            if name == "bam":
+                self.bam_api_available = False
+        self.sources = out or None
+        if news and path:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path + ".tmp", "w") as f:
+                json.dump(seen, f, separators=(",", ":"))
+            os.replace(path + ".tmp", path)
 
     def _cat_metrics(self, records):
         m = {"total": len(records), "unique_ips": len(set(r.ip_address for r in records if r.ip_address))}
