@@ -445,6 +445,10 @@ class Notifier:
             f"{_esc(message)}"
         )
 
+    def send_note(self, text: str):
+        """Plain text for the debug bot, e.g. the locations that geo_watch.py corrected."""
+        self.debug_bot.send(_esc(text))
+
     # -- main dispatch per snapshot -----------------------------------------
 
     def process_snapshot(self, cluster: str, snapshot: dict) -> dict:

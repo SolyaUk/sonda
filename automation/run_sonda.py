@@ -759,26 +759,34 @@ def setup_logging(config: dict):
         root.addHandler(fh)
 
 
-def _start_watchers(clusters_cfg: dict, paths: dict, shutdown: threading.Event) -> list:
-    """v6.9.6: light threads next to the workers, one RPC call every few seconds.
+def _start_watchers(config: dict, notifier, shutdown: threading.Event) -> list:
+    """v6.9.6: light threads next to the workers, one request every few seconds.
 
     vote_watch.py counts missed votes and the share in finalization on every
-    cluster, pq_watch.py post-quantum signatures where they exist. They write to
-    data_dir/watch/ and the analyzer reads the files; whatever happens to them,
-    the workers go on. `watch: false` in a cluster's config turns them off.
+    cluster, pq_watch.py post-quantum signatures where they exist, geo_watch.py
+    (v6.9.8) checks by ping where the nodes are. They write to data_dir/watch/ and
+    the analyzer reads the files; whatever happens to them, the workers go on.
+    `watch: false` in a cluster's config turns the first two off for it,
+    `geo_watch: false` at the top level the third.
     """
-    out = []
+    out, watched = [], []
+    clusters_cfg, paths = config.get("clusters") or {}, config.get("paths") or {}
     try:
         from vote_watch import VoteWatch
         from pq_watch import PqWatch, FEATURES
+        from geo_watch import GeoWatch, Globalping
         for cluster, c in clusters_cfg.items():
             urls = c.get("rpc_urls") or [c.get("rpc_url")]
             urls = [urls] if isinstance(urls, str) else [u for u in urls if u]
             if not c.get("enabled", True) or not c.get("watch", True) or not urls:
                 continue
+            watched.append(cluster)
             out.append(VoteWatch(cluster, urls, paths["data_dir"], shutdown))
             if cluster in FEATURES:
                 out.append(PqWatch(cluster, urls, paths["data_dir"], shutdown))
+        if watched and config.get("geo_watch", True):
+            token = (config.get("api_keys") or {}).get("globalping_token")
+            out.append(GeoWatch(watched, paths["data_dir"], shutdown, api=Globalping(shutdown, token), report=notifier.send_note))
         for w in out:
             w.start()
     except Exception as e:
@@ -863,7 +871,7 @@ def main():
         pidfile.release()
         sys.exit(1)
 
-    watchers = _start_watchers(clusters_cfg, paths, shutdown)
+    watchers = _start_watchers(config, notifier, shutdown)
 
     # --- Main loop: maintenance + supervision ---
     maintenance = Maintenance(config, ts, notifier, shutdown, workers)
