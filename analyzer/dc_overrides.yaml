@@ -746,7 +746,7 @@
   notes: "PeeringDB NSP; Gemini named it 'Momentum Access' with an unverified domain"
 
 # Retsina Software (registry: Retsina Technologies LTD., Canada). Validator operator (SolGuardian)
-# with a Shredstream PoP co-located in TeraSwitch Frankfurt; own ASN. [verified by Viktor 2026-09-12]
+# with a Shredstream PoP co-located in TeraSwitch Frankfurt; own ASN. [checked by hand 2026-09-12]
 # Validators: 1 | Stake: 0.08%
 "AS33487":
   display_name: "Retsina Software"
@@ -882,7 +882,7 @@
   display_name: "Cloudize"
   website: "https://cloudize.com"
 
-# Hvosting, Ukrainian hosting (registry: PE Konstantin Vladimirovich Kravchenko). [verified by Viktor 2026-09-12]
+# Hvosting, Ukrainian hosting (registry: PE Konstantin Vladimirovich Kravchenko). [checked by hand 2026-09-12]
 # Validators: 1 | Stake: 0.01%
 "AS43773":
   display_name: "Hvosting"
@@ -915,7 +915,7 @@
   website: "https://www.spectrum.com"
   tags: ["isp"]
 
-# Fountainhead Technologies, Hong Kong (ipinfo: ASN type Hosting, site fountainhead.network). Site dead as of 2026-09. [verified by Viktor 2026-09-12]
+# Fountainhead Technologies, Hong Kong (ipinfo: ASN type Hosting, site fountainhead.network). Site dead as of 2026-09. [checked by hand 2026-09-12]
 # Validators: 3 testnet | Stake: 0.16% testnet
 "AS207075":
   display_name: "Fountainhead Technologies"
@@ -980,7 +980,7 @@
   website: "https://www.att.com"
   tags: ["isp"]
 
-# Astute Internet (registry ASTUTEHOSTING-VALUE), Canadian hosting; astutehosting.com now redirects here. [verified by Viktor 2026-09-12]
+# Astute Internet (registry ASTUTEHOSTING-VALUE), Canadian hosting; astutehosting.com now redirects here. [checked by hand 2026-09-12]
 # Validators: 1 testnet
 "AS63213":
   display_name: "Astute Internet"
@@ -1093,7 +1093,7 @@
   display_name: "Samsung SDS"
   website: "https://www.samsungsds.com"
 
-# Far EasTone (registry Asia Pacific Broadband Fixed Lines / APBT, merged into FET), Taiwanese mobile and fixed-line operator. [verified by Viktor 2026-09-12]
+# Far EasTone (registry Asia Pacific Broadband Fixed Lines / APBT, merged into FET), Taiwanese mobile and fixed-line operator. [checked by hand 2026-09-12]
 # RPC: 1 devnet
 "AS24154":
   display_name: "Far EasTone"

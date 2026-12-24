@@ -21,7 +21,7 @@ Idempotent: an existing local PNG younger than --max-age-days is reused and
 only re-uploaded when its sha256 differs from the index. Nothing is ever
 deleted on R2.
 
-Usage (on syn-468):
+Usage:
   python3 dc_logos.py --config /home/solya/sonda/automation/config.yaml --dry-run
   python3 dc_logos.py --config /home/solya/sonda/automation/config.yaml
   python3 dc_logos.py --config ... --only AS20326 --force
