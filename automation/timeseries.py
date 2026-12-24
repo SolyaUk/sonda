@@ -871,6 +871,7 @@ class TimeSeries:
             geo = r.get("geolocation") or {}
             validator_locations.append({
                 "id": r.get("identity_pubkey", ""),
+                "ip": r.get("ip_address") or "",
                 "vote": r.get("vote_account", ""),
                 "role": r.get("role", ""),
                 "asn": geo.get("asn_name", ""),
@@ -1619,13 +1620,16 @@ class TimeSeries:
             pv = prev_ids.get(vid)
             if not pv:
                 continue
-            # v6.9.7: a location corrected by a measurement (geo_measured.yaml) is not a move
+            # v6.9.8: a node moves with a new address. The same address in another place means
+            # that a database or a measurement (geo_watch.py) has corrected itself. Epochs
+            # recorded earlier have no "ip": there a measured location is taken for a correction.
+            stays = pv["ip"] == cur_v.get("ip") if pv.get("ip") else None
             if pv.get("country") and cur_v.get("country") and pv["country"] != cur_v["country"] \
-                    and pv.get("measured") == cur_v.get("measured"):
+                    and not (cur_v.get("measured") if stays is None else stays):
                 country_moves.append({
                     "id": vid, "from": pv["country"], "to": cur_v["country"]
                 })
-            if pv.get("asn") and cur_v.get("asn") and pv["asn"] != cur_v["asn"]:
+            if pv.get("asn") and cur_v.get("asn") and pv["asn"] != cur_v["asn"] and not stays:
                 asn_moves.append({
                     "id": vid, "from": pv["asn"], "to": cur_v["asn"]
                 })
