@@ -9,6 +9,7 @@ Output structure (mirrors R2 bucket):
   {data_dir}/current/{cluster}/
     network_summary.json   — meta + metrics (no records)
     validators.json        — validator/validator-hidden/validator-inactive + co-hosted
+    cards.json             - the same validators in a few fields, for link previews and widgets
     rpc.json               — rpc nodes
     infrastructure.json    — jito-*/harmonic-*/solana-*/dz-device
 
@@ -36,6 +37,34 @@ INFRASTRUCTURE_ROLES = {
     "dz-device",
 }
 # unknown-node and backup-node stay server-side only, not uploaded to R2
+
+# cards.json: one row per vote account, the largest stake first, instead of 2.7 MB of records
+CARD_FIELDS = ("vote", "identity", "name", "logo_v", "city", "country_code", "provider", "stake_sol", "stake_rank",
+               "stake_pct", "delinquent", "commission_pct", "mev_commission_pct", "shared_fate_pct", "online_90d_pct",
+               "missed_votes_pct", "checks_passed", "checks_failed")
+
+
+def cards(validators, meta):
+    """logo_v: the logo is assets/validators/<vote>.png?v=<logo_v>, null = there is none."""
+    rows = []
+    for r in validators:
+        if not r.get("vote_account"):
+            continue
+        geo, votes, checks = r.get("geolocation") or {}, r.get("votes") or {}, r.get("checks") or {}
+        last = votes.get("previous") or votes
+        mev, commission = r.get("mev_commission"), r.get("commission")
+        whole = lambda x: int(x) if x is not None and x == int(x) else x
+        rows.append([
+            r["vote_account"], r["identity_pubkey"], r.get("name"), (r.get("logo") or "").partition("?v=")[2] or None,
+            geo.get("city"), geo.get("country_code"), geo.get("provider"), round((r.get("activated_stake_lamports") or 0) / 1e9), None,
+            round(r.get("stake_percentage") or 0, 4), bool(r.get("delinquent")), whole(commission), whole(mev / 100) if mev is not None else None,
+            (r.get("shared_fate") or {}).get("pct"), (r.get("uptime") or {}).get("online_90d_pct"),
+            last.get("missed_own_pct"), checks.get("passed"), checks.get("failed"),
+        ])
+    rows.sort(key=lambda x: (-x[7], x[0]))
+    for i, row in enumerate(rows, 1):
+        row[8] = i if row[7] else None
+    return {"meta": {**meta, "count": len(rows)}, "fields": CARD_FIELDS, "rows": rows}
 
 
 def split_snapshot(snapshot_path: str, data_dir: str) -> dict:
@@ -88,6 +117,7 @@ def split_snapshot(snapshot_path: str, data_dir: str) -> dict:
                      "count": len(validators)},
             "records": validators,
         },
+        "cards.json": cards(validators, {"cluster": cluster, "epoch": epoch, "timestamp": timestamp}),
         "rpc.json": {
             "meta": {"cluster": cluster, "epoch": epoch, "timestamp": timestamp,
                      "count": len(rpc_nodes)},

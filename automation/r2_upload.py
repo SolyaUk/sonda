@@ -40,6 +40,7 @@ CLUSTERS = ["mainnet-beta", "testnet", "devnet", "alpenglow-community"]
 CURRENT_FILES = [
     "network_summary.json",
     "validators.json",
+    "cards.json",
     "rpc.json",
     "infrastructure.json",
 ]
