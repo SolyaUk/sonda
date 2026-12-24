@@ -9,6 +9,9 @@ Changes in v3.14.0 (2026-12-24):
 - metrics.validators.location_check {online, proven, proven_stake_pct, corrected,
   corrected_stake_pct}.
 - --rpc-reserve: public RPC nodes for a run in which no configured one answers.
+- metrics.post_quantum.senders, pq_senders, top10_senders_pct: how many wallets
+  make the sampled traffic. On 2026-12-24 it was eight, each sending the same
+  transaction again and again: a load test, not adoption.
 
 Changes in v3.13.9 (2026-12-24):
 - 13 RPC calls in a cycle instead of 25, so mainnet and devnet fit into the free
@@ -3430,12 +3433,21 @@ class SolanaNetworkAnalyzer:
         total = {k: sum(h[k] for h in hours) for k in ("blocks", "txs", "bytes", "pq_txs", "pq_bytes", "unreadable")}
         merged = {k: dict(sum((Counter(h[k]) for h in hours), Counter())) for k in ("versions", "signatures")}
         classic = total["txs"] - total["pq_txs"]
+        wallets, pq_wallets = Counter(), set()      # v3.14: a few scripts can make all the traffic of a test cluster
+        for h in hours:
+            for w, (n, pq) in (h.get("senders") or {}).items():
+                wallets[w] += n
+                if pq:
+                    pq_wallets.add(w)
+        seen = sum(wallets.values())
         return {
             "since": hours[0]["hour"], "updated": doc["updated"], "features": doc["features"],
             "blocks": total["blocks"], "txs": total["txs"], "pq_txs": total["pq_txs"], "unreadable": total["unreadable"],
             "pq_share_pct": round(100.0 * total["pq_txs"] / total["txs"], 1) if total["txs"] else None,
             "avg_bytes_pq": round(total["pq_bytes"] / total["pq_txs"]) if total["pq_txs"] else None,
             "avg_bytes_classic": round((total["bytes"] - total["pq_bytes"]) / classic) if classic else None,
+            "senders": len(wallets) if seen else None, "pq_senders": len(pq_wallets) if seen else None,
+            "top10_senders_pct": round(100.0 * sum(n for _, n in wallets.most_common(10)) / seen, 1) if seen else None,
             **merged, "by_hour": [[h["hour"], h["txs"], h["pq_txs"]] for h in hours],
         }
 

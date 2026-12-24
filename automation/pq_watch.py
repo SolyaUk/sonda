@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """
-pq_watch.py - post-quantum signatures in the blocks of a cluster (v1.0, 2026-12-24)
+pq_watch.py - post-quantum signatures in the blocks of a cluster (v1.1, 2026-12-24)
 
 A version 2 transaction (SIMD-0759) names the scheme of every signature in one
 byte: 0 = Ed25519, 1 = ML-DSA-44, the post-quantum one (FIPS 204). The watch
 reads the newest final blocks once a minute, counts the schemes and the sizes of
-the transactions, and keeps hourly sums for two days. It also reads the feature
-gates that turn this on.
+the transactions, and keeps hourly sums for two days. It also counts the wallets
+that send them, because on a test cluster a handful of scripts can make all the
+traffic, and reads the feature gates that turn this on.
 
 Runs for the clusters listed in FEATURES, one thread each, started by run_sonda.py.
 Writes <data_dir>/watch/<cluster>_pq.json, read by the analyzer.
@@ -30,6 +31,7 @@ POLL_S = 60
 BLOCKS = 3             # newest final blocks per sample
 HOURS_KEEP = 48
 FEATURES_S = 3600
+SENDERS_KEEP = 1000    # wallets per hour
 
 # Feature gates per cluster. A cluster is watched only when it is listed here.
 FEATURES = {
@@ -70,6 +72,17 @@ def signature_schemes(tx):
     return schemes
 
 
+def sender(tx):
+    """The wallet that pays for a transaction, the first address in it (6 bytes in hex are enough to tell them apart)."""
+    if tx[0] >= 129:                 # v1 and v2: signatures come last, addresses begin at byte 42
+        return tx[42:48].hex()
+    at = 1 + 64 * tx[0]
+    at += 1 if tx[at] & 128 else 0   # version byte of v0
+    at += 3                          # header
+    at += 1 if tx[at] < 128 else 2   # how many addresses
+    return tx[at:at + 6].hex()
+
+
 def count_block(block, into):
     """Add one getBlock result (base64) to an hourly bucket."""
     into["blocks"] += 1
@@ -83,6 +96,10 @@ def count_block(block, into):
         pq = any(s in POST_QUANTUM for s in schemes)
         into["txs"] += 1; into["bytes"] += len(tx)
         into["pq_txs"] += pq; into["pq_bytes"] += len(tx) if pq else 0
+        wallet = into.setdefault("senders", {})
+        if (who := sender(tx)) in wallet or len(wallet) < SENDERS_KEEP:
+            n = wallet.setdefault(who, [0, 0])
+            n[0] += 1; n[1] += pq
         version = str(t.get("version", "legacy"))
         into["versions"][version] = into["versions"].get(version, 0) + 1
         for s in schemes:
@@ -91,7 +108,7 @@ def count_block(block, into):
 
 def new_hour(ts):
     return {"hour": iso(ts - ts % 3600), "blocks": 0, "txs": 0, "bytes": 0, "pq_txs": 0, "pq_bytes": 0, "unreadable": 0,
-            "versions": {}, "signatures": {}}
+            "versions": {}, "signatures": {}, "senders": {}}   # senders: {wallet: [transactions, post-quantum ones]}
 
 
 class PqWatch(Watch):
