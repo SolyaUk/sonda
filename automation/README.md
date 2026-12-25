@@ -79,14 +79,15 @@ python3 snapshot_watch.py --config config.yaml --cluster testnet
   The first one also needs what is proven by ping: `--watched` with a copy of `watch/geo.json` from the server.
   **`past_from_records.py`** did the same for May 2021 to May 2024 from three repositories in which others had written down the
   stake and the places of that time.
-  When a provider writes about an outage on its status page, add the notice to **`announced.json`**: `start` is the start of the
-  event in `outages.json`. **`provider_series.py`** adds a small file for every hosting
+  What a provider wrote about an outage comes from `provider_notices.py`; for a provider that it does not read, add the notice to
+  **`announced.json`** by hand: `start` is the start of the event in `outages.json`. **`provider_series.py`** adds a small file for every hosting
   provider, epoch by epoch, and **`series_upload.py`** sends only what has changed. **`release_history.py`** (mainnet)
   adds `releases.json`: how fast the stake moves to a new release and how ready it was for every feature gate.
   **`weeks.py`** (mainnet) adds `week.json` and `weeks/`: who came, left, moved or changed the commission in a week.
   **`timeline.py`** (mainnet) writes down what has happened to every validator, one line for each event, into
   `timeline/<vote>.json` and as a feed into `feeds/<vote>.xml`. Its warnings (tickets that cannot be paid, a rule that the
-  software does not know, a place in the Jito pool that would be lost) are kept in `timeline_notes.json`, they cannot be made again.
+  software does not know, a place in the Jito pool that would be lost, work of the provider) are kept in `timeline_notes.json`, they
+  cannot be made again.
   **`survival.py`** (mainnet) writes `survival.json`: who still votes 90, 180 and 365 days after the first epoch of a month, by
   stake and by place. The months before April 2026 are in `past/`, made by hand from the accounts of `past_from_chain.py`.
   **`datasets.py`** (mainnet) writes all of it once more as eleven CSV tables into `datasets/`, with an index that explains
@@ -115,6 +116,11 @@ python3 snapshot_watch.py --config config.yaml --cluster testnet
 - **`index_now.py`** - every hour, speaks once an epoch. One request to
   [IndexNow](https://www.indexnow.org) with the pages of the site that have changed,
   so that search engines come to look. The key is public: it lies in the root of the site.
+- **`provider_notices.py`** - every hour. Reads the status pages of the providers with most of the stake (`PAGES` at the top
+  of the file) and writes `notices.json`. `python3 automation/provider_notices.py --config automation/config.yaml --print`
+  shows what it finds without writing anything. What a notice means for a validator, where the provider does not say it, goes
+  by hand into **`notices_by_hand.json`** under the id of the notice; it disappears with the notice. Everything seen once stays
+  in `sonda_data/notices/seen.json`: do not delete it, the pages forget.
 - **`calendar_feed.py`** - every hour. What comes next as `calendar.ics`, one file for each cluster and one with the next
   epochs of mainnet, and as `calendar.json` for the site: the schedule of the Agave releases that `upgrades.py` has read, rules that
   open with the next epoch, the next scoring of the Jito pool. Only what has changed is sent. `--print` shows it and writes nothing.

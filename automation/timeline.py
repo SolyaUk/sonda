@@ -16,14 +16,15 @@ Used by epochs.py at the beginning of every epoch. Results, only what has change
   program          accepted into the delegation program of the Solana Foundation, or left it, since 25 May 2026
   stake            the Solana Foundation began or stopped to delegate, see source_watch.py
   warning          something that its operator would want to know in time: the money for the admission tickets runs out,
-                   a rule opens that the software does not know, a place in the Jito stake pool is about to be lost
+                   a rule opens that the software does not know, a place in the Jito stake pool is about to be lost,
+                   the provider has announced work for its city (provider_notices.py)
 
 Everything but the warnings is made anew every time. The warnings are true only on their day, so epochs.py keeps them
 in timeline_notes.json. Each is given once, that of the tickets again after REPEAT epochs.
 """
 
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import events_feed
 import upgrades
@@ -34,6 +35,7 @@ DARK_MIN = 10
 REPEAT = 5
 BEGAN_SOL, NOTHING_SOL = 1000, 100       # with as much the Foundation has begun, with less than the second it has stopped
 IN_FEED = 30
+WORK_DAYS = 14                           # work of a provider is told this long before it at the earliest
 LATER = ("moved", "stake", "commission", "mev_commission")      # we know of it when the next epoch begins, so the feed tells it then
 DELAYED = 990                            # SIMD-0249: from here on a new commission counts for the rewards of the epoch after the next
 KINDS = ("warning", "outage", "dark", "moved", "commission", "mev_commission", "stake", "program", "software", "first")      # of one day in this order
@@ -138,8 +140,39 @@ class Outages:
 
 # ----- what is true only today -----
 
-def warnings(records, queue, scoring):
-    """{vote: {key: text}}. records: of validators.json, queue: metrics.upgrades, scoring: (epoch, places) of the next scoring of the Jito pool"""
+def span_of_time(begin, end):
+    """28 December, 14:00 to 20:00 UTC; 5 January, 21:30, to 6 January, 05:30 UTC"""
+    a, b = (t and datetime.fromisoformat(t) for t in (begin, end))
+    day = lambda t: f"{t.day} {t:%B}"
+    if b is None or b <= a:
+        return f"{day(a)}, {a:%H:%M} UTC"
+    return f"{day(a)}, {a:%H:%M} to {b:%H:%M} UTC" if a.date() == b.date() else f"{day(a)}, {a:%H:%M}, to {day(b)}, {b:%H:%M} UTC"
+
+
+def of_providers(records, notices, today):
+    """{vote: {key: text}}: what the provider of a validator has announced for its city in the next two weeks, and what we know of a trouble that
+    its operators have to act on. notices: of notices.json, see provider_notices.py"""
+    out, places = defaultdict(dict), defaultdict(list)
+    for r in records:
+        geo = r.get("geolocation") or {}
+        if r.get("vote_account") and not r.get("delinquent") and geo.get("provider"):
+            places[geo["provider"]].append((r["vote_account"], (geo.get("country_code"), geo.get("metro") or geo.get("city"))))
+    until = (datetime.fromisoformat(today) + timedelta(days=WORK_DAYS)).date().isoformat()
+    for n in notices:
+        there = {(c["country_code"], c["city"]) for c in n["cities"]}
+        if n["kind"] == "maintenance" and n["state"] == "ahead" and n["part"] == "site" and there and n["from"][:10] <= until:
+            for vote, place in places[n["provider"]]:
+                if place in there:
+                    out[vote][f"work {n['id']} {n['from']}"] = f"{n['provider']} has announced work in {place[1]} for {span_of_time(n['from'], n['to'])}: {n['title']}"
+        elif n["state"] == "now" and n.get("warning"):
+            for vote, place in places[n["provider"]]:
+                if not there or place in there:
+                    out[vote][f"notice {n['id']}"] = n["warning"]
+    return out
+
+
+def warnings(records, queue, scoring, notices=(), today=None):
+    """{vote: {key: text}}. records: of validators.json, queue: metrics.upgrades, scoring: (epoch, places) of the next scoring of the Jito pool, notices: of notices.json"""
     waits, out = {g["id"]: g for part in ("queue", "later") for g in (queue or {}).get(part) or () if g.get("waits")}, defaultdict(dict)
     for r in records:
         vote, t, jito = r.get("vote_account"), r.get("ticket") or {}, (r.get("pool_ranks") or {}).get("jito") or {}
@@ -157,6 +190,8 @@ def warnings(records, queue, scoring):
         if scoring and jito.get("in_set") and then.get("place") is False:
             why = f"it would be number {then['rank']}, and there are {scoring[1]} places" if then.get("rank") and scoring[1] else ""
             out[vote][f"jito {scoring[0]}"] = f"By the figures of today it would lose its place in the Jito stake pool at the scoring of epoch {scoring[0]}" + (f": {why}" if why else "")
+    for vote, texts in of_providers(records, notices, today).items() if notices else ():
+        out[vote].update(texts)
     return out
 
 

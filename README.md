@@ -13,7 +13,7 @@
 - **Public data:** [what the files are](#public-data-on-cloudflare-r2), for example [the numbers of mainnet](https://data.sonda.network/current/mainnet-beta/network_summary.json)
 - **Events as they happen:** [SONDA Network Events](https://t.me/sonda_network_events) in Telegram, and the same as a feed for readers, Slack and Discord: [Atom](https://data.sonda.network/events.xml), [JSON Feed](https://data.sonda.network/events.json)
 - **Follow one validator:** a feed for each of them, `https://data.sonda.network/feeds/{vote account}.xml`: moves, commissions, outages, software, whether the Foundation delegates to it, and warnings for its operator. No account, no bot
-- **What comes next, in your calendar:** [calendar.ics](https://data.sonda.network/calendar.ics) for Google Calendar, Apple Calendar or Outlook: when testnet, devnet and mainnet move to the next release, when its new rules begin to open, which rule opens with the next epoch, when the Jito pool counts its scores. One cluster only: `calendar/testnet.ics`, `calendar/devnet.ics`, `calendar/mainnet-beta.ics`; the next epochs of mainnet: `calendar/epochs.ics`.
+- **What comes next, in your calendar:** [calendar.ics](https://data.sonda.network/calendar.ics) for Google Calendar, Apple Calendar or Outlook: when testnet, devnet and mainnet move to the next release, when its new rules begin to open, which rule opens with the next epoch, when the Jito pool counts its scores. One cluster only: `calendar/testnet.ics`, `calendar/devnet.ics`, `calendar/mainnet-beta.ics`; the next epochs of mainnet: `calendar/epochs.ics`; the work that a hosting provider has announced: `calendar/providers/teraswitch.ics` and [others](#what-the-providers-announce).
 - **The whole history as tables:** eleven CSV files for spreadsheets and notebooks: the network, its providers, countries, cities and clients epoch by epoch since 2021, where every validator stood, commissions, outages. [How to read them](#tables-for-spreadsheets-and-notebooks)
 - **Project Twitter:** [@SondaNetwork](https://x.com/SondaNetwork)
 
@@ -270,6 +270,19 @@ A node that starts takes a snapshot of all accounts from another node. What its 
 
 The method: [`automation/snapshot_watch.py`](automation/snapshot_watch.py).
 
+### What the providers announce
+
+Planned work can take a validator down as surely as an accident, and it is public days before, on a page where no operator looks every morning. Once an hour SONDA reads the status pages of TeraSwitch, Cherry Servers, OVHcloud, Servers.com and Latitude.sh, in the way these pages offer to programs. `notices.json` has what is going on now, what is ahead and what was in the last 60 days, each with its time, the cities it names, how many validators stand there and what it is about:
+
+| `part` | Means |
+|---|---|
+| `site` | The network or the power of a place: a validator there can lose votes |
+| `rack` | One rack or room: most validators there will not notice |
+| `backbone` | A line between places: packets take a longer way |
+| `service` | The panel, virtual servers and the like: a server that runs does not care |
+
+The operator of a validator finds work of the first kind in its feed (`feeds/{vote account}.xml`) up to two weeks before, and every provider has a calendar to subscribe to, for example [`calendar/providers/teraswitch.ics`](https://data.sonda.network/calendar/providers/teraswitch.ics). Next to a common outage stands what the provider wrote about it. The method: [`automation/provider_notices.py`](automation/provider_notices.py).
+
 ### How old a figure may be
 
 An outside source can stop without an error: it keeps answering, with the figures of last month. One score did that for 59 epochs before anybody noticed. So every source is judged in every snapshot, by the epoch of its figures where it names one, otherwise by the last time that the value of any validator changed. `metrics.sources` in `network_summary.json` has the result:
@@ -320,12 +333,14 @@ sonda/
 │   ├── past_from_records.py        Where validators stood from May 2021 to May 2024, from public records of that time
 │   ├── past_outages.py             When a whole place lost votes together before SONDA watched, from vote credits
 │   ├── past/                       The results of these three, of after_move.py, survival.py and what_followed.py
-│   ├── announced.json              What providers said about outages on their status pages, by hand
+│   ├── announced.json              What providers said about outages before December 2026, by hand
 │   ├── endpoint_history.py         When block engines, BAM nodes and entrypoints did not answer
 │   ├── validator_logos.py          Our own copies of the logos that validators publish
 │   ├── link_cards.py               The picture that a link to a validator or a provider shows in a messenger
 │   ├── link_cards_files/           Its fonts, flags and map, with their licenses
 │   ├── index_now.py                Tells search engines which pages of the site have changed, once an epoch
+│   ├── provider_notices.py         What hosting providers say about their own work and troubles, once an hour
+│   ├── notices_by_hand.json        What such a notice means for a validator, where the provider does not say it
 │   ├── calendar_feed.py            What comes next on Solana, as a calendar to subscribe to
 │   ├── datasets.py                 The whole history as tables, for spreadsheets and notebooks
 │   ├── cities.json                 Where every city of moves.json is on the map
@@ -423,7 +438,7 @@ What does not belong into every cycle runs at its own pace, so that a slow answe
 | Every minute, every 5 minutes | Post-quantum signatures, the money for the admission tickets: `pq_watch.py`, `ticket_watch.py` |
 | All the time, slowly | Every address is measured again once a week: `geo_watch.py`, `geo_route.py` |
 | Every 10 minutes | Who gives a snapshot: `snapshot_watch.py` |
-| Every hour | Pictures of links, the calendar, the lists of upgrades: `link_cards.py`, `calendar_feed.py`, `upgrades.py` |
+| Every hour | Pictures of links, what providers announce, the calendars, the lists of upgrades: `link_cards.py`, `provider_notices.py`, `calendar_feed.py`, `upgrades.py` |
 | Every 6 hours | The rules of the Jito pool and the series of every validator, from the chain: `steward_rules.py`, `validator_series.py` |
 | Every day, every week | Copies of the database, logos: `timeseries.py`, `validator_logos.py`, `dc_logos.py` |
 | Once an epoch | Trends, moves, outages, weeks, timelines, feeds, tables, what a block brings, who is still there: `epochs.py` and the modules that it calls, `source_watch.py` |
@@ -776,7 +791,8 @@ data.sonda.network/
 ├── events.xml, events.json          The last 100 messages of the public channel, as Atom and as JSON Feed
 ├── feeds/{vote}.xml                 The last 30 events of a validator of mainnet as Atom
 ├── datasets/*.csv                   The whole history as tables; index.json explains every column
-├── calendar.ics, calendar.json      What comes next: releases, new rules, the scores of the Jito pool; also calendar/{cluster}.ics and calendar/epochs.ics
+├── notices.json                    What hosting providers say on their status pages: now, ahead, the last 60 days
+├── calendar.ics, calendar.json      What comes next: releases, new rules, the scores of the Jito pool; also calendar/{cluster}.ics, calendar/epochs.ics, calendar/providers/{slug}.ics
 ├── assets/
 │   ├── dc/AS<n>.png                 Logos of hosting providers
 │   └── validators/<vote>.png        Logos of validators, 96x96; index.json says what could not be loaded and why
@@ -1017,6 +1033,7 @@ A move needs a new address, a new provider or city, and at least two epochs in b
 | Multi-source geolocation | Live | DB-IP Starter plan + IPInfo + GeoJS + ip-api |
 | Proven locations | Live | All clusters, every address once a week: ping, neighbours, routers, the lists of the providers |
 | Upgrades, joining a cluster | Live | All clusters, in the public JSON |
+| Notices of hosting providers | Live | Five providers with almost two thirds of the stake, every hour |
 | Cluster rollback detection | Live | Three-type detection deployed May 2026 with Alpenglow integration |
 | BLS pubkey tracking | Live | All clusters |
 | Validator age, stake pool ranks | Live | Age on all clusters, pool ranks on mainnet |
@@ -1042,7 +1059,7 @@ The same steps as on [sonda.network](https://sonda.network/#roadmap).
 
 **Every validator and datacenter, May to December 2026. Done.** Lists with filters and a page for every [validator](https://sonda.network/validators) and every [provider](https://sonda.network/datacenters), shared fate, votes and finality, the [methodology](https://sonda.network/methodology).
 
-**History, since December 2026. In progress.** Where the stake stood since [May 2021](#since-2021), the places and moves of every validator since [May 2024](https://sonda.network/history), [outages](https://sonda.network/outages) of places since December 2024, [availability of endpoints](https://sonda.network/endpoints), [where to run a node](https://sonda.network/where), every provider epoch by epoch, the [next upgrades](https://sonda.network/upgrades/) of the network and who is ready for them, [how to join a cluster](#joining-a-cluster) today. Next: what the providers write on their status pages, collected as it appears.
+**History, since December 2026. In progress.** Where the stake stood since [May 2021](#since-2021), the places and moves of every validator since [May 2024](https://sonda.network/history), [outages](https://sonda.network/outages) of places since December 2024, [availability of endpoints](https://sonda.network/endpoints), [where to run a node](https://sonda.network/where), every provider epoch by epoch, the [next upgrades](https://sonda.network/upgrades/) of the network and who is ready for them, [how to join a cluster](#joining-a-cluster) today, [what the providers announce](#what-the-providers-announce).
 
 **Open data, since December 2026. In progress.** Everything the pipeline counts is public as files, the whole history also as [tables](#tables-for-spreadsheets-and-notebooks), every page with numbers can be taken as [Markdown](https://sonda.network/datacenters.md), JSON or CSV, there is a feed for every validator, a calendar to subscribe to and a [card](https://sonda.network/embed) for other sites. Next: a public API, credits for tools built on SONDA.
 

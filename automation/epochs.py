@@ -54,7 +54,7 @@ day: somebody has given them up. That they went dark together is what we see; wh
 provider or an operator with several servers, we do not. An outage that began while the service
 itself was not running is completed from the vote credits on the chain, by hand: "chain" in the
 event, from outages_chain.json, see outage_from_credits.py. "announced" is what the provider itself
-said about it on its status page, collected by hand in announced.json; "status_pages" says where we
+said about it on its status page, by hand in announced.json and since 26 December 2026 by provider_notices.py; "status_pages" says where we
 have looked, so null at one of these providers means that there is no notice.
 
 Places (outages.json) also say who came and who went in 90 days, as the difference between the
@@ -524,6 +524,20 @@ def notices():
         return {"status_pages": {}, "notices": []}
 
 
+def own_words(event, said):
+    """What the provider itself wrote about a common outage, or None. said: notices of this provider, as provider_notices.py keeps them.
+    Work that was going on at this place, or a trouble that the page speaks of from two hours after the beginning at the latest."""
+    at = lambda text: datetime.fromisoformat(text).timestamp()
+    towns, start = {(c["country_code"], c["city"]) for c in event["cities"]}, event["start"]
+    for n in sorted(said, key=lambda n: abs(at(n["from"]) - start)):
+        begin, end, there = at(n["from"]), at(n["to"]) if n["to"] else start, {(c["country_code"], c["city"]) for c in n["cities"]}
+        if n["part"] == "service" or (there and not there & towns):
+            continue
+        if (begin - 900 <= start <= end + 900) if n["kind"] == "maintenance" else (begin - 7200 <= start <= max(end, begin)):
+            return {k: n[k] for k in ("title", "kind", "from", "to", "url")}
+    return None
+
+
 def halts(cluster, data_dir):
     """[halts, the newest first], [times of a new genesis]."""
     past = json.loads((Path(__file__).resolve().parent / "halts_past.json").read_text()).get(cluster) or {"halts": [], "genesis": []}
@@ -534,8 +548,8 @@ def halts(cluster, data_dir):
     return {"since": HALTS_SINCE, "halts": sorted(past["halts"] + new, key=lambda h: -h["start"]), "genesis": sorted(past["genesis"], reverse=True)}
 
 
-def common_outages(cluster, up):
-    """outages.json: {"events": [...], "places": [...]}, see the top of this file."""
+def common_outages(cluster, up, seen=None):
+    """outages.json: {"events": [...], "places": [...]}, see the top of this file. seen: {provider: {id: notice}} of provider_notices.py"""
     dark, staked = {}, [{v for v, r in rows.items() if r.stake} for rows in cluster.rows]
     rows, position = [], lambda t: max(0, bisect_right(up.starts, t) - 1)
     for vote in cluster.runs:
@@ -621,7 +635,7 @@ def common_outages(cluster, up):
     told = notices() if mainnet else {"status_pages": {}, "notices": []}
     for e in events:
         said = next((n for n in told["notices"] if n["provider"] == e["provider"] and abs(e["start"] - n.get("start", 0)) <= SAME_EVENT), None)
-        e["announced"] = said and {k: said[k] for k in ("title", "kind", "from", "to", "url")}
+        e["announced"] = {k: said[k] for k in ("title", "kind", "from", "to", "url")} if said else own_words(e, ((seen or {}).get(e["provider"]) or {}).values())
     if mainnet:
         try:
             before_us = {(p["provider"], p["country_code"], p["city"]): {k: p[k] for k in ("days", "events", "minutes_of_votes")} for p in past("outages")["places"]}
@@ -877,7 +891,8 @@ def told(conn, cluster, trends, moves, record, outages, data_dir, out):
         now, metrics = json.loads((current / "validators.json").read_text()), json.loads((current / "network_summary.json").read_text())["metrics"]
         jito = ((metrics.get("pools") or {}).get("pools") or {}).get("jito") or {}
         scoring = ((jito.get("next") or {}).get("scoring_epoch"), (jito.get("next") or {}).get("places"))
-        notes = timeline.noted(notes, now["meta"]["timestamp"][:10], now["meta"]["epoch"], timeline.warnings(now["records"], metrics.get("upgrades"), scoring if scoring[0] else None))
+        today, said = now["meta"]["timestamp"][:10], series_upload.remembered(Path(data_dir) / "notices" / "notices.json").get("notices") or ()
+        notes = timeline.noted(notes, today, now["meta"]["epoch"], timeline.warnings(now["records"], metrics.get("upgrades"), scoring if scoring[0] else None, said, today))
         save(out / "timeline_notes.json", notes)
     except (OSError, ValueError, KeyError) as e:
         logger.warning(f"{cluster.cluster}: no new warnings in the timeline: {type(e).__name__}")
@@ -937,7 +952,7 @@ def main():
         mine = (config.get("clusters") or {}).get(args.cluster) or {}
         chain = read_chain(out / "commissions.json", list(cluster.rows[-1]), mine.get("rpc_urls") or [mine.get("rpc_url")], validator_age)
     up = Uptime(conn, cluster)
-    record, outages = cluster.record(up, chain), common_outages(cluster, up)
+    record, outages = cluster.record(up, chain), common_outages(cluster, up, series_upload.remembered(Path(paths["data_dir"]) / "notices" / "seen.json"))
     docs = {"trends.json": trends, "moves.json": moves, "record.json": record, "outages.json": outages,
             "halts.json": {"meta": cluster.meta(), **halts(args.cluster, paths["data_dir"])}}
     for name, doc in docs.items():

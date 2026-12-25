@@ -10,6 +10,7 @@ SONDA reads anyway:
   calendar.ics              everything, for Google Calendar, Apple Calendar, Outlook and others
   calendar/<cluster>.ics    only what concerns one cluster
   calendar/epochs.ics       the next epochs of mainnet, by the pace of the last 24 hours: stake moves when an epoch begins
+  calendar/providers/<slug>.ics   the work that a hosting provider has announced for its places, one file for each: provider_notices.py
   calendar.json             the same as calendar.ics, for the site
 
 Where a date comes from:
@@ -36,6 +37,7 @@ import yaml
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import provider_series                                                    # noqa: E402
 import series_upload                                                      # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
@@ -143,6 +145,18 @@ def from_epochs(summary):
             for k in range(EPOCHS)]
 
 
+def from_providers(notices):
+    """{slug of a provider: (its name, events)}: work at its places, not at its panel or its virtual servers. notices: of notices.json"""
+    out = {}
+    for n in notices:
+        if n["kind"] == "maintenance" and n["part"] in ("site", "rack") and n["to"]:
+            cities = ", ".join(c["city"] for c in n["cities"])
+            out.setdefault(provider_series.slug(n["provider"]), (n["provider"], []))[1].append({
+                "id": f"work-{n['id']}", "cluster": n["provider"], "kind": "work", "start": n["from"], "end": n["to"], "title": n["title"], "url": n["url"], "done": n["state"] == "over",
+                "text": f"Announced by {n['provider']}" + (f" for {cities}." if cities else ".") + (" It concerns single racks." if n["part"] == "rack" else "")})
+    return out
+
+
 # ----- the files -----
 
 def stamped(events, known, now):
@@ -177,7 +191,7 @@ def as_ics(events, name, words, key):
             day = date.fromisoformat(e["start"])
             when = [f"DTSTART;VALUE=DATE:{day:%Y%m%d}", f"DTEND;VALUE=DATE:{day + timedelta(days=1):%Y%m%d}"]
         else:
-            when = [f"DTSTART:{utc(e['start'])}", f"DTEND:{utc((datetime.fromisoformat(e['start']) + timedelta(minutes=15)).isoformat())}"]
+            when = [f"DTSTART:{utc(e['start'])}", f"DTEND:{utc(e.get('end') or (datetime.fromisoformat(e['start']) + timedelta(minutes=15)).isoformat())}"]
         rows += ["BEGIN:VEVENT", f"UID:{e['id']}@sonda.network", f"DTSTAMP:{utc(e['changed'])}", f"LAST-MODIFIED:{utc(e['changed'])}", *when, f"SUMMARY:{clean(e['title'])}",
                  f"DESCRIPTION:{clean(e['text'])}\\n{e['url']}", f"URL:{e['url']}", f"CATEGORIES:{e['cluster']}", "TRANSP:TRANSPARENT", "END:VEVENT"]
     return "\r\n".join(map(fold, [*rows, "END:VCALENDAR", ""]))
@@ -200,12 +214,15 @@ def build(data_dir, now, known):
     events.sort(key=lambda e: (e["start"], e["id"]))
     epochs = from_epochs(summaries["mainnet-beta"]) if summaries["mainnet-beta"] else []
     stamp = now.isoformat(timespec="seconds")
-    state = stamped([*events, *epochs], known, stamp)
+    providers = {s: (name, sorted(rows, key=lambda e: (e["start"], e["id"]))) for s, (name, rows) in from_providers(read("notices", "notices.json").get("notices") or ()).items()}
+    state = stamped([*events, *epochs, *(e for _, rows in providers.values() for e in rows)], known, stamp)
     words = "Releases, new rules and the days that a validator operator should know. From sonda.network, updated every hour."
     files = {"calendar": as_ics(events, "Solana: what comes next", words, "calendar.ics"),
              "calendar/epochs": as_ics(epochs, "Solana epochs", "When the next epochs of mainnet begin, estimated from the pace of the last 24 hours.", "calendar/epochs.ics")}
     for cluster, name in CLUSTERS.items():
         files[f"calendar/{cluster}"] = as_ics([e for e in events if e["cluster"] == cluster], f"Solana {name.lower()}: what comes next", words, f"calendar/{cluster}.ics")
+    for s, (name, rows) in providers.items():
+        files[f"calendar/providers/{s}"] = as_ics(rows, f"{name}: announced work", f"What {name} has announced on its status page, read by sonda.network every hour.", f"calendar/providers/{s}.ics")
     return files, {"meta": {"updated": stamp, "format": 1}, "events": events}, state
 
 

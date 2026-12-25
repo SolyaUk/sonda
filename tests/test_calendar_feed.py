@@ -81,3 +81,14 @@ def test_long_lines_are_not_cut_within_a_letter():
     text = "DESCRIPTION:" + "São Paulo, Šiauliai; " * 20
     folded = calendar_feed.fold(text)
     assert all(len(x.encode()) <= 75 for x in folded.split("\r\n")) and folded.replace("\r\n ", "") == text
+
+
+def test_the_work_of_a_provider_has_its_own_calendar(tmp_path):
+    work = {"id": "x1", "provider": "Latitude.sh", "kind": "maintenance", "state": "ahead", "part": "site", "title": "Tokyo - Border Layer", "from": "2026-12-28T14:00+00:00", "to": "2026-12-28T20:00+00:00",
+            "cities": [{"city": "Tokyo", "country_code": "JP"}], "url": "https://status.latitude.sh/incidents/x1"}
+    (tmp_path / "notices").mkdir()
+    (tmp_path / "notices" / "notices.json").write_text(json.dumps({"notices": [work, {**work, "id": "x2", "part": "service"}, {**work, "id": "x3", "kind": "incident", "to": None}]}))
+    files, doc, _ = calendar_feed.build(tmp_path, datetime(2026, 12, 26, tzinfo=timezone.utc), {})
+    text = "\n".join(unfolded(files["calendar/providers/latitude-sh"]))
+    assert text.count("BEGIN:VEVENT") == 1 and "DTSTART:20261228T140000Z" in text and "DTEND:20261228T200000Z" in text and "SUMMARY:Tokyo - Border Layer" in text
+    assert "Announced by Latitude.sh for Tokyo." in text and not doc["events"] and "x1" not in files["calendar"]                # not in the calendar of the network

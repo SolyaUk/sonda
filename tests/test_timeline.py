@@ -107,6 +107,19 @@ def test_what_an_operator_wants_to_know_in_time():
     assert not timeline.warnings([{**late, "ticket": {**late["ticket"], "topped_up": 1}}], None, None)                        # somebody looks after it
 
 
+def test_what_the_provider_has_announced():
+    at = lambda vote, city, country="NL", provider="TeraSwitch", **more: {"vote_account": vote, "geolocation": {"provider": provider, "country_code": country, "city": city, "metro": None}, **more}
+    here = [at("a", "Amsterdam"), at("b", "Amsterdam", provider="OVHcloud"), at("c", "Tokyo", "JP"), at("dark", "Amsterdam", delinquent=True)]
+    work = {"id": "x1", "provider": "TeraSwitch", "kind": "maintenance", "state": "ahead", "part": "site", "title": "AMS3 - Network Maintenance", "from": "2026-12-28T14:00+00:00", "to": "2026-12-28T20:00+00:00",
+            "cities": [{"city": "Amsterdam", "country_code": "NL"}]}
+    told = lambda *notices: timeline.warnings(here, None, None, notices, "2026-12-26")
+    assert told(work) == {"a": {"work x1 2026-12-28T14:00+00:00": "TeraSwitch has announced work in Amsterdam for 28 December, 14:00 to 20:00 UTC: AMS3 - Network Maintenance"}}
+    assert not told({**work, "part": "rack"}) and not told({**work, "part": "service"}) and not told({**work, "cities": []}) and not told({**work, "state": "over"})
+    assert not told({**work, "from": "2027-01-20T14:00+00:00"})                                                              # too early to say
+    assert set(told({**work, "kind": "incident", "state": "now", "cities": [], "part": "service", "warning": "Change your passwords"})) == {"a", "c"}
+    assert timeline.span_of_time("2027-01-05T21:30+00:00", "2027-01-06T05:30+00:00") == "5 January, 21:30, to 6 January, 05:30 UTC"
+
+
 def test_a_warning_is_given_once():
     notes = {}
     for epoch in range(1000, 1007):

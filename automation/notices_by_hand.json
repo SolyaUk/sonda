@@ -1,0 +1,10 @@
+{
+ "a723910e3e094c11b727e16b53f2265f": {
+  "from": "2026-12-07T15:16+00:00",
+  "title": "Break-in at the provider, its platform is being rebuilt",
+  "part": "service",
+  "url": "https://status.latitude.sh/incidents/a723910e3e094c11b727e16b53f2265f",
+  "note": "Servers that run already go on running. New servers cannot be ordered automatically.",
+  "warning": "After a break-in on 7 December Latitude.sh asks all its customers to change root passwords, check SSH keys and replace the secrets kept on their servers"
+ }
+}
