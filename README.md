@@ -695,7 +695,7 @@ data.sonda.network/
 │   │   ├── validators.json          ~1.9 MB (~690 validators)
 │   │   ├── rpc.json                 ~130 KB
 │   │   ├── infrastructure.json      ~160 KB (DZ, BAM, Jito, Harmonic)
-│   │   ├── cards.json               ~135 KB, a few fields of every validator, for previews and widgets
+│   │   ├── cards.json               ~180 KB, a few fields of every validator, for previews and widgets
 │   │   ├── snapshots.json           ~5 to 40 KB, every ten minutes: how to join the cluster, who gives a snapshot
 │   │   ├── jito.json                ~115 KB, mainnet only: who keeps a place in the Jito pool, and the way in
 │   │   └── jagpool.json             ~25 KB, mainnet only: the validators of JagPool, where each stands and how that is known

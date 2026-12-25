@@ -31,10 +31,17 @@ def test_the_fields_of_a_card_never_change_their_place():
     """Others read this file by position: a new field goes to the end."""
     assert " ".join(split_snapshot.CARD_FIELDS).startswith(
         "vote identity name logo_v city country_code provider stake_sol stake_rank stake_pct delinquent commission_pct mev_commission_pct shared_fate_pct online_90d_pct "
-        "missed_votes_pct checks_passed checks_failed ticket_epochs metro upgrades_missed kept_pct apy_pct commission_next_pct commission_from_epoch net_sol")
+        "missed_votes_pct checks_passed checks_failed ticket_epochs metro upgrades_missed kept_pct apy_pct commission_next_pct commission_from_epoch net_sol lat lon basis")
 
 
 def test_what_is_announced_and_what_is_earned():
     table = split_snapshot.cards([record("a", 5, commission_ahead={"from_pct": 0, "to_pct": 95, "from_epoch": 1125, "pays": [0, 95, 95]}, earnings={"net_sol": 1.117}), record("b", 4)], {})
     a, b = (dict(zip(table["fields"], row)) for row in table["rows"])
     assert (a["commission_next_pct"], a["commission_from_epoch"], a["net_sol"]) == (95, 1125, 1.117) and (b["commission_next_pct"], b["net_sol"]) == (None, None)
+
+
+def test_where_it_stands():
+    place = {"city": "Hong Kong", "country_code": "HK", "provider": "Latitude.sh", "latitude": 22.2783, "longitude": 114.175, "basis": "ping"}
+    table = split_snapshot.cards([record("a", 5, geolocation=place), record("b", 4)], {})
+    a, b = (dict(zip(table["fields"], row)) for row in table["rows"])
+    assert (a["lat"], a["lon"], a["basis"]) == (22.2783, 114.175, "ping") and (b["lat"], b["lon"], b["basis"]) == (None, None, None)
