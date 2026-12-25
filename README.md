@@ -126,7 +126,7 @@ Published per validator (`shared_fate`, `uptime`, `commission_record`, `checks`)
 | **Trillium** | Client types, vote latency, slot duration, SFDP status |
 | **Endpoints** | 90+ infrastructure endpoints with per-service reachability checks |
 | **Stake pools** | Ranks and stake in Jito, xSHIN, SOL Strategies, JPool and JagPool, the pool's own reasons, number of funded places. Scores and shares of Jito come from the account of its steward program on chain |
-| **Outlook for the Jito pool** | The rules of the steward applied to the same accounts by SONDA: which of them a validator would fail, its rank and whether it would have a place if the next scoring ran today. The last scoring is repeated as a test, and the outlook is published only while at least 98% of the scores come out the same as on chain |
+| **Outlook for the Jito pool** | The rules of the steward applied to the same accounts by SONDA, every six hours: who keeps a place at the next scoring if everybody goes on as now, what the last place takes now, took in the past epochs and will take, and for everybody without a place the smallest change that gives one, with the epoch in which it does. The last scoring is repeated every time, and the outlook is published only while at least 98% of its scores come out the same as on chain; a forecast made as many epochs before it is compared with what came |
 | **Validator age** | Epochs with vote credits, counted the way Jito does it (JIP-25) from on-chain ValidatorHistory |
 | **Protocol** | Consensus mode, feature gates, BLS pubkeys, genesis hash, rollback detection, cluster status from every configured RPC |
 
@@ -506,7 +506,8 @@ data.sonda.network/
 │   │   ├── validators.json          ~1.9 MB (~690 validators)
 │   │   ├── rpc.json                 ~130 KB
 │   │   ├── infrastructure.json      ~160 KB (DZ, BAM, Jito, Harmonic)
-│   │   └── cards.json               ~135 KB, a few fields of every validator, for previews and widgets
+│   │   ├── cards.json               ~135 KB, a few fields of every validator, for previews and widgets
+│   │   └── jito.json                ~115 KB, mainnet only: who keeps a place in the Jito pool, and the way in
 │   ├── testnet/
 │   ├── devnet/
 │   └── alpenglow-community/

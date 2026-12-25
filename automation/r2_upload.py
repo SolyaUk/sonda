@@ -44,6 +44,7 @@ CURRENT_FILES = [
     "rpc.json",
     "infrastructure.json",
 ]
+MAINNET_FILES = ["jito.json"]
 
 
 def load_config(config_path: str) -> dict:
@@ -136,7 +137,7 @@ def upload_cluster(s3, cfg: dict, cluster: str, dry_run: bool = False) -> dict:
 
     ok = failed = skipped = 0
 
-    for filename in CURRENT_FILES:
+    for filename in CURRENT_FILES + [f for f in MAINNET_FILES if (local_dir / f).exists()]:
         local_path = local_dir / filename
         r2_key = f"current/{cluster}/{filename}"
         result = upload_file(s3, bucket, local_path, r2_key, dry_run)

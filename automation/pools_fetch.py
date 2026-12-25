@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-pools_fetch.py - performance stake pool ranks and pool stake for SONDA (v1.5, 2026-12-25)
+pools_fetch.py - performance stake pool ranks and pool stake for SONDA (v1.6, 2026-12-25)
 
 Writes <paths.data_dir>/pools_cache.json, which the analyzer (v3.13 step 3)
 glues onto validator records as `pool_ranks` and into `metrics.pools`.
@@ -12,9 +12,9 @@ Sources (mainnet only):
                 ValidatorList (both read in one call). Scored once a cycle,
                 every ten epochs. Rank = position by (score desc, raw_score
                 desc); eligible = score > 0.
-  check         why a score is zero, and what the next scoring of Jito would say
-                if it ran today: steward_rules.py on the ValidatorHistory
-                accounts of all validators, once an epoch.
+  check         why a score is zero, what the next scoring of Jito will say and
+                what a validator can change: steward_rules.py on the
+                ValidatorHistory accounts of all validators, every six hours.
   shinobi       xSHIN pool files https://xshin.fi/data/pool/<ts>/pool.bin,
                 non_pool_voters.bin, overview.bin (bincode, versions 0..3;
                 layout ported from 1000xsh/xshin-data xshin.js, version 3 from
@@ -133,6 +133,7 @@ STEWARD_LAYOUT = {   # offset inside Parameters (repr(C)), struct format
     "epoch_credits_range": (2, "<H"), "num_delegation_validators": (32, "<I"),
     "num_epochs_between_scoring": (72, "<Q"), "minimum_stake_lamports": (80, "<Q"), "minimum_voting_epochs": (88, "<Q"),
 }
+CHECK_EVERY_S = 6 * 3600   # v1.6: settings change during an epoch; before a scoring eight validators a day cut their MEV commission
 POOL_DUST_SOL = 1.5    # v1.2: up to this much a pool only keeps the stake account open (same limit in the analyzer)
 VL_HEADER = 5          # account_type u8 + max_validators u32
 VL_ENTRY = 73
@@ -508,7 +509,7 @@ def fetch_check(jito, force, rpc, epoch, others, kept):
     """v1.4: the rules of the steward applied by us, see steward_rules.py. others: validators outside the pool.
     kept gets the accounts that were read: {"raws": {vote: ValidatorHistory}, "cluster": ClusterHistory}."""
     prev = jito.get("check") or {}
-    if (prev.get("epoch"), prev.get("cycle")) == (epoch, jito["source_epoch"]) and not force:
+    if (prev.get("epoch"), prev.get("cycle")) == (epoch, jito["source_epoch"]) and time.time() - prev.get("at", 0) < CHECK_EVERY_S and not force:
         return prev
     listed = list(jito["ranked"]) + jito["listed_later"]
     raws = {}
@@ -519,10 +520,24 @@ def fetch_check(jito, force, rpc, epoch, others, kept):
     kept.update(raws=raws, cluster=cluster)
     cycle = {"epoch": jito["source_epoch"], "next_cycle_epoch": jito["next_cycle_epoch"], "listed": listed,
              "validators": {v: (e["score"], e["raw_score"], e["in_set"]) for v, e in jito["ranked"].items()}}
-    out = steward_rules.check(histories, steward_rules.read_cluster(cluster), steward_rules.read_rules(config), cycle, epoch)
+    rules = steward_rules.read_rules(config)
+    out = steward_rules.check(histories, steward_rules.read_cluster(cluster), rules, cycle, epoch)
+    out["at"] = int(time.time())
+    if out["next"]:
+        out["next"]["scoring_at"] = moment(validator_series.epoch_starts(cluster), epoch, cycle["next_cycle_epoch"] + rules["scoring_progress"])
     logger.info(f"check: {len(histories)} accounts, {out['match_pct']}% of {out['compared']} scores of epoch {out['cycle']} came out the same"
-                + (f"; today {out['next']['eligible']} would pass for {out['next']['places']} places" if out["next"] else ", no outlook"))
+                + (f"; today {out['next']['eligible']} would pass for {out['next']['places']} places, a forecast like this one was right about "
+                   f"{out['next']['at_scoring']['tried']['right']} of {out['next']['at_scoring']['tried']['of']} last time" if out["next"] else ", no outlook"))
     return out
+
+
+def moment(starts, epoch, target):
+    """Unix time of `target`, an epoch with a fraction, at the pace of the last five epochs. None when it is not known."""
+    known = [e for e in range(epoch - 5, epoch + 1) if e in starts]
+    if len(known) < 2:
+        return None
+    first, last = known[0], known[-1]
+    return round(starts[last] + (target - last) * (starts[last] - starts[first]) / (last - first))
 
 
 def shinobi_status(in_pool, target, reasons):

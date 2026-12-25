@@ -10,6 +10,7 @@ Output structure (mirrors R2 bucket):
     network_summary.json   — meta + metrics (no records)
     validators.json        — validator/validator-hidden/validator-inactive + co-hosted
     cards.json             - the same validators in a few fields, for link previews and widgets
+    jito.json              - mainnet: who keeps a place in the pool of Jito and what the others can change
     rpc.json               — rpc nodes
     infrastructure.json    — jito-*/harmonic-*/solana-*/dz-device
 
@@ -88,7 +89,7 @@ def split_snapshot(snapshot_path: str, data_dir: str) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     # --- network_summary.json: everything except records ---
-    summary = {k: v for k, v in snap.items() if k != "records"}
+    summary = {k: v for k, v in snap.items() if k not in ("records", "jito_pool")}
     summary["split_at"] = datetime.now(timezone.utc).isoformat()
 
     # --- Split records by role ---
@@ -129,6 +130,9 @@ def split_snapshot(snapshot_path: str, data_dir: str) -> dict:
             "records": infrastructure,
         },
     }
+
+    if snap.get("jito_pool"):
+        files["jito.json"] = snap["jito_pool"]
 
     written = {}
     for filename, data in files.items():

@@ -42,7 +42,7 @@ python3 geo_watch.py --ip 64.130.37.11 --at 50.11,8.68
 ### Pipeline steps (called by orchestrator)
 - **`split_snapshot.py`** — splits the full snapshot JSON (5+ MB) into
   5 smaller cluster-specific files (`network_summary.json`, `validators.json`,
-  `rpc.json`, `infrastructure.json`, `cards.json`) for frontend consumption.
+  `rpc.json`, `infrastructure.json`, `cards.json`, on mainnet `jito.json`) for frontend consumption.
 - **`r2_upload.py`** — uploads split files to Cloudflare R2 bucket
   (`sonda-data`, exposed via `data.sonda.network`).
 - **`timeseries.py`** — analyzes the snapshot against historical state
@@ -63,8 +63,9 @@ python3 geo_watch.py --ip 64.130.37.11 --at 50.11,8.68
   Jito, xSHIN, SOL Strategies, JPool and JagPool into `pools_cache.json`. What a pool keeps
   on chain is read from the chain: the scores and shares of Jito come from the
   account of its steward program, the stake of all four from their validator lists.
-  Once an epoch it also applies the rules of the steward itself
-  (**`steward_rules.py`**): why a score is zero and what the next scoring would say.
+  Every six hours it also applies the rules of the steward itself
+  (**`steward_rules.py`**): why a score is zero, who keeps a place at the next scoring,
+  and the smallest change that gives a place to the others (`jito.json`).
 - **`validator_logos.py`** - once a day. Loads the logos that validators publish in
   their validator-info, turns them into 96x96 PNG and uploads them to
   `assets/validators/`, so that a visitor's browser does not have to ask 275

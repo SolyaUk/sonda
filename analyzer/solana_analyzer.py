@@ -1,7 +1,17 @@
 #!/usr/bin/env python3
 """
-Solana Network Decentralization Analyzer v3.19
+Solana Network Decentralization Analyzer v3.20
 ==============================================
+Changes in v3.20.0 (2026-12-25):
+- jito_pool, on mainnet, a file of its own (jito.json, split_snapshot.py): who
+  keeps a place in the pool of Jito at the next scoring if everybody goes on as
+  now, the last place over the past epochs and at the scorings to come, and for
+  everybody without a place the smallest change that gives one, with its epoch.
+- pool_ranks.jito.next.at_scoring {rank, place, failed} and
+  metrics.pools.pools.jito.next.at_scoring {eligible, last_place}: the short form.
+  next itself stays what a scoring today would say. The rules are applied every
+  six hours now (pools_fetch.py v1.6), so MEV commissions are newer as well.
+
 Changes in v3.19.0 (2026-12-25):
 - DoubleZero: its data API has moved to data.doublezero.xyz and puts the list of
   multicast groups on pages. The old form was expected, so the last good answer
@@ -453,7 +463,7 @@ DZ_LIST_TIMEOUT = 25
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.19.0"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.20.0"   # published in every snapshot; raise it with every change of the data
 
 CLUSTER_URLS = {
     "mainnet-beta": "https://api.mainnet-beta.solana.com",
@@ -1136,6 +1146,9 @@ AGE_ORACLE_INDEX_FILE = "validator_age_oracle_index.json"  # under --data-dir; v
 POOLS_CACHE_FILE = "pools_cache.json"
 POOLS_CACHE_MAX_AGE_S = 4 * 3600         # older than this = reported as stale in metrics.pools
 POOL_KEYS = ("jito", "shinobi", "solstrategies", "jpool_perf", "jagpool")
+# v3.20: one row of jito.json, see _jito_pool()
+JITO_FIELDS = ("vote", "name", "logo_v", "stake_sol", "pool_sol", "has_share", "commission_pct", "mev_commission_pct", "rank_today", "place_today",
+               "rank", "place", "failed", "commission_max", "mev_commission_avg", "age", "bam_epochs", "way")
 POOL_STAKE_KEY = {"jito": "jito", "shinobi": "shinobi", "solstrategies": "solstrategies", "jpool_perf": "jpool"}   # jagpool says it itself
 POOL_DUST_SOL = 1.5                      # v3.13 step 6: up to this much a pool only keeps the stake account open
 
@@ -2161,6 +2174,7 @@ class SolanaNetworkAnalyzer:
         self.pq_gates = {}                       # v3.18: gates of post-quantum signatures, see PQ_GATES
         self.votes_doc = None                    # v3.13 step 7: vote_watch.py file of this cluster
         self.tickets_doc = None                  # v3.19: ticket_watch.py file of this cluster
+        self.jito_check = None                   # v3.20: the rules of the Jito steward applied by us (mainnet)
         self.records: List[NodeInfo] = []
         self.all_ips: Set[str] = set()
         self.ip_to_records: Dict[str, List[NodeInfo]] = defaultdict(list)
@@ -3820,7 +3834,7 @@ class SolanaNetworkAnalyzer:
         when it is in no pool, and stays null when the cache is missing or
         unreadable (then metrics.pools is null too). Non-critical.
         """
-        self.pools_meta = None
+        self.pools_meta = self.jito_check = None
         if self.cluster != "mainnet-beta":
             return
         if not self.data_dir:
@@ -3877,8 +3891,10 @@ class SolanaNetworkAnalyzer:
                     else:
                         d["failed"] = [] if e.get("eligible") else \
                             (check.get("failed") or {}).get(r.vote_account) if check.get("cycle") == p.get("source_epoch") else None
-                if then:
-                    d["next"] = then
+                if then:                                                # v3.20: all of the forecast is in jito.json
+                    d["next"] = {k: v for k, v in then.items() if k not in ("at_scoring", "way")}
+                    if then.get("at_scoring"):
+                        d["next"]["at_scoring"] = {k: then["at_scoring"][k] for k in ("rank", "place", "failed")}
                 if pool == "shinobi" and e:
                     d["in_pool"] = e.get("in_pool"); d["pool_rank"] = e.get("pool_rank")
                     d["noneligibility"] = e.get("noneligibility") or []
@@ -3918,8 +3934,11 @@ class SolanaNetworkAnalyzer:
             if pool == "jito" and p.get("steward"):
                 meta[pool]["steward"] = {k: v for k, v in p["steward"].items() if k != "updated"}
             if pool == "jito":                                          # v3.18
-                meta[pool]["next"] = {**{k: v for k, v in outlook.items() if k != "validators"}, "as_of_epoch": check["epoch"],
+                meta[pool]["next"] = {**{k: v for k, v in outlook.items() if k not in ("validators", "at_scoring")}, "as_of_epoch": check["epoch"],
                                       "match_pct": check["match_pct"], "compared": check["compared"]} if outlook else None
+                if (outlook or {}).get("at_scoring"):                   # v3.20
+                    meta[pool]["next"]["at_scoring"] = {k: outlook["at_scoring"][k] for k in ("eligible", "last_place")}
+                self.jito_check = {**check, "next": outlook, "pool": meta[pool], "since": p.get("source_epoch")}
             if pool == "shinobi":                                       # v3.13 step 6
                 meta[pool].update({k: p.get(k) for k in ("total_eligible", "joining", "leaving", "ranked_by")})
             if pool == "jagpool":
@@ -5644,6 +5663,36 @@ class SolanaNetworkAnalyzer:
 
         return d
 
+    def _jito_pool(self):
+        """v3.20: jito.json, who keeps a place in the pool of Jito at the next scoring and what the others can change. The
+        rules and the forecast come from pools_fetch.py (steward_rules.py). rank, place, failed and the figures behind them
+        are those of the coming scoring if everybody goes on as now, *_today those of a scoring today."""
+        check, outlook, pool = self.jito_check, self.jito_check["next"] or {}, self.jito_check["pool"]
+        ahead = outlook.get("at_scoring") or {}
+        people, rows = (outlook.get("validators") or {}) if ahead else {}, []
+        for r in self.records:
+            x = people.get(r.vote_account) if r.is_validator and r.vote_account else None
+            if not x:
+                continue
+            mine, then = (r.pool_ranks or {}).get("jito") or {}, x["at_scoring"]
+            mev = r.mev_commission
+            rows.append((r.vote_account, r.name, (r.logo or "").partition("?v=")[2] or None, round((r.activated_stake_lamports or 0) / 1e9),
+                         round(mine.get("stake_sol") or 0), bool(mine.get("in_set")), r.commission, None if mev is None else mev / 100,
+                         x["rank"], x["place"], then["rank"], then["place"], then["failed"], then["commission_max"],
+                         then["mev_commission_avg"], then["age"], then["bam_epochs"], x.get("way")))
+        rows.sort(key=lambda row: (row[10] is None, row[10], -row[3]))
+        share, place = JITO_FIELDS.index("has_share"), JITO_FIELDS.index("place")
+        count = lambda a, b: sum(row[share] == a and row[place] == b for row in rows)
+        keys = ("scoring_epoch", "scoring_at", "places", "rules")
+        return {"cluster": self.cluster, "epoch": check.get("epoch"), "checked": check.get("at"), **{k: outlook.get(k) for k in keys},
+                "last_scoring": check["since"], "shares_now": pool["places"], "pool_sol": pool["pool_stake_sol"],
+                "today": {k: outlook.get(k) for k in ("eligible", "last_place")} if rows else None,
+                "forecast": {**{k: ahead[k] for k in ("eligible", "last_place", "later")}, "keep": count(True, True), "lose": count(True, False),
+                             "come": count(False, True)} if rows else None,
+                "history": ahead.get("history"), "tried": ahead.get("tried"),
+                "proof": {"scoring_epoch": check.get("cycle"), "compared": check.get("compared"), "match_pct": check.get("match_pct")},
+                "fields": JITO_FIELDS, "rows": rows}
+
     def export_data(self, output_file=None):
         # All known roles — always present in record_counts (0 if absent)
         ALL_ROLES = [
@@ -5678,6 +5727,8 @@ class SolanaNetworkAnalyzer:
             "records": records_data,
             "metrics": self.calculate_metrics(),
         }
+        if self.jito_check:
+            full["jito_pool"] = self._jito_pool()
         out = json.dumps(full, indent=2, ensure_ascii=False)
         if output_file:
             with open(output_file, "w") as f: f.write(out)
