@@ -42,10 +42,14 @@ output, uploads to R2, sends Telegram alerts.
   **`earnings.py`** with `earnings.json`: does a validator pay for its admission ticket. What the chain says about that is
   kept by `validator_series.py` in `sonda_data/series/paid.json`.
 
+- **`pace_watch.py`** - how fast mainnet and testnet run, and how much longer a turn lasts when its leader stands far from
+  most of the stake. It asks one block in 200 for its time, eight small requests in two minutes, keeps every epoch in
+  `sonda_data/watch/pace/<cluster>/` (170 KB) and publishes `epochs/<cluster>/pace.json` itself.
+
 They write to `sonda_data/watch/`; the analyzer adds the numbers to the snapshot.
 A failure there never stops the workers. `watch: false` in a cluster's config
-turns all but `geo_watch.py` off for it, `geo_watch: false`, `snapshot_watch: false` and
-`source_watch: false` at the top level these three. The first ones can be run by hand and then write nothing:
+turns all but `geo_watch.py` off for it, `geo_watch: false`, `snapshot_watch: false`,
+`source_watch: false` and `pace_watch: false` at the top level these four. The first ones can be run by hand and then write nothing:
 
 ```bash
 python3 vote_watch.py --config config.yaml --cluster testnet --minutes 3

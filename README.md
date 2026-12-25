@@ -256,6 +256,21 @@ Vote credits are lamports now and only repeat the stake. The number of votes can
 
 The method and how it was checked: [`automation/vote_watch.py`](automation/vote_watch.py), [`automation/ticket_watch.py`](automation/ticket_watch.py), [`automation/pq_watch.py`](automation/pq_watch.py).
 
+### What the way costs
+
+Under Alpenglow a leader may begin when validators with 60% of the stake have signed the block before its own, and three quarters of the stake stand in Europe. So the chain waits longer when its leader is far from there. How long, the chain can say itself: one block in 200 is asked in which second it was made, the schedule says who led the turns in between, and an epoch gives 2,160 such equations. Epochs 1123 and 1124, 24 to 26 December 2026, places compared on the same software:
+
+| A turn led from | is longer by | |
+|---|---|---|
+| North America | 55 ms (44 to 66) | than a turn led from Europe |
+| Asia | 148 ms (135 to 161) | |
+| Amsterdam, London, New York, Chicago | 20, 32, 36, 51 ms | than one led from Frankfurt |
+| Singapore, Hong Kong, Tokyo | 150, 171, 175 ms | |
+
+A turn is four blocks and lasts 866 ms on average. All together this takes 2.7% of the time of the chain (2.4 to 2.9), against a chain with all its leaders in Europe: that is the price of a network that does not stand in one place. The leader itself pays nothing: a move out of Europe costs no votes, and blocks are not skipped more often after a distant leader. The Solana Foundation measured the [first block of a turn](https://solana.com/news/lowering-slot-time-and-validators-economic) in the summer, before Alpenglow: 28 ms late when the leader before stood within 500 km, 122 ms beyond 8,000 km.
+
+The feature gate `Alpenglow fast leader handover` lets a leader begin before the signatures have arrived, and most of this should go away. SONDA measures it every epoch, on mainnet and testnet, so the difference will be seen: `epochs/<cluster>/pace.json`. The method: [`automation/pace_watch.py`](automation/pace_watch.py).
+
 ### Joining a cluster
 
 A node that starts takes a snapshot of all accounts from another node. What its operator has to know for that changes without notice, so SONDA asks every ten minutes, with the same question that a starting node asks (`HEAD /snapshot.tar.bz2`), and downloads nothing. `current/<cluster>/snapshots.json` has the answers:
@@ -368,6 +383,7 @@ sonda/
 │   ├── cloud_regions.py            In which region Amazon and Google keep an address, by their own lists
 │   ├── snapshot_watch.py           How to join a cluster today: shred version, who gives a snapshot
 │   ├── source_watch.py             How much of the stake the Foundation and the pools gave since May 2024
+│   ├── pace_watch.py               How fast the chain runs, and what the way between its leaders costs
 │   ├── pools_fetch.py              Stake pool ranks and on-chain pool stake
 │   ├── validator_series.py         Stake and performance of every validator, epoch by epoch, from the chain
 │   ├── after_move.py               What validators earned before and after every move since May 2024
@@ -796,6 +812,7 @@ data.sonda.network/
 │   │   ├── week.json                ~20 KB, mainnet only: what has changed in the last seven days
 │   │   ├── weeks/{year}-W{nn}.json  The same for every week from Monday to Monday since 27 April 2026; index.json is the list
 │   │   ├── halts.json               Times when the cluster made no blocks, since April 2026, and when mainnet skipped many
+│   │   ├── pace.json                ~4 KB, mainnet and testnet: the time of a slot by epoch, and how much longer a turn lasts far from the stake
 │   │   ├── endpoints.json           ~35 KB, availability of public endpoints by day, and their outages
 │   │   ├── timeline/{vote}.json     ~3 KB, mainnet only: what has happened to a validator since May 2024, one line for each event
 │   │   ├── series/{vote}.json       ~10 KB, stake, performance, commissions and places of a validator since May 2024

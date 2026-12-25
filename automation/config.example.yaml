@@ -67,6 +67,7 @@ api_keys:
 
 # geo_watch: false        # turns the check of locations by ping off
 # snapshot_watch: false   # does not ask other nodes whether they give a snapshot
+# pace_watch: false       # does not measure how fast the chain runs
 
 r2:
   # Cloudflare R2 — public storage for SONDA data

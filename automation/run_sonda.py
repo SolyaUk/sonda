@@ -874,8 +874,10 @@ def _start_watchers(config: dict, notifier, shutdown: threading.Event) -> list:
     the answer itself.
     source_watch.py (v6.16) fetches how much the Foundation and the pools gave in the epochs
     that we have missed, and publishes it epoch by epoch.
+    pace_watch.py (v6.19) reads the time of one block in 200 on mainnet and testnet: how fast the
+    chain runs, and how much longer a turn lasts when its leader stands far from most of the stake.
     `watch: false` in a cluster's config turns all but geo_watch.py off for it,
-    `geo_watch: false`, `snapshot_watch: false` and `source_watch: false` at the top level these three.
+    `geo_watch: false`, `snapshot_watch: false`, `source_watch: false` and `pace_watch: false` at the top level these four.
     """
     out, watched, chains = [], [], {}
     clusters_cfg, paths = config.get("clusters") or {}, config.get("paths") or {}
@@ -884,6 +886,7 @@ def _start_watchers(config: dict, notifier, shutdown: threading.Event) -> list:
         from pq_watch import PqWatch, FEATURES
         from geo_watch import GeoWatch, Globalping
         from ticket_watch import TicketWatch
+        from pace_watch import CLUSTERS, PaceWatch, count_and_publish
         for cluster, c in clusters_cfg.items():
             urls = c.get("rpc_urls") or [c.get("rpc_url")]
             urls = [urls] if isinstance(urls, str) else [u for u in urls if u]
@@ -896,6 +899,8 @@ def _start_watchers(config: dict, notifier, shutdown: threading.Event) -> list:
             out.append(TicketWatch(cluster, urls, paths["data_dir"], shutdown))
             if cluster in FEATURES:
                 out.append(PqWatch(cluster, urls, paths["data_dir"], shutdown))
+            if cluster in CLUSTERS and config.get("pace_watch", True):
+                out.append(PaceWatch(cluster, urls, paths["data_dir"], shutdown, after=count_and_publish(config.get("_config_path"))))
         if watched and config.get("geo_watch", True):
             token = (config.get("api_keys") or {}).get("globalping_token")
             out.append(GeoWatch(watched, paths["data_dir"], shutdown, api=Globalping(shutdown, token), report=notifier.send_note))
