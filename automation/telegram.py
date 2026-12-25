@@ -5,9 +5,8 @@ telegram.py
 SONDA Telegram bots — debug (private) and public events channel.
 
 Design philosophy:
-- Event detection lives in timeseries.py (diffs against current_state).
-  telegram.py consumes already-detected events and decides what gets sent
-  to which bot.
+- What the public channel is told, and when, is decided in network_events.py.
+  telegram.py sends it, and keeps the private bot informed about the service.
 - First cycle after startup emits NO alerts. The DB is populating and
   everything would look "new". We write a flag to mark startup done after
   the first record, and from the second cycle onward alerts flow normally.
@@ -28,17 +27,8 @@ Bot structure:
     - Tweet draft: after each epoch change, ready to copy-paste
 
   Bot 2 (public channel "SONDA Network Events"):
-    - Category A (incidents, immediate):
-        endpoint down (>=2 missing_cycles) / recovered (with duration)
-        DC mass outage (ASN+city >=70% affected, min 5 validators)
-        BAM region disappeared / new region
-        cluster-level spike (skip rate, delinquent stake)
-        Solana public RPC unreachable (3+ cycles)
-    - Category B (milestones, on threshold crossing):
-        DZ/BAM/Rakurai/Firedancer stake % thresholds (up or down)
-        superminority size changes (any delta)
-    - Category C (epoch summaries):
-        rich message with validator deltas, infra shifts, concentration
+    - One message when something begins, one when it is over, one per epoch:
+      see network_events.py
 
 Usage as library:
   from telegram import Notifier
@@ -57,13 +47,15 @@ Usage CLI (for testing):
 import argparse
 import json
 import logging
-import os
 import subprocess
 import time
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 import requests
+
+from network_events import NetworkEvents
+from timeseries import FIREDANCER_FAMILY
 
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
@@ -226,6 +218,9 @@ class Notifier:
         logs_dir.mkdir(parents=True, exist_ok=True)
         self.state_path = logs_dir / self.STATE_FILENAME
         self.state = self._load_state()
+        data_dir = (config.get("paths") or {}).get("data_dir") or logs_dir
+        self.events = NetworkEvents(Path(data_dir) / "network_events.json", send=lambda text: self.public_bot.send(text),
+                                    tell=lambda text: self.debug_bot.send(text), firedancer=FIREDANCER_FAMILY)
 
     # -- state persistence ---------------------------------------------------
 
@@ -239,10 +234,6 @@ class Notifier:
             "startup_cycles_done": {},  # per-cluster bool: "first cycle processed"
             "consecutive_failures": {},
             "last_daily_summary": None,
-            # Per-endpoint last alert: "{cluster}:{name}:{kind}" -> event_ts (ISO).
-            # Prevents re-sending the same transition when it falls inside the
-            # 3-minute sliding window on subsequent cycles.
-            "endpoint_alerts": {},
         }
 
     def _save_state(self):
@@ -256,78 +247,6 @@ class Notifier:
 
     def _mark_first_cycle_done(self, cluster: str):
         self.state.setdefault("startup_cycles_done", {})[cluster] = True
-        self._save_state()
-
-    # -- endpoint alert dedup & flap suppression ----------------------------
-
-    def _endpoint_alert_key(self, cluster: str, name: str, kind: str) -> str:
-        """State key for the last time we alerted about a specific event kind
-        on a specific endpoint. kind = 'down' | 'recovered'."""
-        return f"{cluster}:{name}:{kind}"
-
-    def _should_send_endpoint_event(self, cluster: str, event: dict,
-                                     flap_threshold_seconds: int) -> bool:
-        """Decide whether to actually emit an alert for this endpoint event.
-
-        Returns False if:
-          - We already alerted for this (cluster, name, kind, ts) combo.
-            get_recent_endpoint_changes uses a 3-minute sliding window, so
-            without dedup the same transition gets re-emitted on each cycle
-            until it rolls out of the window.
-          - The event is a recovery whose preceding downtime was shorter than
-            flap_threshold_seconds (i.e. a brief API flap, not a real outage).
-        """
-        name = event.get("name") or ""
-        went_to = event.get("to")
-        ev_ts = event.get("ts")
-        if not name or went_to is None:
-            return False
-
-        kind = "down" if went_to == 0 else "recovered"
-        key = self._endpoint_alert_key(cluster, name, kind)
-        last_ts = self.state.get("endpoint_alerts", {}).get(key)
-
-        # Already emitted this exact transition? Skip.
-        if last_ts and last_ts == ev_ts:
-            return False
-
-        # Flap suppression for recoveries: if the preceding outage was short,
-        # the "recovery" is noise. Don't send it.
-        if kind == "recovered":
-            try:
-                outage = self.ts.get_endpoint_downtime(cluster, name)
-                if outage and outage.get("duration_seconds") is not None:
-                    if outage["duration_seconds"] < flap_threshold_seconds:
-                        logger.info(
-                            f"[{cluster}] suppressing flap recovery for {name} "
-                            f"(down {outage['duration_seconds']}s < "
-                            f"{flap_threshold_seconds}s threshold)"
-                        )
-                        return False
-            except Exception as e:
-                logger.debug(f"flap check failed for {name}: {e}")
-
-        return True
-
-    def _mark_endpoint_event_sent(self, cluster: str, event: dict):
-        """Record that we sent this endpoint event so we don't re-send."""
-        name = event.get("name") or ""
-        went_to = event.get("to")
-        ev_ts = event.get("ts")
-        if not name or went_to is None or not ev_ts:
-            return
-        kind = "down" if went_to == 0 else "recovered"
-        key = self._endpoint_alert_key(cluster, name, kind)
-        alerts = self.state.setdefault("endpoint_alerts", {})
-        alerts[key] = ev_ts
-        # Bound state size: prune entries older than 24h
-        try:
-            cutoff = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
-            to_drop = [k for k, v in alerts.items() if v and v < cutoff]
-            for k in to_drop:
-                del alerts[k]
-        except Exception:
-            pass
         self._save_state()
 
     # -- startup / shutdown / errors ----------------------------------------
@@ -521,13 +440,7 @@ class Notifier:
 
         Returns a summary dict of what was sent (for logging).
         """
-        sent = {
-            "endpoint_events": 0,
-            "incidents": 0,
-            "milestones": 0,
-            "epoch_summary": False,
-            "tweet_draft": False,
-        }
+        sent = {"events": 0, "tweet_draft": False}
 
         # First cycle after startup — populate DB silently, no alerts
         if not self._first_cycle_done(cluster):
@@ -535,77 +448,11 @@ class Notifier:
             self._mark_first_cycle_done(cluster)
             return sent
 
-        is_public = cluster in self.public_clusters
-        self._note_sources(cluster, (snapshot.get("metrics") or {}).get("sources") or {})
-        self._note_gates(cluster, snapshot)
-        self._note_networks(cluster, snapshot)
-
-        # Clear error counter — we got a successful snapshot
-        # (Success of record_snapshot is implicit here; stage errors are
-        # separately tracked via send_error/clear_error)
-
-        # --- Category A: incidents ---
-        # Endpoint alerting has two modes selected via config.endpoint_alerts.mode:
-        #
-        #   mode "state_based" (default): rolling-window health states
-        #     (healthy/degraded/down). Alerts only fire on STATE TRANSITIONS,
-        #     so flappy endpoints don't spam — a 1-min blip in a 30-min window
-        #     barely budges uptime%.
-        #
-        #   mode "realtime": every reachable→unreachable transition alerts
-        #     immediately (with dedup + short-flap recovery suppression).
-        #     Use this when DC outages or per-cycle visibility matter more
-        #     than noise reduction.
-        #
-        # DC incidents always run real-time — they're not endpoint-flap noise.
-        ep_settings = self.ts_settings_endpoint_alerts()
-        ep_mode = ep_settings.get("mode", "state_based")
-
-        if ep_mode == "realtime":
-            # Legacy behavior: alert on every transition with dedup + flap suppression
-            FLAP_THRESHOLD_SECONDS = 30
-            ep_events = self.ts.get_recent_endpoint_changes(cluster, minutes=3)
-            for ev in ep_events:
-                if not self._should_send_endpoint_event(cluster, ev, FLAP_THRESHOLD_SECONDS):
-                    continue
-                sent["endpoint_events"] += 1
-                if is_public:
-                    self._send_endpoint_event(cluster, ev, snapshot)
-                self._mark_endpoint_event_sent(cluster, ev)
-        else:
-            # state_based: emit only when health state actually transitions.
-            health_changes = self.ts.detect_endpoint_health_changes(cluster, self.config)
-            for ch in health_changes:
-                sent["endpoint_events"] += 1
-                if is_public:
-                    self._send_health_state_change(cluster, ch)
-
-        # DC incidents (ASN+city mass outages) — always immediate
-        incidents = self.ts.detect_dc_incidents(cluster, snapshot)
-        for inc in incidents:
-            sent["incidents"] += 1
-            if is_public:
-                self._send_dc_incident(cluster, inc)
-
-        # --- Category B: milestones ---
-        milestones = self.ts.check_milestones(cluster, snapshot)
-        for m in milestones:
-            sent["milestones"] += 1
-            if is_public:
-                self._send_milestone(cluster, m, snapshot)
-
-        # Superminority change (separate from milestones — any change alerts)
-        self._maybe_send_superminority_change(cluster, snapshot, is_public)
-
-        # --- Category C: epoch summary ---
+        # A new epoch: its first snapshot goes to the database
         current_epoch = snapshot.get("epoch")
         prev_epoch = self.ts.detect_epoch_change(cluster, current_epoch)
         if prev_epoch is not None:
-            # New epoch — record snapshot, build summary, emit
             self.ts.record_epoch_snapshot(cluster, snapshot)
-            if is_public:
-                self._send_epoch_summary(cluster, current_epoch)
-                sent["epoch_summary"] = True
             # Tweet draft always goes to debug bot (user posts manually)
             self._send_tweet_draft(cluster, current_epoch)
             sent["tweet_draft"] = True
@@ -616,430 +463,21 @@ class Notifier:
                 # First epoch we see for this cluster — record it silently
                 self.ts.record_epoch_snapshot(cluster, snapshot)
 
+        # Messages come last, and a mistake in one of them must not cost the others or the epoch above
+        metrics = snapshot.get("metrics") or {}
+        for name, look in (("sources", lambda: self._note_sources(cluster, metrics.get("sources") or {})), ("gates", lambda: self._note_gates(cluster, snapshot)),
+                           ("networks", lambda: self._note_networks(cluster, snapshot)),
+                           ("events", lambda: self.events.cycle(cluster, snapshot, time.time()) if cluster in self.public_clusters else 0)):
+            try:
+                result = look()
+                if name == "events":
+                    sent["events"] = result
+            except Exception as e:
+                logger.warning(f"[{cluster}] messages, {name}: {type(e).__name__}: {e}")
+
         return sent
 
-    # -- individual event senders -------------------------------------------
-
-    def ts_settings_endpoint_alerts(self) -> dict:
-        """Return effective endpoint_alerts settings, defaults filled in.
-        Cached on the Notifier so we don't re-merge per-cycle."""
-        cached = getattr(self, "_ep_settings_cache", None)
-        if cached is not None:
-            return cached
-        try:
-            from timeseries import get_endpoint_alert_settings
-            settings = get_endpoint_alert_settings(self.config)
-        except Exception:
-            settings = {"mode": "state_based"}
-        self._ep_settings_cache = settings
-        return settings
-
-    def _send_health_state_change(self, cluster: str, change: dict):
-        """state_based alert: health-state transition for one endpoint.
-
-        We compose a short label-style message similar to the realtime path,
-        but driven by the new_state (healthy/degraded/down) rather than a raw
-        reachable transition.
-        """
-        name = change.get("name") or "?"
-        service = change.get("service") or ""
-        old_state = change.get("old_state")
-        new_state = change.get("new_state")
-        uptime_pct = change.get("uptime_pct")
-        downtime_seconds = change.get("downtime_seconds")
-
-        # Same friendly name map as realtime path so wording is consistent
-        service_names = {
-            "block-engine": "Jito Block Engine",
-            "shred-receiver": "Shred receiver",
-            "ntp": "Jito NTP server",
-            "bam": "Jito BAM node",
-            "auction": "Harmonic auction",
-            "tpu-relayer": "Harmonic TPU relayer",
-            "bundles": "Harmonic bundles",
-            "rpc-official": "Solana public RPC",
-            "entrypoint": "Solana entrypoint",
-        }
-        service_display = service_names.get(service, service or "Endpoint")
-
-        # Window for context in the message
-        ep_settings = self.ts_settings_endpoint_alerts()
-        window_min = int(ep_settings.get("health_window_minutes", 30))
-
-        # Pick emoji + headline from new_state
-        # Edge transitions (degraded -> down, down -> degraded) get a
-        # combined header so users see what changed without reading
-        # both messages.
-        if new_state == "down":
-            header_emoji = "🔴"
-            verb = "down"
-        elif new_state == "degraded":
-            header_emoji = "🟡"
-            verb = "degraded"
-        elif new_state == "healthy":
-            # Different wording depending on where we came from
-            header_emoji = "🟢"
-            if old_state == "down":
-                verb = "fully recovered"
-            elif old_state == "degraded":
-                verb = "recovered"
-            else:
-                verb = "healthy"
-        else:
-            return  # 'unknown' shouldn't reach here, but be defensive
-
-        # Body: include uptime% + downtime when recovering
-        body_lines = []
-        if uptime_pct is not None:
-            body_lines.append(
-                f"Uptime over last {window_min} min: *{uptime_pct}%*"
-            )
-        if new_state == "healthy" and downtime_seconds:
-            body_lines.append(f"Was {old_state} for *{_fmt_duration(downtime_seconds)}*.")
-
-        body = "\n".join(body_lines) if body_lines else ""
-
-        text = (
-            f"{header_emoji} *{service_display} {verb}: {_esc(_cluster_tag(cluster))}*\n\n"
-            f"`{_esc(name)}`"
-        )
-        if body:
-            text += f"\n{body}"
-
-        self.public_bot.send(text)
-
-    def _send_endpoint_event(self, cluster: str, event: dict, snapshot: dict):
-        """Endpoint reachability transition. Uses the unique 'name' from the
-        transition event (not 'label' which can collide — e.g. 'dublin'
-        exists as both jito-ntp-dublin AND jito-bam-dublin-mainnet-bam-2-tee).
-
-        Includes service-specific friendly name and BAM validator count
-        context where applicable.
-        """
-        endpoint_name = event.get("name") or event.get("label") or "?"
-        label = event.get("label") or ""
-        service = event.get("service") or ""
-        went_to = event.get("to")  # 0 = unreachable, 1 = reachable
-
-        # Nicer service label for humans
-        service_names = {
-            "block-engine": "Jito Block Engine",
-            "shred-receiver": "Shred receiver",
-            "ntp": "Jito NTP server",
-            "bam": "Jito BAM node",
-            "auction": "Harmonic auction",
-            "tpu-relayer": "Harmonic TPU relayer",
-            "bundles": "Harmonic bundles",
-            "rpc-official": "Solana public RPC",
-            "entrypoint": "Solana entrypoint",
-        }
-        service_display = service_names.get(service, service or "Endpoint")
-
-        # For BAM endpoints, extract how many validators were connected
-        bam_context = ""
-        if service == "bam" and label:
-            for r in snapshot.get("records", []):
-                ep_info = r.get("endpoint") or {}
-                if ep_info.get("label") == label and ep_info.get("service") == "bam":
-                    bam_id = ep_info.get("bam_id") or r.get("identity_pubkey")
-                    bam_nodes = (snapshot.get("metrics") or {}).get("bam", {}).get("nodes", [])
-                    for n in bam_nodes:
-                        if n.get("bam_node") == bam_id:
-                            connected = n.get("connected_validators", 0)
-                            if connected:
-                                bam_context = f"\nServing *{connected}* validators."
-                            break
-                    break
-
-        if went_to == 0:
-            text = (
-                f"🔴 *{service_display} down: {_esc(_cluster_tag(cluster))}*\n\n"
-                f"`{_esc(endpoint_name)}` is unreachable.{bam_context}"
-            )
-            self.public_bot.send(text)
-        elif went_to == 1:
-            # Recovered — include downtime duration
-            duration_text = ""
-            try:
-                outage = self.ts.get_endpoint_downtime(cluster, endpoint_name)
-                if outage and outage.get("duration_seconds"):
-                    duration_text = f"\nWas down for *{_fmt_duration(outage['duration_seconds'])}*."
-            except Exception:
-                pass
-            text = (
-                f"🟢 *{service_display} recovered: {_esc(_cluster_tag(cluster))}*\n\n"
-                f"`{_esc(endpoint_name)}` is back online.{duration_text}"
-            )
-            self.public_bot.send(text)
-
-    def _send_dc_incident(self, cluster: str, incident: dict):
-        """DC (ASN+city) mass outage alert. Label:value layout for scanning."""
-        lines = [
-            f"🔴 🏢 *Datacenter incident: {_esc(_cluster_tag(cluster))}*",
-            "",
-            f"Provider: *{_esc(incident['asn'])}*",
-            f"City: *{_esc(incident['city'])}*",
-            f"Affected: *{incident['affected']}* of *{incident['total']}* validators "
-            f"(*{incident['pct']}%*)",
-            "",
-            f"Possible datacenter outage or network partition.",
-        ]
-        self.public_bot.send("\n".join(lines))
-
-    def _send_milestone(self, cluster: str, m: dict, snapshot: dict):
-        """Threshold crossed (DZ/BAM/Rakurai/Firedancer/delinquent stake).
-
-        Format is label:value style for visual scanning — service-specific
-        emoji in the header gives quick visual recognition, numbers are bold.
-
-        Example:
-          📈 🔌 *DoubleZero milestone: mainnet*
-
-          Stake: *51.0%* (crossed *30%* up)
-          Validators: *462*
-        """
-        metric = m["metric"]
-        threshold = m["threshold"]
-        direction = m["direction"]
-        value = m["value"]
-
-        # Service-specific emoji matches the same emoji we use elsewhere for
-        # these services — consistent visual identity across all bot messages.
-        metric_config = {
-            "dz_stake_percent": {
-                "emoji": "🔌",
-                "name": "DoubleZero",
-                "context_label": "Validators on DZ",
-            },
-            "bam_stake_percent": {
-                "emoji": "🎯",
-                "name": "BAM",
-                "context_label": "Validators on BAM",
-            },
-            "rakurai_stake_percent": {
-                "emoji": "⚡",
-                "name": "Rakurai",
-                "context_label": "Validators running Rakurai",
-            },
-            "firedancer_stake_percent": {
-                "emoji": "🔥",
-                "name": "Firedancer family",
-                "context_label": "Validators in Firedancer family",
-            },
-            "delinquent_stake_percent": {
-                "emoji": "⚠️",
-                "name": "Delinquent stake",
-                "context_label": "Delinquent validators",
-            },
-        }
-        cfg = metric_config.get(metric, {"emoji": "📊", "name": metric,
-                                        "context_label": ""})
-
-        # Direction indicator in the header
-        if direction == "up":
-            trend_emoji = "📈"
-            action = "crossed"
-            direction_word = "up"
-        else:
-            trend_emoji = "📉"
-            action = "dropped below"
-            direction_word = "down"
-
-        # Compute context count from snapshot
-        metrics = snapshot.get("metrics") or {}
-        dz_m = metrics.get("doublezero") or {}
-        bam_m = metrics.get("bam") or {}
-        rak_m = metrics.get("rakurai") or {}
-        ch = metrics.get("cluster_health") or {}
-        context_count = None
-        if metric == "dz_stake_percent":
-            context_count = dz_m.get("validators", 0)
-        elif metric == "bam_stake_percent":
-            context_count = bam_m.get("total_connected_validators", 0)
-        elif metric == "rakurai_stake_percent":
-            context_count = rak_m.get("matched_validators", 0)
-        elif metric == "firedancer_stake_percent":
-            VALIDATOR_ROLES = {"validator", "validator-hidden", "validator-inactive", "co-hosted"}
-            from timeseries import FIREDANCER_FAMILY
-            context_count = sum(
-                1 for r in snapshot.get("records", [])
-                if r.get("role") in VALIDATOR_ROLES
-                and any(fam in (r.get("client_type") or "").lower()
-                        for fam in FIREDANCER_FAMILY)
-            )
-        elif metric == "delinquent_stake_percent":
-            context_count = ch.get("delinquent_validators", 0)
-
-        lines = [
-            f"{trend_emoji} {cfg['emoji']} *{cfg['name']} milestone: {_esc(_cluster_tag(cluster))}*",
-            "",
-            f"Stake: *{value:.1f}%* ({action} *{threshold}%* {direction_word})",
-        ]
-        if context_count is not None:
-            lines.append(f"{cfg['context_label']}: *{context_count}*")
-
-        self.public_bot.send("\n".join(lines))
-
-    def _maybe_send_superminority_change(self, cluster: str, snapshot: dict,
-                                          is_public: bool):
-        """Alert on any change in superminority validator count.
-
-        This is separate from check_milestones because we want to catch any
-        change, not just threshold crossings. We store last known count in
-        telegram state per cluster.
-        """
-        records = snapshot.get("records", [])
-        VALIDATOR_ROLES = {"validator", "validator-hidden",
-                           "validator-inactive", "co-hosted"}
-        sm_validators = [
-            r for r in records
-            if r.get("role") in VALIDATOR_ROLES and r.get("is_superminority")
-        ]
-        current = len(sm_validators)
-        key = f"superminority:{cluster}"
-        prev = self.state.get(key)
-        self.state[key] = current
-        self._save_state()
-
-        if prev is None or prev == current:
-            return
-
-        delta = current - prev
-        if not is_public:
-            return
-
-        if delta > 0:
-            trend_emoji = "📈"
-            direction = "grew"
-            comment = "Stake concentrating — less decentralized."
-        else:
-            trend_emoji = "📉"
-            direction = "shrank"
-            comment = "Stake spreading — more decentralized."
-        sign = "+" if delta > 0 else ""
-
-        # Calculate total stake held by superminority
-        sm_stake = sum(r.get("stake_percentage") or 0 for r in sm_validators)
-
-        lines = [
-            f"{trend_emoji} 🏛 *Superminority {direction}: {_esc(_cluster_tag(cluster))}*",
-            "",
-            f"Validators: *{prev}* -> *{current}* ({sign}{delta})",
-            f"Stake held: *{sm_stake:.1f}%*",
-            "",
-            comment,
-        ]
-        self.public_bot.send("\n".join(lines))
-
-    # -- epoch summary and tweet --------------------------------------------
-
-    def _send_epoch_summary(self, cluster: str, epoch: int):
-        """Rich epoch summary to public channel."""
-        s = self.ts.build_epoch_summary(cluster, epoch)
-        if "error" in s:
-            return
-
-        vs = s["validator_set"]
-        infra = s["infrastructure"]
-        conc = s["concentration"]
-        decen = s.get("decentralization") or {}
-        prev_decen = s.get("prev_decentralization") or {}
-
-        lines = [
-            f"🏁 *{_esc(_cluster_tag(cluster))} entered epoch {epoch}*",
-            "",
-            f"📊 *Validator activity*",
-            f"{vs['active']} active | +{vs['new_count']} new | -{vs['left_count']} left",
-        ]
-        if vs["country_moves"]:
-            lines.append(f"{vs['country_moves']} moved to different country")
-        if vs["asn_moves"]:
-            lines.append(f"{vs['asn_moves']} migrated between datacenters")
-        if vs.get("superminority_delta"):
-            sign = "+" if vs["superminority_delta"] > 0 else ""
-            lines.append(
-                f"Superminority: {vs['superminority']} "
-                f"({sign}{vs['superminority_delta']})"
-            )
-
-        # Infrastructure — show only subsystems that are actually present
-        # in this cluster. Devnet has no DZ/BAM, so suppress entire sections
-        # (heading + body) rather than printing zeros.
-        dz_pct = infra.get("dz_stake_pct") or {}
-        dz_val = infra.get("dz_validators") or {}
-        bam_pct = infra.get("bam_stake_pct") or {}
-        bam_val = infra.get("bam_validators") or {}
-
-        if (dz_val.get("now") or 0) > 0:
-            lines.append("")
-            lines.append("🔌 *DoubleZero*")
-            delta_str = ""
-            if dz_pct.get("delta") is not None and abs(dz_pct["delta"]) >= 0.1:
-                sign = "+" if dz_pct["delta"] > 0 else ""
-                delta_str = f" ({sign}{dz_pct['delta']:.1f})"
-            lines.append(
-                f"{dz_val['now']} validators / "
-                f"{dz_pct.get('now', 0):.1f}% of stake{delta_str}"
-            )
-            if infra.get("dz_multicast_combo"):
-                lines.append(
-                    f"{infra['dz_multicast_combo']} also running DZ + multicast combo"
-                )
-
-        if (bam_val.get("now") or 0) > 0:
-            lines.append("")
-            lines.append("🎯 *BAM*")
-            delta_str = ""
-            if bam_pct.get("delta") is not None and abs(bam_pct["delta"]) >= 0.1:
-                sign = "+" if bam_pct["delta"] > 0 else ""
-                delta_str = f" ({sign}{bam_pct['delta']:.1f})"
-            lines.append(
-                f"{bam_val['now']} validators / "
-                f"{bam_pct.get('now', 0):.1f}% of stake{delta_str}"
-            )
-
-        if infra.get("new_bam_regions"):
-            lines.append(
-                f"🆕 New BAM region: {', '.join(_esc(r) for r in infra['new_bam_regions'])}"
-            )
-        if infra.get("new_dz_metros"):
-            lines.append(
-                f"🆕 New DZ metro: {', '.join(_esc(m) for m in infra['new_dz_metros'])}"
-            )
-
-        # Concentration
-        lines.append("")
-        lines.append("🏢 *Infrastructure concentration*")
-        if conc.get("top_asn"):
-            lines.append(
-                f"{_esc(conc['top_asn']['asn'])}: {conc['top_asn']['stake_pct']:.1f}% "
-                f"of stake ({conc['top_asn']['validators']} validators)"
-            )
-        lines.append(f"Top 3 ASNs: {conc['top3_asn_stake_pct']:.1f}% combined")
-        if conc.get("single_validator_cities"):
-            lines.append(
-                f"{conc['single_validator_cities']} cities host just 1 validator"
-            )
-
-        # Decentralization shifts (only if changed)
-        if prev_decen:
-            decen_changes = []
-            for key in ("nakamoto_country", "nakamoto_asn", "nakamoto_city"):
-                cur_v = decen.get(key)
-                prev_v = prev_decen.get(key)
-                if cur_v is not None and prev_v is not None and cur_v != prev_v:
-                    pretty = key.replace("nakamoto_", "Nakamoto-").title().replace("_", "-")
-                    decen_changes.append(f"{pretty}: {prev_v} -> {cur_v}")
-            if decen_changes:
-                lines.append("")
-                lines.append("📊 *Decentralization shifts*")
-                lines.extend(decen_changes)
-
-        # Full URL
-        lines.append("")
-        lines.append("Full data: sonda.network")
-
-        self.public_bot.send("\n".join(lines))
+    # -- draft of a post ----------------------------------------------------
 
     def _send_tweet_draft(self, cluster: str, epoch: int):
         """Send tweet draft to debug bot for manual copy-paste."""

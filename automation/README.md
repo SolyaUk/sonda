@@ -89,8 +89,15 @@ python3 snapshot_watch.py --config config.yaml --cluster testnet
 - **`index_now.py`** - every hour, speaks once an epoch. One request to
   [IndexNow](https://www.indexnow.org) with the pages of the site that have changed,
   so that search engines come to look. The key is public: it lies in the root of the site.
-- **`telegram.py`** — sends events to debug (private) and public Telegram
-  channels based on `config.yaml` settings.
+- **`telegram.py`** — sends messages to the debug bot (private) and to the public
+  channel, based on `config.yaml` settings.
+- **`network_events.py`** - what the public channel
+  ([t.me/sonda_network_events](https://t.me/sonda_network_events)) is told: a cluster that
+  stands, validators of one provider that go dark together, stake that does not vote,
+  endpoints that do not answer, new rules of the protocol. One message when it begins and
+  one when it is over, and once an epoch how mainnet is doing. The rules were played back
+  over seven months of our own records: some 170 messages, where the thresholds before
+  them gave 1,900.
 
 ### Outside watch
 - **`heartbeat.py`** - a server that is down cannot say so. After every publication of
@@ -168,8 +175,6 @@ See `config.example.yaml` for all available options. Key sections:
   worker entirely.
 - **`telegram.public_clusters`** — which clusters' events reach the
   public channel. Do NOT include `alpenglow-community` here.
-- **`endpoint_alerts.mode`** — `state_based` (recommended, quiet) or
-  `realtime` (noisy but immediate).
 
 ## Critical: secrets management
 

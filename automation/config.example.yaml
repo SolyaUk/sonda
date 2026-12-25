@@ -105,19 +105,3 @@ paths:
   data_dir: /home/solya/sonda_data
   backups_dir: /home/solya/sonda_data/backups
   logs_dir: /home/solya/sonda/automation/logs
-
-# Endpoint alerting strategy. Two modes:
-#   state_based — endpoints have rolling health states (healthy/degraded/down).
-#                 Alerts fire only on state TRANSITIONS, so a flappy endpoint
-#                 with high overall uptime stays "healthy" through brief blips.
-#                 Best for production — quiet but accurate.
-#   realtime    — every reachable→unreachable transition alerts immediately.
-#                 Use this when per-cycle visibility matters more than noise.
-#
-# To switch strategies, change `mode` and restart run_sonda.py. No data loss.
-endpoint_alerts:
-  mode: state_based
-  health_window_minutes: 30   # rolling window for uptime calculation
-  threshold_healthy: 95       # uptime% >= this -> healthy
-  threshold_down: 50          # uptime% < this -> down (between -> degraded)
-  min_data_points: 5          # need this many samples in window to evaluate

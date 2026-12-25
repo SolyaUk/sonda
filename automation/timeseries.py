@@ -22,7 +22,6 @@ Usage as library:
   from timeseries import TimeSeries
   ts = TimeSeries(config)
   ts.record_snapshot(cluster, snapshot_dict)  # diffs against current_state, writes changes
-  events = ts.get_recent_endpoint_changes(cluster, minutes=5)
   ts.build_aggregates(cluster)  # writes JSON files for R2
 
 Usage CLI:
@@ -38,8 +37,6 @@ import json
 import logging
 import shutil
 import sqlite3
-import sys
-import time
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
@@ -213,10 +210,8 @@ CREATE TABLE IF NOT EXISTS bam_regions_seen (
     last_bam_id    TEXT
 );
 
--- milestones_reached: remembers which milestones have been announced so we
--- don't re-alert when metrics oscillate around a threshold. Key is
--- (cluster, metric, threshold, direction). When a new crossing happens in
--- the opposite direction, we log it as a new milestone.
+-- milestones_reached and endpoint_health_state: memory of the messages to the public channel until December 2026.
+-- Since then network_events.py decides what the channel is told and keeps its own memory, nobody writes here any more.
 CREATE TABLE IF NOT EXISTS milestones_reached (
     cluster       TEXT NOT NULL,
     metric        TEXT NOT NULL,
@@ -226,14 +221,6 @@ CREATE TABLE IF NOT EXISTS milestones_reached (
     ts            TEXT NOT NULL,
     PRIMARY KEY (cluster, metric, threshold, direction)
 );
-
--- endpoint_health_state holds the rolled-up health state for each endpoint.
--- This is computed from endpoint_status uptime over a sliding window
--- (configurable, default 30 min). It absorbs short flaps:
--- a 1-min dropout in a 30-min window only shifts uptime by 3.3%, so a
--- normally-95%+ endpoint stays "healthy" through brief blips.
--- States: healthy | degraded | down | unknown
--- 'unknown' = not enough data points yet (less than min_data_points samples)
 CREATE TABLE IF NOT EXISTS endpoint_health_state (
     cluster           TEXT NOT NULL,
     name              TEXT NOT NULL,
@@ -270,48 +257,12 @@ VALIDATOR_ROLES = {"validator", "validator-hidden", "validator-inactive", "co-ho
 # have non-unique identity_pubkey=IP with multiple services per IP).
 TRACKED_ROLES = VALIDATOR_ROLES | {"rpc"}
 
-# Milestone thresholds. We alert when metric crosses any of these in either
-# direction. Once a threshold is crossed upward, we won't re-announce until
-# it's crossed downward first (to avoid oscillation spam).
-MILESTONE_THRESHOLDS = {
-    "dz_stake_percent": [30, 40, 50, 60, 70],
-    "bam_stake_percent": [20, 25, 30, 35, 40, 50],
-    "rakurai_stake_percent": [5, 10, 15],
-    "firedancer_stake_percent": [5, 10, 20, 30, 50],
-    "delinquent_stake_percent": [5, 10, 15, 20],  # health alerts (raised from [1,3,5,10] on 2026-04-30: smaller clusters were spamming on single-validator delinquency)
-    "superminority_validators": [],  # change of any size is interesting
-}
-
 # Client name fragments that indicate Firedancer family (for the milestone). FireBAM was lost from it on 2026-09-15,
 # when it got its own name: until then it was called HarmonicFiredancer.
 FIREDANCER_FAMILY = {"firedancer", "frankendancer", "fd_harmonic", "firebam", "frankenbam", "fireyuca"}
 
-# Datacenter incident detection thresholds
-DC_INCIDENT_MIN_VALIDATORS = 5      # minimum cluster size to consider
-DC_INCIDENT_AFFECTED_PCT = 70       # >= this % affected -> alert
-
 # Epoch snapshot retention
 EPOCH_SNAPSHOTS_KEEP = 365          # keep last ~2 years at 2d per epoch
-
-# Endpoint health state defaults. All overridable via config.endpoint_alerts.*
-# State machine: each endpoint carries one of healthy/degraded/down/unknown.
-# 'unknown' applies until we have at least min_data_points cycles of history,
-# so freshly-discovered endpoints don't immediately fire a "down" alert.
-ENDPOINT_HEALTH_DEFAULTS = {
-    "mode": "state_based",          # "state_based" | "realtime"
-    "health_window_minutes": 30,    # rolling window for uptime calculation
-    "threshold_healthy": 95,        # uptime% >= this -> healthy
-    "threshold_down": 50,           # uptime% < this -> down (between -> degraded)
-    "min_data_points": 5,           # need this many samples in window to evaluate
-}
-
-
-def get_endpoint_alert_settings(config: dict) -> dict:
-    """Merge config.endpoint_alerts over defaults so missing keys are filled in."""
-    settings = dict(ENDPOINT_HEALTH_DEFAULTS)
-    settings.update(config.get("endpoint_alerts") or {})
-    return settings
-
 
 def load_config(config_path: str) -> dict:
     import yaml
@@ -1203,440 +1154,7 @@ class TimeSeries:
             return _do(c)
 
     # -----------------------------------------------------------------------
-    # Milestone tracking (thresholds crossed for public bot alerts)
-    # -----------------------------------------------------------------------
-
-    def check_milestones(self, cluster: str, snapshot: dict) -> list:
-        """
-        Check all configured thresholds against current snapshot; return
-        list of newly-crossed milestones. A milestone is only reported once
-        per direction — if DZ reaches 50% upward, we won't alert again until
-        it has dropped below 50% (downward cross) and then climbs back.
-
-        Return format: list of dicts with {metric, threshold, direction,
-        value, old_value}.
-        """
-        events = []
-        metrics = snapshot.get("metrics") or {}
-        dz_m = metrics.get("doublezero") or {}
-        bam_m = metrics.get("bam") or {}
-        rak_m = metrics.get("rakurai") or {}
-        ch = metrics.get("cluster_health") or {}
-
-        # Current values
-        current = {
-            "dz_stake_percent": dz_m.get("validators_stake_percent") or 0,
-            "bam_stake_percent": bam_m.get("stake_percentage") or 0,
-            "rakurai_stake_percent": rak_m.get("stake_percent") or 0,
-            "delinquent_stake_percent": ch.get("delinquent_stake_percent") or 0,
-        }
-
-        # Firedancer family stake % — derived from client_distribution
-        fd_stake = 0.0
-        for r in snapshot.get("records", []):
-            if r.get("role") not in VALIDATOR_ROLES:
-                continue
-            ct = (r.get("client_type") or "").lower()
-            if any(fam in ct for fam in FIREDANCER_FAMILY):
-                fd_stake += r.get("stake_percentage") or 0
-        current["firedancer_stake_percent"] = round(fd_stake, 2)
-
-        # v6.9.4 (SONDA_PATCH_v6_9_4): DZ thresholds only on fresh Malbec data
-        dz_source = dz_m.get("source")
-        dz_fresh = dz_source in (None, "malbec")
-
-        with self._conn() as c:
-            for metric, thresholds in MILESTONE_THRESHOLDS.items():
-                if not thresholds:
-                    continue
-                val = current.get(metric)
-                if val is None:
-                    continue
-                if metric == "dz_stake_percent" and not dz_fresh:
-                    logger.warning(f"milestones: DZ source is {dz_source}, dz_stake_percent {val} not evaluated")
-                    continue
-
-                # Load previous state for this metric
-                prev_rows = c.execute(
-                    "SELECT threshold, direction, value FROM milestones_reached "
-                    "WHERE cluster=? AND metric=?", (cluster, metric)
-                ).fetchall()
-                prev = {(r[0], r[1]): r[2] for r in prev_rows}
-
-                for t in thresholds:
-                    # Upward cross: current > t AND we don't have 'up' record,
-                    # OR last was 'down' (oscillation -> re-alert fresh)
-                    up_seen = (t, "up") in prev
-                    down_seen = (t, "down") in prev
-                    # Up crossing
-                    if val >= t and not up_seen:
-                        events.append({
-                            "metric": metric, "threshold": t, "direction": "up",
-                            "value": val,
-                        })
-                        c.execute(
-                            "INSERT OR REPLACE INTO milestones_reached "
-                            "(cluster, metric, threshold, direction, value, ts) "
-                            "VALUES (?,?,?,?,?,?)",
-                            (cluster, metric, t, "up", val, now_iso())
-                        )
-                        # Clear the opposite direction so future down-cross re-alerts
-                        c.execute(
-                            "DELETE FROM milestones_reached WHERE cluster=? "
-                            "AND metric=? AND threshold=? AND direction=?",
-                            (cluster, metric, t, "down")
-                        )
-                    # Down crossing
-                    elif val < t and up_seen and not down_seen:
-                        events.append({
-                            "metric": metric, "threshold": t, "direction": "down",
-                            "value": val,
-                        })
-                        c.execute(
-                            "INSERT OR REPLACE INTO milestones_reached "
-                            "(cluster, metric, threshold, direction, value, ts) "
-                            "VALUES (?,?,?,?,?,?)",
-                            (cluster, metric, t, "down", val, now_iso())
-                        )
-                        c.execute(
-                            "DELETE FROM milestones_reached WHERE cluster=? "
-                            "AND metric=? AND threshold=? AND direction=?",
-                            (cluster, metric, t, "up")
-                        )
-            c.commit()
-
-        return events
-
-    # -----------------------------------------------------------------------
-    # Datacenter incident detection
-    # -----------------------------------------------------------------------
-
-    def detect_dc_incidents(self, cluster: str, snapshot: dict) -> list:
-        """
-        Find (ASN, city) clusters where a large fraction of validators are
-        affected (delinquent or offline). Returns list of dicts:
-          {asn, city, total, affected, pct}
-
-        Minimum cluster size: DC_INCIDENT_MIN_VALIDATORS.
-        Threshold: DC_INCIDENT_AFFECTED_PCT.
-        """
-        from collections import defaultdict
-
-        clusters = defaultdict(lambda: {"total": 0, "affected": 0, "ids": []})
-        for r in snapshot.get("records", []):
-            if r.get("role") not in VALIDATOR_ROLES:
-                continue
-            geo = r.get("geolocation") or {}
-            asn = geo.get("asn_name") or ""
-            city = geo.get("city") or ""
-            if not asn or not city:
-                continue
-            key = (asn, city)
-            clusters[key]["total"] += 1
-            clusters[key]["ids"].append(r.get("identity_pubkey", ""))
-            # "Affected" means delinquent or role is validator-inactive
-            if r.get("delinquent") or r.get("role") == "validator-inactive":
-                clusters[key]["affected"] += 1
-
-        incidents = []
-        for (asn, city), data in clusters.items():
-            if data["total"] < DC_INCIDENT_MIN_VALIDATORS:
-                continue
-            pct = data["affected"] / data["total"] * 100
-            if pct >= DC_INCIDENT_AFFECTED_PCT:
-                incidents.append({
-                    "asn": asn,
-                    "city": city,
-                    "total": data["total"],
-                    "affected": data["affected"],
-                    "pct": round(pct, 1),
-                })
-        incidents.sort(key=lambda x: -x["affected"])
-        return incidents
-
-    # -----------------------------------------------------------------------
-    # Endpoint incident tracking (for "recovered after Xh Ym" messages)
-    # -----------------------------------------------------------------------
-
-    # -- Endpoint health state (state_based alert mode) --------------------
-    # Three states absorb short flaps without spam:
-    #   healthy  - uptime >= threshold_healthy% over last N min
-    #   degraded - threshold_down% <= uptime < threshold_healthy%
-    #   down     - uptime < threshold_down%
-    #   unknown  - not enough samples yet (< min_data_points)
-    # Alerts fire only on state TRANSITIONS, not on every cycle. A 1-min
-    # blip in a 30-min window only shifts uptime by ~3.3%, so a normally
-    # 95%+ endpoint stays "healthy" through brief blips.
-
-    def _compute_endpoint_health(self, c, cluster: str, name: str,
-                                  settings: dict) -> tuple:
-        """Compute health state for one endpoint over the configured window.
-        Returns (state, uptime_pct_or_None, samples_in_window)."""
-        window_min = int(settings["health_window_minutes"])
-        healthy_t = float(settings["threshold_healthy"])
-        down_t = float(settings["threshold_down"])
-        min_points = int(settings["min_data_points"])
-
-        since = (datetime.now(timezone.utc) - timedelta(minutes=window_min)).isoformat()
-        rows = c.execute(
-            "SELECT reachable FROM endpoint_status "
-            "WHERE cluster=? AND name=? AND ts >= ?",
-            (cluster, name, since),
-        ).fetchall()
-
-        samples = len(rows)
-        if samples < min_points:
-            return ("unknown", None, samples)
-
-        # Treat NULL reachable as not-reachable for health math (BAM endpoints
-        # with reachable=NULL are "0 connected validators", which we count as
-        # not-fully-up for health purposes).
-        up_count = sum(1 for r in rows if r[0] == 1)
-        uptime_pct = (up_count / samples) * 100
-
-        if uptime_pct >= healthy_t:
-            state = "healthy"
-        elif uptime_pct < down_t:
-            state = "down"
-        else:
-            state = "degraded"
-        return (state, round(uptime_pct, 1), samples)
-
-    def detect_endpoint_health_changes(self, cluster: str,
-                                        config: dict) -> list:
-        """For every endpoint currently tracked in this cluster, compute its
-        new health state, compare with the previously stored state, and
-        return the list of state TRANSITIONS as dicts:
-          {name, label, provider, service, ip,
-           old_state, new_state, uptime_pct, samples,
-           prev_changed_ts, downtime_seconds (only when new=healthy)}
-
-        Side effect: persists the new state to endpoint_health_state.
-
-        Skips alerting transitions where old=='unknown' (we don't know if
-        the endpoint was ever healthy) — they update state silently.
-        """
-        settings = get_endpoint_alert_settings(config)
-        ts = now_iso()
-        transitions = []
-
-        with self._conn() as c:
-            # All endpoints we currently know about
-            current = c.execute(
-                "SELECT name, label, provider, service, ip "
-                "FROM current_endpoints WHERE cluster=?",
-                (cluster,),
-            ).fetchall()
-
-            # Previous health states (may be empty on first run)
-            prev_rows = c.execute(
-                "SELECT name, state, last_changed_ts "
-                "FROM endpoint_health_state WHERE cluster=?",
-                (cluster,),
-            ).fetchall()
-            prev_states = {r[0]: {"state": r[1], "last_changed_ts": r[2]}
-                           for r in prev_rows}
-
-            for name, label, provider, service, ip in current:
-                new_state, uptime_pct, samples = self._compute_endpoint_health(
-                    c, cluster, name, settings,
-                )
-                prev = prev_states.get(name)
-                old_state = prev["state"] if prev else "unknown"
-
-                # State unchanged: just refresh last_evaluated_ts
-                if new_state == old_state:
-                    if prev:
-                        c.execute(
-                            "UPDATE endpoint_health_state "
-                            "SET uptime_pct=?, samples_in_window=?, last_evaluated_ts=? "
-                            "WHERE cluster=? AND name=?",
-                            (uptime_pct, samples, ts, cluster, name),
-                        )
-                    else:
-                        # First time we see this endpoint at all
-                        c.execute(
-                            "INSERT INTO endpoint_health_state "
-                            "(cluster, name, state, uptime_pct, samples_in_window, "
-                            "last_changed_ts, last_evaluated_ts) "
-                            "VALUES (?,?,?,?,?,?,?)",
-                            (cluster, name, new_state, uptime_pct, samples, ts, ts),
-                        )
-                    continue
-
-                # new_state == "unknown" with a known old_state means the
-                # rolling window doesn't yet have min_data_points samples.
-                # This is NOT a real transition — it happens whenever the
-                # service restarts (samples were in process memory, not in
-                # the SQLite endpoint_status — wait, they ARE in SQLite, so
-                # actually this happens when the window slides and old
-                # samples age out faster than new ones come in, which after
-                # a restart is normal for ~min_data_points cycles).
-                #
-                # We must NOT:
-                #   - alert on this transition (telegram noise)
-                #   - overwrite the prior state in the DB (loss of history)
-                #   - reset last_changed_ts (would falsify "down for X min"
-                #     duration calculations on the next real recovery)
-                #
-                # We just bump last_evaluated_ts so we know we saw this
-                # endpoint this cycle. Once samples accumulate past the
-                # threshold, _compute_endpoint_health will return a real
-                # state and the proper transition (or no change) is emitted.
-                if new_state == "unknown":
-                    if prev:
-                        c.execute(
-                            "UPDATE endpoint_health_state "
-                            "SET last_evaluated_ts=?, samples_in_window=? "
-                            "WHERE cluster=? AND name=?",
-                            (ts, samples, cluster, name),
-                        )
-                        logger.info(
-                            f"  [{cluster}] endpoint {name}: holding {old_state} "
-                            f"(window has only {samples} samples, need "
-                            f"{settings['min_data_points']}) — silent"
-                        )
-                    else:
-                        # Truly new endpoint, not enough data yet — seed.
-                        c.execute(
-                            "INSERT INTO endpoint_health_state "
-                            "(cluster, name, state, uptime_pct, samples_in_window, "
-                            "last_changed_ts, last_evaluated_ts) "
-                            "VALUES (?,?,?,?,?,?,?)",
-                            (cluster, name, "unknown", None, samples, ts, ts),
-                        )
-                    continue
-
-                # State changed: persist and (maybe) emit transition
-                c.execute(
-                    "INSERT OR REPLACE INTO endpoint_health_state "
-                    "(cluster, name, state, uptime_pct, samples_in_window, "
-                    "last_changed_ts, last_evaluated_ts) "
-                    "VALUES (?,?,?,?,?,?,?)",
-                    (cluster, name, new_state, uptime_pct, samples, ts, ts),
-                )
-
-                # Alerting rule: skip if we're transitioning from 'unknown'.
-                # We don't know if the endpoint was ever healthy, so an
-                # initial 'down' could just be "we joined while it was down".
-                if old_state == "unknown":
-                    logger.info(
-                        f"  [{cluster}] endpoint {name}: unknown -> {new_state} "
-                        f"(uptime {uptime_pct}%, {samples} samples) — silent"
-                    )
-                    continue
-
-                # Compute downtime when fully recovering. We measure as the
-                # time since the LAST state change away from 'healthy'.
-                # That's not exact "outage duration" — it's "time spent in
-                # non-healthy states" — but it's the right metric here because
-                # state-based alerting batches flaps together.
-                downtime_seconds = None
-                if new_state == "healthy" and prev and prev.get("last_changed_ts"):
-                    try:
-                        last_changed = datetime.fromisoformat(
-                            prev["last_changed_ts"].replace("Z", "+00:00")
-                        )
-                        now = datetime.fromisoformat(ts.replace("Z", "+00:00"))
-                        downtime_seconds = int((now - last_changed).total_seconds())
-                    except Exception:
-                        pass
-
-                transitions.append({
-                    "name": name,
-                    "label": label,
-                    "provider": provider,
-                    "service": service,
-                    "ip": ip,
-                    "old_state": old_state,
-                    "new_state": new_state,
-                    "uptime_pct": uptime_pct,
-                    "samples": samples,
-                    "downtime_seconds": downtime_seconds,
-                    "ts": ts,
-                })
-                logger.info(
-                    f"  [{cluster}] endpoint {name}: {old_state} -> {new_state} "
-                    f"(uptime {uptime_pct}%, {samples} samples)"
-                )
-
-            # Cleanup: remove health rows for endpoints no longer in
-            # current_endpoints (they exceeded DISAPPEARED_TTL upstream).
-            current_names = {r[0] for r in current}
-            stale_rows = c.execute(
-                "SELECT name FROM endpoint_health_state WHERE cluster=?",
-                (cluster,),
-            ).fetchall()
-            for (n,) in stale_rows:
-                if n not in current_names:
-                    c.execute(
-                        "DELETE FROM endpoint_health_state WHERE cluster=? AND name=?",
-                        (cluster, n),
-                    )
-
-        return transitions
-
-    def get_endpoint_downtime(self, cluster: str, name: str) -> dict:
-        """
-        For an endpoint that is currently reachable, find out how long it
-        was unreachable before recovery. Looks at the most recent
-        'unreachable' streak in endpoint_status.
-
-        Returns {since: ts, until: ts, duration_seconds: N} or None if no
-        recent outage found.
-        """
-        with self._conn() as c:
-            # Query endpoint_status by unique name (not label, which can collide).
-            rows = c.execute("""
-                SELECT ts, reachable FROM endpoint_status
-                WHERE cluster=? AND name=?
-                ORDER BY ts DESC LIMIT 2000
-            """, (cluster, name)).fetchall()
-
-        if not rows:
-            return None
-
-        # rows are newest first. Find where the stream is reachable=1 now,
-        # then find the 0-run immediately before the current 1-run.
-        first_reachable_ts = None
-        outage_end_ts = None
-        outage_start_ts = None
-        state = "looking_for_recovery"
-        for ts_v, reach in rows:
-            if state == "looking_for_recovery":
-                if reach == 1:
-                    first_reachable_ts = ts_v
-                    state = "looking_for_outage_end"
-                else:
-                    # Already unreachable at top — no recent recovery
-                    return None
-            elif state == "looking_for_outage_end":
-                if reach == 0:
-                    outage_end_ts = first_reachable_ts
-                    outage_start_ts = ts_v
-                    state = "looking_for_outage_start"
-                else:
-                    first_reachable_ts = ts_v
-            elif state == "looking_for_outage_start":
-                if reach == 0:
-                    outage_start_ts = ts_v
-                else:
-                    break
-        if outage_start_ts and outage_end_ts:
-            try:
-                start = datetime.fromisoformat(outage_start_ts.replace("Z", "+00:00"))
-                end = datetime.fromisoformat(outage_end_ts.replace("Z", "+00:00"))
-                return {
-                    "since": outage_start_ts,
-                    "until": outage_end_ts,
-                    "duration_seconds": int((end - start).total_seconds()),
-                }
-            except Exception:
-                return None
-        return None
-
-    # -----------------------------------------------------------------------
-    # Epoch summary builders (for telegram messages and tweet drafts)
+    # Epoch summary, for the draft of a post
     # -----------------------------------------------------------------------
 
     def build_epoch_summary(self, cluster: str, epoch: int) -> dict:
@@ -1884,40 +1402,6 @@ class TimeSeries:
     # -----------------------------------------------------------------------
     # Query methods (for telegram.py and run_sonda.py)
     # -----------------------------------------------------------------------
-
-    def get_recent_endpoint_changes(self, cluster: str, minutes: int = 5) -> list:
-        """Return list of transitions for endpoints. Groups by unique 'name'
-        because 'label' can collide across services (e.g. 'dublin' exists as
-        both jito-ntp-dublin AND jito-bam-dublin-mainnet-bam-2-tee).
-
-        Returns list of {name, label, provider, service, from, to, ts}.
-        """
-        since = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
-        with self._conn() as c:
-            rows = c.execute("""
-                SELECT name, label, provider, service, reachable, ts
-                FROM endpoint_status
-                WHERE cluster = ? AND ts >= ? AND name IS NOT NULL
-                ORDER BY name, ts
-            """, (cluster, since)).fetchall()
-
-        # Detect transitions keyed by unique name
-        transitions = []
-        seen = {}
-        for name, label, provider, service, reachable, ts in rows:
-            last = seen.get(name)
-            if last is not None and last != reachable:
-                transitions.append({
-                    "name": name,
-                    "label": label,
-                    "provider": provider,
-                    "service": service,
-                    "from": last,
-                    "to": reachable,
-                    "ts": ts,
-                })
-            seen[name] = reachable
-        return transitions
 
     def get_recent_node_changes(self, cluster: str, minutes: int = 5, field: str = None) -> list:
         """Return recent node changes, optionally filtered by field."""
@@ -2188,8 +1672,6 @@ def main():
     parser.add_argument("--backup", action="store_true", help="Gzipped DB backup")
     parser.add_argument("--prune", type=int, help="Prune data older than N days")
     parser.add_argument("--stats", action="store_true", help="Show DB statistics")
-    parser.add_argument("--check-milestones", help="Snapshot JSON path to check milestones against")
-    parser.add_argument("--detect-dc-incidents", help="Snapshot JSON path to scan for DC incidents")
     parser.add_argument("--epoch-summary", type=int, help="Build epoch summary for given epoch")
     parser.add_argument("--tweet-draft", type=int, help="Build tweet draft for given epoch")
     args = parser.parse_args()
@@ -2212,18 +1694,6 @@ def main():
         result = ts.record_epoch_snapshot(args.cluster, snap)
         logger.info(f"📸 Epoch snapshot: epoch={result.get('epoch')}, "
                     f"validators={result.get('validators', {}).get('total')}")
-
-    if args.check_milestones:
-        with open(args.check_milestones) as f:
-            snap = json.load(f)
-        events = ts.check_milestones(args.cluster, snap)
-        print(json.dumps(events, indent=2))
-
-    if args.detect_dc_incidents:
-        with open(args.detect_dc_incidents) as f:
-            snap = json.load(f)
-        incidents = ts.detect_dc_incidents(args.cluster, snap)
-        print(json.dumps(incidents, indent=2))
 
     if args.epoch_summary is not None:
         summary = ts.build_epoch_summary(args.cluster, args.epoch_summary)
