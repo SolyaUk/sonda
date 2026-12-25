@@ -27,6 +27,7 @@ Cited in [The State of Solana: Network Health and Resilience](https://www.fcatal
 ## Contents
 
 - [Why SONDA?](#why-sonda)
+- [What the data has said so far](#what-the-data-has-said-so-far)
 - [Who is this for?](#who-is-this-for)
 - [What SONDA Analyzes](#what-sonda-analyzes)
 - [Repository Layout](#repository-layout)
@@ -46,13 +47,24 @@ SONDA is built for a specific question: how to make tactical decisions about Sol
 
 **Tactical placement for operators.** Where should the next validator node go? Which cities and ASNs already concentrate too much stake? Which datacenters have a track record of stability versus recurring delinquency? SONDA aggregates the data you would otherwise collect by hand.
 
-**Per-validator and per-datacenter history.** Validators move datacenters. Operators switch to backup nodes. ASNs grow and shrink. SONDA tracks all of this over time, with location history going back to epoch 196 (2021).
+**Per-validator and per-datacenter history.** Validators move datacenters. Operators switch to backup nodes. ASNs grow and shrink. SONDA tracks all of this over time: every validator since May 2024, the stake by provider and country since May 2021.
 
 **Verified data foundation.** Every IP is checked against four independent geolocation providers (DB-IP, IPInfo, GeoJS, ip-api), with DoubleZero device locations used as protocol-verified ground truth. Databases are often wrong about rented servers, so SONDA also proves the location of validators: by ping from a public network of probes, and where ping does not reach by their neighbours, the routers before them and the lists of the providers themselves. Without this foundation, every map and metric on top of it would inherit the errors of whichever single source was chosen.
 
 **Multi-cluster coverage.** Mainnet, testnet, devnet, and `alpenglow-community`, the community cluster where protocol changes run before the public networks. It started with the Alpenglow consensus, which mainnet has been running since epoch 1064, and has been testing post-quantum transaction signatures since December 2026. Each cluster looks very different. SONDA covers all four with the same pipeline.
 
 **Decentralization metrics as foundation, not headline.** Nakamoto, HHI, Gini, and Shannon entropy across four dimensions (country, ASN, city, validator) are computed every cycle and published as part of the data. They support the tactical pages rather than being the primary product.
+
+---
+
+## What the data has said so far
+
+- **Leaving Europe costs no votes.** After 619 moves out of Europe since May 2024 the vote rewards were, in the middle, exactly what they had been. [What a move costs](#what-a-move-costs)
+- **The distance costs the network 2.7% of its time.** A turn led from Tokyo takes 175 milliseconds longer than one led from Frankfurt, because the signatures come from where the stake is. [What the way costs](#what-the-way-costs)
+- **It takes about 62,000 SOL of stake to pay for the admission ticket without any commission.** Nine of ten validators earn more than the ticket costs. [Does a validator pay for itself](#does-a-validator-pay-for-itself)
+- **With less than 100,000 SOL of stake fewer than half of the validators are still there a year later,** with more it is eight of ten. [Who is still there](#who-is-still-there)
+- **On 7 December 2026 8.8% of all stake left one hosting provider within an hour,** four hours before the provider asked its customers to change their passwords, and the chain did not notice any of it. [When they leave in a hurry](#when-they-leave-in-a-hurry)
+- **Databases put servers into the wrong city,** so nine of ten places are proven by ping. [Locations proven by ping](#locations-proven-by-ping)
 
 ---
 
@@ -152,8 +164,8 @@ Does a validator earn less when it leaves Frankfurt? Every move is an experiment
 
 | As of 25 December 2026 | Cases | Change in the middle, points of 100 | Half of them lie between |
 |---|---|---|---|
-| Validators that moved | 4,138 | 0.00 | -0.03 and +0.03 |
-| of these, those that left Europe | 619 | 0.00 | -0.03 and +0.04 |
+| Moves | 4,138 | 0.00 | -0.03 and +0.03 |
+| of these, out of Europe | 619 | 0.00 | -0.03 and +0.04 |
 | Validators that stayed | 17,669 windows | 0.00 | -0.02 and +0.01 |
 
 So for the votes the place makes no difference. Validators that did badly before are counted apart: 85% of those that moved did much better afterwards, 57% of those that stayed. The move itself cost 10 minutes of votes in the middle in 2024 and less than half a minute in 2026.
