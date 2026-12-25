@@ -51,15 +51,16 @@ def test_notices_of_providers_have_a_source(root):
         assert "start" in notice or notice["epoch"] and notice["cities"], notice["title"]    # which outage it belongs to
 
 
-@pytest.mark.parametrize("name", ["trends", "stays", "voted", "providers", "versions", "addresses", "outages", "after_move"])
+@pytest.mark.parametrize("name", ["trends", "stays", "voted", "providers", "versions", "addresses", "outages", "after_move", "survival", "what_followed", "since_2021"])
 def test_the_past_can_be_read(root, name):
     assert json.loads(gzip.decompress((root / "automation" / "past" / f"{name}.json.gz").read_bytes()))
 
 
-def test_the_trends_of_the_past_have_a_value_for_every_epoch(root):
-    past = json.loads(gzip.decompress((root / "automation" / "past" / "trends.json.gz").read_bytes()))
-    n = len(past["epochs"])
-    assert past["epochs"] == list(range(613, 613 + n)) and len(past["dates"]) == n and past["dates"] == sorted(past["dates"])
+@pytest.mark.parametrize("name, first", [("trends", 613), ("since_2021", 180)])
+def test_the_trends_of_the_past_have_a_value_for_every_epoch(root, name, first):
+    past = json.loads(gzip.decompress((root / "automation" / "past" / f"{name}.json.gz").read_bytes()))
+    n, epochs = len(past["epochs"]), past["epochs"]
+    assert sorted(epochs + past["meta"]["missing"]) == list(range(first, epochs[-1] + 1)) and len(past["dates"]) == n and past["dates"] == sorted(past["dates"])
     for name, line in past["lines"].items():
         assert len(line) == n, name
     for kind, groups in past["by"].items():
@@ -67,8 +68,19 @@ def test_the_trends_of_the_past_have_a_value_for_every_epoch(root):
             assert all(len(row) == n for row in rows.values()), (kind, name)
 
 
+def test_the_years_since_2021_end_where_the_chain_begins(root):
+    records, chain = (json.loads(gzip.decompress((root / "automation" / "past" / f"{name}.json.gz").read_bytes())) for name in ("since_2021", "trends"))
+    assert records["epochs"][-1] + 1 == chain["epochs"][0] == records["meta"]["chain_from_epoch"] and records["dates"][-1] < chain["dates"][0]
+    for line, apart in (("validators", 40), ("nakamoto_validator", 2), ("shared_fate", 1), ("stake_sol", 5_000_000)):
+        assert abs(records["lines"][line][-1] - chain["lines"][line][0]) <= apart, line
+    for kind in ("provider", "country", "continent"):
+        for name in chain["by"][kind]:
+            before, after = (doc["by"][kind].get(name, {}).get("stake_pct") for doc in (records, chain))
+            assert abs((before[-1] if before else 0) - after[0]) < 2.5, (kind, name)
+
+
 def test_the_validators_of_the_past_are_those_who_voted(root):
-    """The line of the chart is everybody in voted.json.gz and those whose vote account is closed today: nobody can name them."""
+    """The line of the chart is everybody in voted.json.gz and the few whose vote account is closed and could not be found."""
     trends, voted = (json.loads(gzip.decompress((root / "automation" / "past" / f"{name}.json.gz").read_bytes())) for name in ("trends", "voted"))
     there = Counter(epoch for spans in voted["voted"].values() for first, last in spans for epoch in range(first, last + 1))
     line, unnamed = trends["lines"]["validators"], trends["lines"]["unnamed"]

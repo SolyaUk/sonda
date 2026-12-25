@@ -77,6 +77,8 @@ python3 snapshot_watch.py --config config.yaml --cluster testnet
   new validator once. The years before our own snapshots, May 2024 to April 2026, are in
   **`past/`**, rebuilt once from the chain by **`past_from_chain.py`**; common outages of that time by **`past_outages.py`**.
   The first one also needs what is proven by ping: `--watched` with a copy of `watch/geo.json` from the server.
+  **`past_from_records.py`** did the same for May 2021 to May 2024 from three repositories in which others had written down the
+  stake and the places of that time.
   When a provider writes about an outage on its status page, add the notice to **`announced.json`**: `start` is the start of the
   event in `outages.json`. **`provider_series.py`** adds a small file for every hosting
   provider, epoch by epoch, and **`series_upload.py`** sends only what has changed. **`release_history.py`** (mainnet)

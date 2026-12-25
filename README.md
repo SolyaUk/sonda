@@ -193,6 +193,21 @@ It was the same before (`places_by_year`). Of the validators of 2025 so many mor
 
 Validators whose vote account is closed today are counted as well: their history stays on the chain, for whoever knows the address, and SONDA has found nearly all of them. All months, sizes and places are in `epochs/mainnet-beta/survival.json`. The method: [`automation/survival.py`](automation/survival.py).
 
+### Since 2021
+
+Where the stake of mainnet stood, epoch by epoch since May 2021:
+
+| | September 2021 | October 2022 | May 2024 | December 2026 |
+|---|---|---|---|---|
+| Validators | 971 | 2,155 | 1,727 | 651 |
+| Largest provider | Amazon 38% | Hetzner 23% | Latitude.sh 18% | TeraSwitch 31% |
+| Largest country | Germany 20% | Germany 23% | United States 23% | Germany 36% |
+| Shared fate | 25.6 | 22.4 | 18.1 | 29.5 |
+
+From July 2021 to June 2022 Amazon alone had more than a third of the stake, enough to stop the network. At the beginning of November 2022 Hetzner, where 23% of the stake and half of all validators were, blocked Solana, and within a few days they were gone from there. In May 2024 the stake was spread better than ever before or after. Since then it has gathered again: in February 2026 the shared fate was 31, the highest of all these years, and Germany has never had as much of the stake as in 2026.
+
+The files are `epochs/mainnet-beta/past_2021.json`, `past.json` (from May 2024) and `trends.json` (from April 2026). The first one is put together from public records of the time; the provider is reliable, the country is right for about nine tenths of the stake. Validator Health Reports of the Solana Foundation from 2022 and 2023 name the same numbers of validators to within 1.5%. The method: [`automation/past_from_records.py`](automation/past_from_records.py), [`automation/past_from_chain.py`](automation/past_from_chain.py).
+
 ### What followed
 
 And the stake? For everything of that kind that validators did on mainnet from May 2024 to December 2026 SONDA compares their stake 90 days later with peers that had about the same stake in the same epoch and did nothing.
@@ -222,6 +237,7 @@ And the stake? For everything of that kind that validators did on mainnet from M
 | **Outlook for the Jito pool** | The rules of the steward applied to the same accounts by SONDA, every six hours: who keeps a place at the next scoring if everybody goes on as now, what the last place takes now, took in the past epochs and will take, and for everybody without a place the smallest change that gives one, with the epoch in which it does. The last scoring is repeated every time, and the outlook is published only while at least 98% of its scores come out the same as on chain; a forecast made as many epochs before it is compared with what came |
 | **Validator age** | Epochs with vote credits, counted the way Jito does it (JIP-25) from on-chain ValidatorHistory |
 | **Where validators stood since May 2024** | The ValidatorHistory program of Jito keeps the stake, the address and the client of every validator for 512 epochs. With the routing tables (iptoasn.com) and location tables (DB-IP Lite) of those months SONDA turned the addresses into providers, countries and cities, back to 9 May 2024. For the epochs that we have seen ourselves the provider comes out right for 99.4 to 100% of the stake |
+| **Where they stood since May 2021** | What others wrote down at that time and put on GitHub: the delegation program of the [Solana Foundation](https://github.com/solana-labs/stake-o-matic/wiki) every data center with its stake, Marinade Finance ([1](https://github.com/marinade-finance/staking-status), [2](https://github.com/marinade-finance/delegation-strategy-pipeline)) the stake and the vote credits of every validator. The names of the towns come from the location tables of the time, which are often wrong about servers; where the address of a validator is known, SONDA uses it to find out what a name really meant |
 | **Ready for the next upgrades** | A new feature is switched on by a feature gate, for everybody at once. From then on a validator whose software does not know the gate counts differently from the others and falls off the network. Every node announces a number made of all the gates it knows. SONDA calculates the same numbers from the source code of every release of Agave and Firedancer, so it can tell for each of the next activations how much of the stake is ready, and what a single validator is missing. The order of the activations, the lowest releases for them and the version floor are published by Anza. The past is there as well: how ready mainnet was for about a hundred gates that were opened since May 2024, and how fast the stake moved to every release |
 | **Protocol** | Consensus mode, feature gates, BLS pubkeys, genesis hash, rollback detection, cluster status from every configured RPC |
 
@@ -300,8 +316,9 @@ sonda/
 │   ├── timeline.py                 What has happened to every validator, and a feed for each of them
 │   ├── release_history.py          How fast the stake moves to a new release, how ready it was for every feature
 │   ├── past_from_chain.py          Where validators stood from May 2024 to April 2026, rebuilt once from the chain
+│   ├── past_from_records.py        Where validators stood from May 2021 to May 2024, from public records of that time
 │   ├── past_outages.py             When a whole place lost votes together before SONDA watched, from vote credits
-│   ├── past/                       The results of these two, of after_move.py and of what_followed.py
+│   ├── past/                       The results of these three, of after_move.py, survival.py and what_followed.py
 │   ├── announced.json              What providers said about outages on their status pages, by hand
 │   ├── endpoint_history.py         When block engines, BAM nodes and entrypoints did not answer
 │   ├── validator_logos.py          Our own copies of the logos that validators publish
@@ -713,7 +730,8 @@ data.sonda.network/
 │   │   ├── trends.json              ~200 KB, one number per epoch since April 2026
 │   │   ├── moves.json               ~350 KB, where every validator was and when it moved
 │   │   ├── past.json                ~580 KB, the same as trends.json from May 2024 to April 2026
-│   │   ├── past_stays.json          ~250 KB, where every validator was in that time
+│   │   ├── past_2021.json           ~780 KB, the same from May 2021 to May 2024
+│   │   ├── past_stays.json          ~280 KB, where every validator was from May 2024 to April 2026
 │   │   ├── past_voted.json          ~135 KB, the epochs of that time in which every validator voted
 │   │   ├── record.json              ~400 KB, outages and changes of commission
 │   │   ├── releases.json            ~30 KB, mainnet only: how fast every release was taken, readiness for every feature gate
@@ -757,6 +775,8 @@ data.sonda.network/
 The files are written again at the start of every epoch. `epochs` and `dates` are the axis; every list next to them has one value per epoch.
 
 SONDA has snapshots of its own since epoch 961, 24 April 2026. `past.json` and `past_stays.json` have the form of `trends.json` and of `stays` in `moves.json` and end one epoch before, so the lists can be put one after the other. `lines.validators` counts whoever voted in that epoch: `past_voted.json` has them by name, `lines.unnamed` says how many more there were, at most ten: they have closed their vote account since, and nobody has found their address yet. `lines.covered_stake_pct` says how much of the stake is there without them, never less than 99.3%. `meta.unsure` names the epochs in which the Jito client said that it runs BAM whether it did or not; they have only the sum of both. How it was done and how right it is: [`automation/past_from_chain.py`](automation/past_from_chain.py). The location tables of the past are [DB-IP](https://db-ip.com) Lite, CC BY 4.0.
+
+`past_2021.json` has the same form for epochs 180 to 612, without clients. `lines.validators`, the figures by validator and the numbers of validators in `by` are null before epoch 220, when nobody counted them; epochs 186, 192 and 211 are missing. `lines.known_stake_pct` says for how much of the stake the place follows from an address, 6% in 2021 and 90% in 2024; for the rest it follows from what the name of the town meant for other validators. `meta.right_pct` says how often that is right: `known_later` for the first kind, `by_name` for the second.
 
 `lines.centre` is the middle of the stake, `[latitude, longitude]`: the point under which it would balance if every city were a weight on the globe, the way economists find the center of the world economy. `lines.half_km` is the radius of the circle around Frankfurt with half of the stake in it.
 

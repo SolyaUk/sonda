@@ -340,7 +340,7 @@ class Cluster:
             for vote, r in rows.items():
                 pct, keys, place = r.stake, {"client": r.client}, homes.get(vote)
                 if place:
-                    keys.update(provider=place[0], country=place[1], city=f"{place[2]}, {place[1]}", continent=calc.continent_from_code(place[1]) or "??")
+                    keys.update(provider=place[0], country=place[1], continent=calc.continent_from_code(place[1]) or "??", **({"city": f"{place[2]}, {place[1]}"} if place[2] else {}))
                 for k, name in keys.items():
                     stake[k][name] += pct; count[k][name] += 1
             for k in by:
@@ -853,7 +853,7 @@ def survivors(cluster, analyzer, data_dir):
 
 
 def past(name):
-    """A result of past_from_chain.py or past_outages.py, mainnet before our own first snapshot, or of what_followed.py.
+    """A result of past_from_chain.py, past_from_records.py or past_outages.py, mainnet before our own first snapshot, or of what_followed.py.
     addresses: {vote: [[first epoch, last epoch, address], ...]} until we wrote them down ourselves, 25 May 2026."""
     with gzip.open(Path(__file__).with_name("past") / f"{name}.json.gz", "rt") as f:
         return json.load(f)
@@ -973,7 +973,7 @@ def main():
             stays = past("stays")
             on_map(stays["places"], spots)
             sent, failed = series_upload.send({"past": past("trends"), "past_stays": stays, "past_voted": past("voted"), "past_outages": past("outages"),
-                                               "what_followed": past("what_followed")}, "epochs/mainnet-beta/", out / "past_uploaded.json", config)
+                                               "past_2021": past("since_2021"), "what_followed": past("what_followed")}, "epochs/mainnet-beta/", out / "past_uploaded.json", config)
             logger.info(f"{args.cluster}: the years before, {sent} files" + (f", {len(failed)} not uploaded ({failed[0]})" if failed else ""))
         except Exception as e:
             logger.warning(f"{args.cluster}: no past: {type(e).__name__}")
