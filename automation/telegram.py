@@ -48,6 +48,7 @@ import argparse
 import json
 import logging
 import subprocess
+import threading
 import time
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -192,9 +193,11 @@ class Notifier:
     # Config-file-relative state path for things we don't want to put in SQLite
     STATE_FILENAME = "telegram_state.json"
 
-    def __init__(self, config: dict, timeseries):
+    def __init__(self, config: dict, timeseries, feed=None):
+        """feed: events_feed.Feed, the same messages for those who do not read Telegram."""
         self.config = config
         self.ts = timeseries
+        self.feed = feed
 
         tg = config.get("telegram", {}) or {}
         self.debug_bot = TelegramBot(
@@ -219,8 +222,14 @@ class Notifier:
         self.state_path = logs_dir / self.STATE_FILENAME
         self.state = self._load_state()
         data_dir = (config.get("paths") or {}).get("data_dir") or logs_dir
-        self.events = NetworkEvents(Path(data_dir) / "network_events.json", send=lambda text: self.public_bot.send(text),
+        self.events = NetworkEvents(Path(data_dir) / "network_events.json", send=self._send_public,
                                     tell=lambda text: self.debug_bot.send(text), firedancer=FIREDANCER_FAMILY)
+
+    def _send_public(self, text: str):
+        """To the channel, and then to the feed: the cycle does not wait for the second one."""
+        self.public_bot.send(text)
+        if self.feed:
+            threading.Thread(target=self.feed.add, args=(text, time.time()), name="events-feed", daemon=True).start()
 
     # -- state persistence ---------------------------------------------------
 

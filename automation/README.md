@@ -109,6 +109,9 @@ python3 snapshot_watch.py --config config.yaml --cluster testnet
   one when it is over, and once an epoch how mainnet is doing. The rules were played back
   over seven months of our own records: some 170 messages, where the thresholds before
   them gave 1,900.
+- **`events_feed.py`** - the same messages as files, for those who do not read Telegram:
+  `events.xml` (Atom; in Slack: `/feed subscribe https://data.sonda.network/events.xml`)
+  and `events.json` (JSON Feed).
 
 ### Outside watch
 - **`heartbeat.py`** - a server that is down cannot say so. After every publication of

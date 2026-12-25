@@ -11,7 +11,7 @@
 
 - **Live dashboard:** [sonda.network](https://sonda.network)
 - **Public data:** [what the files are](#public-data-on-cloudflare-r2), for example [the numbers of mainnet](https://data.sonda.network/current/mainnet-beta/network_summary.json)
-- **Events as they happen:** [SONDA Network Events](https://t.me/sonda_network_events) in Telegram
+- **Events as they happen:** [SONDA Network Events](https://t.me/sonda_network_events) in Telegram, and the same as a feed for readers, Slack and Discord: [Atom](https://data.sonda.network/events.xml), [JSON Feed](https://data.sonda.network/events.json)
 - **Project Twitter:** [@SondaNetwork](https://x.com/SondaNetwork)
 
 > [!NOTE]
@@ -272,6 +272,7 @@ sonda/
 │   ├── logo_tile.py                A tile for logos that the dark or the light theme would swallow
 │   ├── telegram.py                 Public and debug bot notifications
 │   ├── network_events.py           What the public channel is told: when something begins and when it is over
+│   ├── events_feed.py              The same messages as Atom and JSON Feed
 │   ├── heartbeat.py                Signal for an outside watch that notices when SONDA is silent
 │   ├── update.sh                   One-command server update with rehearsal and rollback
 │   ├── config.example.yaml         Configuration template
@@ -647,6 +648,7 @@ data.sonda.network/
 │   ├── testnet/
 │   ├── devnet/
 │   └── alpenglow-community/
+├── events.xml, events.json          The last 100 messages of the public channel, as Atom and as JSON Feed
 ├── assets/
 │   ├── dc/AS<n>.png                 Logos of hosting providers
 │   └── validators/<vote>.png        Logos of validators, 96x96; index.json says what could not be loaded and why

@@ -344,7 +344,7 @@ def gates(memory, ts, cluster, upgrades, epoch, hours):
         needs = " or ".join(f"{side.capitalize()} {v}" for side, v in (g.get("min") or {}).items() if v)
         if needs:
             text += f" Everybody else needs {needs}."
-        out.append(f"{text}\n\n{link('The next upgrades', '/', cluster=cluster)}")
+        out.append(f"{text}\n\n{link('The next upgrades', '/upgrades/')}")
     for i, g in opened.items():
         if told.get(i) != "opened":
             told[i] = "opened"

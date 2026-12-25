@@ -78,6 +78,8 @@ def guess_content_type(path: Path) -> str:
         return "application/json"
     if name.endswith(".gz"):
         return "application/gzip"
+    if name.endswith(".xml"):                         # the feed of events
+        return "application/atom+xml; charset=utf-8"
     ct, _ = mimetypes.guess_type(str(path))
     return ct or "application/octet-stream"
 

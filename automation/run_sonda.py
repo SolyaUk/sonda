@@ -926,6 +926,20 @@ def _snapshot_watchers(config: dict, chains: dict, notifier, shutdown: threading
         return []
 
 
+def _events_feed(config: dict):
+    """v6.17: the messages of the public channel as Atom and JSON Feed. Without it the channel works as before."""
+    try:
+        import r2_upload
+        from events_feed import Feed
+        s3, bucket = r2_upload.make_s3_client(config), config["r2"]["bucket"]
+        feed = Feed(config["paths"]["data_dir"], publish=lambda path, key: r2_upload.upload_file(s3, bucket, Path(path), key))
+        threading.Thread(target=feed.begin, args=(time.time(),), name="events-feed", daemon=True).start()
+        return feed
+    except Exception as e:
+        logger.warning(f"no feed of events: {type(e).__name__}")
+        return None
+
+
 def _source_watchers(config: dict, shutdown: threading.Event) -> list:
     """v6.16: how much of the stake the Foundation and the pools gave, epoch by epoch. The same rule: a mistake here stops nobody else."""
     try:
@@ -968,7 +982,7 @@ def main():
     from telegram import Notifier
 
     ts = TimeSeries(config)
-    notifier = Notifier(config, ts)
+    notifier = Notifier(config, ts, _events_feed(config))
 
     # --- Shutdown event shared across all threads ---
     shutdown = threading.Event()
