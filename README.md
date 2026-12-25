@@ -8,12 +8,15 @@
 [![Python](https://img.shields.io/badge/python-3.10+-blue)]()
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-**Live dashboard:** [sonda.network](https://sonda.network)
-**Public data:** [data.sonda.network](https://data.sonda.network/current/mainnet-beta/)
-**Project Twitter:** [@SondaNetwork](https://x.com/SondaNetwork)
+- **Live dashboard:** [sonda.network](https://sonda.network)
+- **Public data:** [what the files are](#public-data-on-cloudflare-r2), for example [the numbers of mainnet](https://data.sonda.network/current/mainnet-beta/network_summary.json)
+- **Events as they happen:** [SONDA Network Events](https://t.me/sonda_network_events) in Telegram
+- **Project Twitter:** [@SondaNetwork](https://x.com/SondaNetwork)
 
 > [!NOTE]
-> SONDA is built and maintained by [Solya Validator](https://solya.studio) as a public good. The pipeline runs continuously on production, updating every 60 seconds for mainnet and alpenglow-community, every 5 minutes for testnet and devnet. Phase 1 shipped as part of [Colosseum Frontier 2026](https://colosseum.org/frontier); since then the validator table and the per-validator and per-provider pages have gone live for all four clusters.
+> SONDA is built and maintained by [Solya Validator](https://solya.studio) as a public good. The pipeline runs continuously on production, updating every 60 seconds for mainnet and alpenglow-community, every 5 minutes for testnet and devnet. The first version shipped as part of [Colosseum Frontier 2026](https://colosseum.org/frontier); since then the lists and pages of validators and hosting providers, the history of the network since May 2024 and the methodology have gone live.
+
+Cited in [The State of Solana: Network Health and Resilience](https://www.fcatalyst.com/trends-and-signals/the-state-of-solana-network-health-and-resilience) by the Fidelity Center for Applied Technology, October 2026.
 
 ---
 
@@ -41,7 +44,7 @@ SONDA is built for a specific question: how to make tactical decisions about Sol
 
 **Per-validator and per-datacenter history.** Validators move datacenters. Operators switch to backup nodes. ASNs grow and shrink. SONDA tracks all of this over time, with location history going back to epoch 196 (2021).
 
-**Verified data foundation.** Every IP is checked against four independent geolocation providers (DB-IP, IPInfo, GeoJS, ip-api), with DoubleZero device locations used as protocol-verified ground truth. Databases are often wrong about rented servers, so SONDA also proves the location of validators by ping from a public network of probes. Without this foundation, every map and metric on top of it would inherit the errors of whichever single source was chosen.
+**Verified data foundation.** Every IP is checked against four independent geolocation providers (DB-IP, IPInfo, GeoJS, ip-api), with DoubleZero device locations used as protocol-verified ground truth. Databases are often wrong about rented servers, so SONDA also proves the location of validators: by ping from a public network of probes, and where ping does not reach by their neighbours, the routers before them and the lists of the providers themselves. Without this foundation, every map and metric on top of it would inherit the errors of whichever single source was chosen.
 
 **Multi-cluster coverage.** Mainnet, testnet, devnet, and `alpenglow-community`, the community cluster where protocol changes run before the public networks. It started with the Alpenglow consensus, which mainnet has been running since epoch 1064, and has been testing post-quantum transaction signatures since December 2026. Each cluster looks very different. SONDA covers all four with the same pipeline.
 
@@ -224,6 +227,8 @@ sonda/
 │   ├── ticket_watch.py             Who can pay the admission ticket of the next epochs
 │   ├── pq_watch.py                 Post-quantum signatures in recent blocks
 │   ├── geo_watch.py                Locations of validators proven by ping
+│   ├── geo_route.py                Where ping does not reach: what the names of the last routers say
+│   ├── cloud_regions.py            In which region Amazon and Google keep an address, by their own lists
 │   ├── snapshot_watch.py           How to join a cluster today: shred version, who gives a snapshot
 │   ├── pools_fetch.py              Stake pool ranks and on-chain pool stake
 │   ├── validator_series.py         Stake and performance of every validator, epoch by epoch, from the chain
@@ -289,8 +294,8 @@ run_sonda.py (systemd)
         │     ├── Detect cluster rollback         │
         │     └── Record epoch snapshot on wrap   │
         │                                          │
-        │  5. automation/telegram.py              │
-        │     └── Send events to bot channels     │
+        │  5. telegram.py, network_events.py      │
+        │     └── Private bot, public channel     │
         └─────────────────────────────────────────┘
 ```
 
@@ -571,7 +576,9 @@ data.sonda.network/
 │   │   ├── rpc.json                 ~130 KB
 │   │   ├── infrastructure.json      ~160 KB (DZ, BAM, Jito, Harmonic)
 │   │   ├── cards.json               ~135 KB, a few fields of every validator, for previews and widgets
-│   │   └── jito.json                ~115 KB, mainnet only: who keeps a place in the Jito pool, and the way in
+│   │   ├── snapshots.json           ~5 to 40 KB, every ten minutes: how to join the cluster, who gives a snapshot
+│   │   ├── jito.json                ~115 KB, mainnet only: who keeps a place in the Jito pool, and the way in
+│   │   └── jagpool.json             ~25 KB, mainnet only: the validators of JagPool, where each stands and how that is known
 │   ├── testnet/
 │   ├── devnet/
 │   └── alpenglow-community/
@@ -660,6 +667,7 @@ SONDA has snapshots of its own since epoch 961, 24 April 2026. `past.json` and `
                               "url": "https://www.teraswitchstatus.com/incidents/kwg2ffkjg5q1" } }],
   "places": [{ "provider": "ServeTheWorld", "country_code": "NO", "city": "Oslo", "validators": 4, "stake_pct": 0.14, "shared_fate_pct": 0.16,
                "watched": 6, "offline_90d_min": 0, "never_offline_90d": 5, "events": 0, "events_90d": 0, "before": { "days": 532, "events": 0, "minutes_of_votes": 0 },
+               "since_2024": { "days": 747, "events": 0 },
                "validators_90d_ago": 3, "came_90d": 2, "left_90d": 1, "quit_90d": 0 }],
   "status_pages": { "TeraSwitch": "https://www.teraswitchstatus.com/history" }
 }
@@ -725,7 +733,7 @@ Every endpoint is asked once a minute from one server: a TCP connection, an HTTP
 
 `not_seen` lists the time in which SONDA itself was not running; it does not count against anybody.
 
-A common outage needs at least three validators, a third of all that the provider has in the city, or at least seven at the provider, that were delinquent at the same moment after they had gone dark within three minutes of each other. Moments when the rest of the network was hit too do not count. That they went dark together is what SONDA sees; why they did, the provider or an operator with several servers, it does not. `blind_before_min` means that SONDA itself had no data right before, so the beginning is missing. Then `chain` says how large the outage was according to the vote credits of that epoch, which every validator without votes is missing; it is counted once, by hand, with [`automation/outage_from_credits.py`](automation/outage_from_credits.py). `announced` is the notice of the provider itself, looked up by hand on the pages in `status_pages`: `maintenance`, `incident`, or `repair` when it only came afterwards. `null` at one of these providers means that there is none, at any other that nobody has looked. `before` sums up `past_outages.json` for the place: how many days could be judged, events, and the minutes of votes lost in them. `offline_90d_min` of a place is the time offline of the validator in the middle, `shared_fate_pct` is what a newcomer would share there. `watched` counts everybody who stood there for at least 30 of the last 90 days, also those who have left. `validators` = `validators_90d_ago` + `came_90d` - `left_90d` (now somewhere else) - `quit_90d` (no longer validating).
+A common outage needs at least three validators, a third of all that the provider has in the city, or at least seven at the provider, that were delinquent at the same moment after they had gone dark within three minutes of each other. Moments when the rest of the network was hit too do not count. That they went dark together is what SONDA sees; why they did, the provider or an operator with several servers, it does not. `blind_before_min` means that SONDA itself had no data right before, so the beginning is missing. Then `chain` says how large the outage was according to the vote credits of that epoch, which every validator without votes is missing; it is counted once, by hand, with [`automation/outage_from_credits.py`](automation/outage_from_credits.py). `announced` is the notice of the provider itself, looked up by hand on the pages in `status_pages`: `maintenance`, `incident`, or `repair` when it only came afterwards. `null` at one of these providers means that there is none, at any other that nobody has looked. `before` sums up `past_outages.json` for the place: how many days could be judged, events, and the minutes of votes lost in them; `since_2024` adds what we have seen ourselves since then, with every city that an outage counted from the chain has reached. `offline_90d_min` of a place is the time offline of the validator in the middle, `shared_fate_pct` is what a newcomer would share there. `watched` counts everybody who stood there for at least 30 of the last 90 days, also those who have left. `validators` = `validators_90d_ago` + `came_90d` - `left_90d` (now somewhere else) - `quit_90d` (no longer validating).
 
 A move needs a new address, a new provider or city, and at least two epochs in both places. Validators that switch to a spare server and come back are not counted, and a database that corrects itself about an old address is not a move. The method: [`automation/epochs.py`](automation/epochs.py).
 
@@ -738,7 +746,8 @@ A move needs a new address, a new provider or city, and at least two epochs in b
 | Real-time analyzer | Live | Running every 60s (mainnet, alpenglow-community), 300s (testnet, devnet) |
 | Historical collector | Complete | Initial pull done April 2026; re-runnable for gap fills |
 | Multi-source geolocation | Live | DB-IP Starter plan + IPInfo + GeoJS + ip-api |
-| Locations proven by ping | Live | All clusters, every address once a week |
+| Proven locations | Live | All clusters, every address once a week: ping, neighbours, routers, the lists of the providers |
+| Upgrades, joining a cluster | Live | All clusters, in the public JSON |
 | Cluster rollback detection | Live | Three-type detection deployed May 2026 with Alpenglow integration |
 | BLS pubkey tracking | Live | All clusters |
 | Validator age, stake pool ranks | Live | Age on all clusters, pool ranks on mainnet |
@@ -747,28 +756,26 @@ A move needs a new address, a new provider or city, and at least two epochs in b
 | Shared fate, time offline, checks | Live | All clusters, in the public JSON; record of commission on mainnet |
 | systemd service | Live | 4 workers, auto-restart, daily log rotation |
 | Cloudflare R2 publishing | Live | data.sonda.network, public read |
-| Telegram notifications | Live | Debug bot (private) + SONDA Network Events (public) |
-| Public dashboard Phase 1 | Live | sonda.network, all 4 clusters |
-| Validator table and per-validator pages | Live | Filters, performance bands, age, pool ranks |
-| Hosting provider pages | Live | Cities, performance and concentration per provider |
+| Telegram notifications | Live | [SONDA Network Events](https://t.me/sonda_network_events): outages of hosts, halts, new rules, one message per epoch; debug bot (private) |
+| Public dashboard | Live | [sonda.network](https://sonda.network), all 4 clusters: validators, hosting providers, history, outages, endpoints, where to run a node, the Jito stake pool |
 
 ---
 
 ## Roadmap
 
-The same phases as on [sonda.network](https://sonda.network/#about).
+The same steps as on [sonda.network](https://sonda.network/#roadmap).
 
-**Phase 0, done.** Validator analyzer with multi-source geolocation, data distribution on Cloudflare R2, automated snapshots, Telegram bot for network events, historical collector back to 2021.
+**First scripts, 2023 to March 2026. Done.** Written to choose a datacenter for the Solya validator by the results of validators that already run there. They grew into a pipeline that checks the location of every node.
 
-**Phase 1, done.** sonda.network on four clusters.
+**The site, April to May 2026. Done.** sonda.network on four clusters: decentralization metrics and the state of the services that validators depend on.
 
-**Phase 2, in progress.** Validator table and profiles, validator age, stake pool ranks, datacenters by provider, cluster status and chain vitals are done. Next: range and region filters, validator profile redesign, methodology page.
+**Every validator and datacenter, May to December 2026. Done.** Lists with filters and a page for every [validator](https://sonda.network/validators) and every [provider](https://sonda.network/datacenters), shared fate, votes and finality, the [methodology](https://sonda.network/methodology).
 
-**Phase 3, started.** Historical analytics. The data is public already: decentralization trends, places of validators and hosting providers for every epoch since May 2024, moves since April 2026, an archive of full snapshots since December 2026, per-epoch performance of validators and providers, availability of endpoints. Next: pages for all of it, and the years from 2021 to May 2024, as far as a source for them can be found.
+**History, since December 2026. In progress.** Where the stake was since [May 2024](https://sonda.network/history), moves of validators, [outages](https://sonda.network/outages) of places since December 2024, [availability of endpoints](https://sonda.network/endpoints), [where to run a node](https://sonda.network/where), every provider epoch by epoch. Next: pages for the next upgrades of the network and for joining a cluster; their data is public already (`metrics.upgrades`, `snapshots.json`). Further: the years from 2021 to May 2024, as far as a source for them can be found.
 
-**Phase 4, planned.** Public API, JSON exports, attribution program for downstream tools.
+**Open data, since December 2026. In progress.** Everything the pipeline counts is public as files, every page with numbers can be taken as [Markdown](https://sonda.network/datacenters.md), JSON or CSV, and there is a [card](https://sonda.network/embed) for other sites. Next: a public API, credits for tools built on SONDA.
 
-**Phase 5, vision.** Validator Score and Datacenter Score, embeddable widgets, custom alerts, watchlists, internationalization.
+**Validator Score and Datacenter Score. Vision.** One score for a validator and one for a datacenter, with public weights, so that anyone can repeat the count. Then ratings, a stake pool that delegates by the score, alerts, more languages.
 
 ---
 
