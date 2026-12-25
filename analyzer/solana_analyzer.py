@@ -1,16 +1,8 @@
 #!/usr/bin/env python3
 """
-Solana Network Decentralization Analyzer v3.26
+Solana Network Decentralization Analyzer v3.27
 ==============================================
-Changes in v3.26.0 (2026-12-25):
-- record.stake_sources and metrics.stake_sources, on mainnet: how much of the
-  stake comes from the Solana Foundation, from all stake pools together and from
-  everybody else, for the last finished epoch, from the accounts that Trillium
-  sorts by their authorities; how large the largest source of a validator is;
-  what the stake of the Foundation does to the shared fate of the network (see
-  stake_sources.py).
-- geolocation.since and since_exact on every validator: the day on which it came
-  to the place where it is now, on mainnet back to May 2024.
+Changes in v3.27.0 (2026-12-25):
 - record.commission_ahead, on mainnet: {from_pct, to_pct, from_epoch, pays} of a
   validator that has changed its commission and is not paid by it yet. Since
   SIMD-0249 the rewards of an epoch are paid with the commission that stood on
@@ -21,6 +13,16 @@ Changes in v3.26.0 (2026-12-25):
   operator (commission, blocks, other payments, tips) next to the price of the
   admission ticket, and how much stake it takes to pay for it
   (automation/earnings.py).
+
+Changes in v3.26.0 (2026-12-25):
+- record.stake_sources and metrics.stake_sources, on mainnet: how much of the
+  stake comes from the Solana Foundation, from all stake pools together and from
+  everybody else, for the last finished epoch, from the accounts that Trillium
+  sorts by their authorities; how large the largest source of a validator is;
+  what the stake of the Foundation does to the shared fate of the network (see
+  stake_sources.py).
+- geolocation.since and since_exact on every validator: the day on which it came
+  to the place where it is now, on mainnet back to May 2024.
 
 Changes in v3.25.0 (2026-12-25):
 - Two more proofs for nodes that ping cannot reach. geolocation.basis "route":
@@ -549,7 +551,7 @@ DZ_LIST_TIMEOUT = 25
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.26.0"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.27.0"   # published in every snapshot; raise it with every change of the data
 
 CLUSTER_URLS = {
     "mainnet-beta": "https://api.mainnet-beta.solana.com",
@@ -860,8 +862,8 @@ class NodeInfo:
     rewards: Optional[Dict] = None                   # v3.23: what of the inflation rewards reaches the stakers (validator_series.py)
     upgrades: Optional[Dict] = None                  # v3.21: for how many of the next activations its software is ready (upgrades.py)
     stake_sources: Optional[Dict] = None             # v3.26: on how few decisions its stake hangs (stake_sources.py), mainnet only
-    commission_ahead: Optional[Dict] = None          # v3.26: a change of the commission that does not count yet, mainnet only
-    earnings: Optional[Dict] = None                  # v3.26: does it pay for itself (earnings.py), mainnet only
+    commission_ahead: Optional[Dict] = None          # v3.27: a change of the commission that does not count yet, mainnet only
+    earnings: Optional[Dict] = None                  # v3.27: does it pay for itself (earnings.py), mainnet only
     checks: Optional[Dict] = None                    # v3.16: see CHECK_LIMITS
     testnet_pubkey: Optional[str] = None
     icon_url: Optional[str] = None
@@ -2298,8 +2300,8 @@ class SolanaNetworkAnalyzer:
         self.rewards_doc = None                  # v3.23: series/rewards.json, mainnet
         self.stake_sources = self.stake_sources_file = None   # v3.26: metrics.stake_sources and stake_sources.json, mainnet
         self.since = {}                          # v3.26: {vote account: (date, exact)}, geolocation.since
-        self.commission_ahead = None             # v3.26: metrics.commission_ahead, mainnet
-        self.earnings = None                     # v3.26: metrics.earnings, mainnet
+        self.commission_ahead = None             # v3.27: metrics.commission_ahead, mainnet
+        self.earnings = None                     # v3.27: metrics.earnings, mainnet
         self.jito_check = None                   # v3.20: the rules of the Jito steward applied by us (mainnet)
         self.records: List[NodeInfo] = []
         self.all_ips: Set[str] = set()
@@ -2376,7 +2378,7 @@ class SolanaNetworkAnalyzer:
         self._attach_votes()         # v3.13 step 7: watch/<cluster>_votes.json, non-critical
         self._attach_tickets()       # v3.19: watch/<cluster>_tickets.json, non-critical
         self._attach_rewards()       # v3.23: series/rewards.json, non-critical
-        self._attach_earnings()      # v3.26: epochs/mainnet-beta/earnings.json, non-critical
+        self._attach_earnings()      # v3.27: epochs/mainnet-beta/earnings.json, non-critical
         self._attach_record()        # v3.16: epochs/<cluster>/record.json, non-critical
         self._settle_mev_commission()  # v3.19: epochs/mainnet-beta/commissions.json, non-critical
         self._attach_logos()         # v3.17: validator_logos/index.json, non-critical
@@ -2399,7 +2401,7 @@ class SolanaNetworkAnalyzer:
         self._judge_validators()     # v3.16
         self._attach_stake_sources()  # v3.26, needs the places; non-critical
         self._attach_since()         # v3.26: epochs/<cluster>/since.json, non-critical
-        self._attach_commission_ahead()  # v3.26: epochs/<cluster>/rates.json, non-critical
+        self._attach_commission_ahead()  # v3.27: epochs/<cluster>/rates.json, non-critical
         return True
 
     def _pick_rpc(self):
@@ -3810,7 +3812,7 @@ class SolanaNetworkAnalyzer:
         logger.info(f"✅ Tickets: {n} validators, {doc['price'] / 1e9:g} SOL in epoch {max(map(int, doc['epochs']))}")
 
     def _attach_earnings(self):
-        """v3.26: record.earnings, averages of an epoch in SOL, and metrics.earnings from earnings.json (source_watch.py)."""
+        """v3.27: record.earnings, averages of an epoch in SOL, and metrics.earnings from earnings.json (source_watch.py)."""
         if self.cluster != "mainnet-beta" or not self.data_dir or not self.current_epoch:
             return
         path = os.path.join(self.data_dir, "epochs", self.cluster, "earnings.json")
@@ -4012,7 +4014,7 @@ class SolanaNetworkAnalyzer:
             logger.warning(f"⚠️  Stake sources: {type(e).__name__}: {e}")
 
     def _attach_commission_ahead(self):
-        """v3.26: record.commission_ahead for those who have changed their commission in this epoch or in the one before. pays: the
+        """v3.27: record.commission_ahead for those who have changed their commission in this epoch or in the one before. pays: the
         commission on the rewards of this epoch, of the next one and of the one after it, by the rule of SIMD-0249: that of the vote
         account when the epoch before began. rates.json (epochs.py) has both of these, the last one is what stands there now."""
         if not self.data_dir or self.current_epoch is None:
@@ -5506,8 +5508,8 @@ class SolanaNetworkAnalyzer:
             "tickets": self._tickets_metrics(all_val),  # v3.19 (every cluster; null while ticket_watch.py is not running)
             "rewards": self._rewards_metrics(all_val),  # v3.23 (mainnet, null elsewhere)
             "stake_sources": self.stake_sources,   # v3.26 (mainnet, null elsewhere)
-            "commission_ahead": self.commission_ahead,  # v3.26 (mainnet, null elsewhere)
-            "earnings": self.earnings,             # v3.26 (mainnet, null elsewhere)
+            "commission_ahead": self.commission_ahead,  # v3.27 (mainnet, null elsewhere)
+            "earnings": self.earnings,             # v3.27 (mainnet, null elsewhere)
             "upgrades": self.upgrades,             # v3.21 (every cluster; null while upgrades.py has not run)
             "post_quantum": self._pq_metrics(),    # v3.13 step 7 (null without version 2 transactions)
             "doublezero": dz_metrics,
@@ -6042,8 +6044,8 @@ class SolanaNetworkAnalyzer:
                 "ticket": rec.ticket,                                    # v3.19
                 "rewards": rec.rewards,                                  # v3.23
                 "stake_sources": rec.stake_sources,                      # v3.26 (mainnet)
-                "commission_ahead": rec.commission_ahead,                # v3.26 (mainnet)
-                "earnings": rec.earnings,                                # v3.26 (mainnet)
+                "commission_ahead": rec.commission_ahead,                # v3.27 (mainnet)
+                "earnings": rec.earnings,                                # v3.27 (mainnet)
                 "upgrades": rec.upgrades,                                # v3.21
                 "checks": rec.checks,                                    # v3.16
                 "mev_commission": rec.mev_commission,
