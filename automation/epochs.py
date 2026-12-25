@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-epochs.py - how a cluster has changed from epoch to epoch (v1.3, 2026-12-25)
+epochs.py - how a cluster has changed from epoch to epoch (v1.4, 2026-12-25)
 
 Reads timeseries.db (epoch_snapshots: one picture of all validators at the start of
 every epoch, since April 2026; ip_changes, node_changes) and writes for one cluster
@@ -56,6 +56,8 @@ that time. Since then the analyzer writes them down when it sees every RPC node 
 endpoints.json: when block engines, BAM nodes, entrypoints and other public endpoints did not answer,
 see endpoint_history.py.
 
+providers/<slug>.json, providers/axis.json: every hosting provider epoch by epoch, see provider_series.py.
+
 Run by run_sonda.py after the first cycle and at the start of every epoch. By hand:
   python3 epochs.py --config config.yaml --cluster mainnet-beta [--no-upload] [--archive SNAPSHOT]
 """
@@ -77,7 +79,11 @@ from pathlib import Path
 
 import yaml
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "analyzer"))
 import endpoint_history
+import provider_series
+import series_upload
+import validator_age
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger("epochs")
@@ -100,6 +106,7 @@ TOGETHER = 180         # seconds between two validators that go dark together, a
 SAME_EVENT = 3600      # waves at one provider that are closer than this belong to one event
 CITY_MIN, CITY_PCT, PROVIDER_MIN = 3, 33, 7
 HALTS_SINCE = "2026-04-24"        # the first snapshot
+ALPENGLOW = {"mainnet-beta": 1064}           # from this epoch votes are paid in another way, see validator_series.py
 PLACES_DAYS, PLACES_MIN_DAYS = 90, 30      # steadiness of a place: over how long, and who has been there long enough to be asked
 
 Row = namedtuple("Row", "identity ip place stake client delinquent commission mev")
@@ -345,6 +352,7 @@ class Uptime:
         kept = conn.execute("SELECT MIN(ts) FROM node_changes WHERE cluster=?", (name,)).fetchone()[0]
         self.first = max(self.first, stamp(kept)) if kept else self.now
         self.pauses = [(a, b) for a, b in zip(cycles, cycles[1:]) if b - a > PAUSE and b > self.first]
+        self.known = {}                       # vote -> answer of dark()
 
     def state(self, identity, t, unknown):
         """Was this identity delinquent at that time? unknown = the answer when nothing was ever written down about it."""
@@ -374,6 +382,8 @@ class Uptime:
     def dark(self, vote):
         """([(from, to)] in the set and with stake, [[from, to]] delinquent in that time). The snapshot at the start of an epoch says who the
         identity was and whether it was delinquent, so a change that was not written down costs one epoch at most."""
+        if vote in self.known:
+            return self.known[vote]
         seen, off = [], []
         for k, (start, rows) in enumerate(zip(self.starts, self.rows)):
             end = self.starts[k + 1] if k + 1 < len(self.starts) else self.now
@@ -392,6 +402,7 @@ class Uptime:
                 merged[-1][1] = b
             else:
                 merged.append([a, b])
+        self.known[vote] = seen, merged
         return seen, merged
 
     def of(self, vote):
@@ -717,6 +728,21 @@ def main():
         save(out / name, doc)
     logger.info(f"{args.cluster}: epochs {cluster.epochs[0]}..{cluster.epochs[-1]}, {len(moves['moves'])} moves, {len(outages['events'])} common outages, shared fate {trends['lines']['shared_fate'][-1]}%")
     done = args.no_upload or all([upload(out / name, name) for name in docs])
+
+    try:
+        rewards = {}
+        if args.cluster == "mainnet-beta":    # written by validator_series.py, once an epoch
+            for vote, (first, line) in series_upload.remembered(Path(paths["data_dir"]) / "series" / "performance.json").items():
+                rewards[vote] = {first + k: x for k, x in enumerate(line) if x is not None}
+        files, axis = provider_series.build(cluster, up, rewards, ALPENGLOW.get(args.cluster))
+        if args.no_upload:
+            for name, doc in {**files, "axis": axis}.items():
+                save(out / "providers" / f"{name}.json", doc)
+        else:
+            sent, failed = series_upload.send({**files, "axis": axis}, f"epochs/{args.cluster}/providers/", out / "providers_uploaded.json", config)
+            logger.info(f"{args.cluster}: providers, {sent} of {len(files) + 1} files" + (f", {len(failed)} not uploaded ({failed[0]})" if failed else ""))
+    except Exception as e:
+        logger.warning(f"{args.cluster}: no files of providers: {type(e).__name__}: {e}")
 
     # last, because the first run takes minutes on mainnet; without it everything else is still published
     try:

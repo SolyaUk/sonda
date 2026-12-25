@@ -181,6 +181,7 @@ sonda/
 │   ├── r2_upload.py                Cloudflare R2 upload (multi-mode)
 │   ├── timeseries.py               SQLite state tracking, event detection
 │   ├── epochs.py                   Trends, moves, records and the archive of epochs
+│   ├── provider_series.py          Every hosting provider, epoch by epoch
 │   ├── endpoint_history.py         When block engines, BAM nodes and entrypoints did not answer
 │   ├── validator_logos.py          Our own copies of the logos that validators publish
 │   ├── vote_watch.py               Missed votes and share in finalization, every 20 s
@@ -188,6 +189,7 @@ sonda/
 │   ├── geo_watch.py                Locations of validators proven by ping
 │   ├── pools_fetch.py              Stake pool ranks and on-chain pool stake
 │   ├── validator_series.py         Stake and performance of every validator, epoch by epoch, from the chain
+│   ├── series_upload.py            Many small files to R2, only those that have changed
 │   ├── steward_rules.py            Rules of the Jito stake pool, repeated from the chain
 │   ├── outage_from_credits.py      An outage counted from vote credits, for the time before SONDA saw it
 │   ├── dc_logos.py                 Hosting provider logos
@@ -520,6 +522,7 @@ data.sonda.network/
 │   │   ├── halts.json               Times when the cluster made no blocks, since April 2026
 │   │   ├── endpoints.json           ~35 KB, availability of public endpoints by day, and their outages
 │   │   ├── series/{vote}.json       ~8 KB, stake, performance and commissions of a validator since May 2024
+│   │   ├── providers/{slug}.json    ~6 KB, stake, validators, arrivals and time offline of a hosting provider
 │   │   ├── index.json               List of the archived snapshots
 │   │   └── 5eykt4Us/epoch-N.json.gz Last full snapshot of epoch N
 │   ├── testnet/
@@ -591,6 +594,18 @@ Every endpoint is asked once a minute from one server: a TCP connection, an HTTP
 ```
 
 `performance_pct` is 100 for everything that could be earned by voting: until epoch 1063 vote credits compared with the best validator of the epoch, from epoch 1064 (Alpenglow) inflation rewards compared with what the stake and the leader slots of the validator could have earned. The method: [`automation/validator_series.py`](automation/validator_series.py).
+
+```json
+// providers/{slug}.json: a hosting provider, one value per epoch from its first to its last epoch with a validator
+{ "provider": "Latitude.sh", "from_epoch": 961, "to_epoch": 1123, "stake_pct": [9.072, 9.021], "stake_sol": [38521262, 38604253], "rank": [3, 3],
+  "validators": [126, 126], "cities": [19, 19], "came": [null, 0], "left": [null, 0], "offline_pct": [null, null], "performance_pct": [99.96, 99.98] }
+
+// providers/axis.json: when every epoch began, the whole network to compare with, and the list of files
+{ "from_epoch": 961, "to_epoch": 1123, "starts": [1777053580, 1777186753], "validators": [775, 780], "offline_pct": [null, null],
+  "median_performance_pct": [99.96, 99.98], "files": { "latitude-sh": { "provider": "Latitude.sh", "from_epoch": 961, "to_epoch": 1123 } } }
+```
+
+`offline_pct` is the share of time in which the validators of the provider were delinquent, known since 25 May 2026, without those that stayed dark for more than a day. `performance_pct` (mainnet) is the validator in the middle, measured as in `series/`. The method: [`automation/provider_series.py`](automation/provider_series.py).
 
 ```json
 // halts.json: when a cluster made no blocks; genesis = when it began again from the start
