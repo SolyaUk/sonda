@@ -129,7 +129,7 @@ Published per validator (`shared_fate`, `uptime`, `commission_record`, `checks`)
 | **Outlook for the Jito pool** | The rules of the steward applied to the same accounts by SONDA, every six hours: who keeps a place at the next scoring if everybody goes on as now, what the last place takes now, took in the past epochs and will take, and for everybody without a place the smallest change that gives one, with the epoch in which it does. The last scoring is repeated every time, and the outlook is published only while at least 98% of its scores come out the same as on chain; a forecast made as many epochs before it is compared with what came |
 | **Validator age** | Epochs with vote credits, counted the way Jito does it (JIP-25) from on-chain ValidatorHistory |
 | **Where validators stood since May 2024** | The ValidatorHistory program of Jito keeps the stake, the address and the client of every validator for 512 epochs. With the routing tables (iptoasn.com) and location tables (DB-IP Lite) of those months SONDA turned the addresses into providers, countries and cities, back to 9 May 2024. For the epochs that we have seen ourselves the provider comes out right for 99.4 to 100% of the stake |
-| **Ready for the next upgrades** | A new feature is switched on by a feature gate, for everybody at once. From then on a validator whose software does not know the gate counts differently from the others and falls off the network. Every node announces a number made of all the gates it knows. SONDA calculates the same numbers from the source code of every release of Agave and Firedancer, so it can tell for each of the next activations how much of the stake is ready, and what a single validator is missing. The order of the activations, the lowest releases for them and the version floor are published by Anza. |
+| **Ready for the next upgrades** | A new feature is switched on by a feature gate, for everybody at once. From then on a validator whose software does not know the gate counts differently from the others and falls off the network. Every node announces a number made of all the gates it knows. SONDA calculates the same numbers from the source code of every release of Agave and Firedancer, so it can tell for each of the next activations how much of the stake is ready, and what a single validator is missing. The order of the activations, the lowest releases for them and the version floor are published by Anza. The past is there as well: how ready mainnet was for about a hundred gates that were opened since May 2024, and how fast the stake moved to every release |
 | **Protocol** | Consensus mode, feature gates, BLS pubkeys, genesis hash, rollback detection, cluster status from every configured RPC |
 
 ### Voting under Alpenglow
@@ -186,6 +186,7 @@ sonda/
 │   ├── timeseries.py               SQLite state tracking, event detection
 │   ├── epochs.py                   Trends, moves, records and the archive of epochs
 │   ├── provider_series.py          Every hosting provider, epoch by epoch
+│   ├── release_history.py          How fast the stake moves to a new release, how ready it was for every feature
 │   ├── past_from_chain.py          Where validators stood from May 2024 to April 2026, rebuilt once from the chain
 │   ├── past/                       Its results
 │   ├── endpoint_history.py         When block engines, BAM nodes and entrypoints did not answer
@@ -545,6 +546,7 @@ data.sonda.network/
 │   │   ├── past.json                ~580 KB, the same as trends.json from May 2024 to April 2026
 │   │   ├── past_stays.json          ~250 KB, where every validator was in that time
 │   │   ├── record.json              ~400 KB, outages and changes of commission
+│   │   ├── releases.json            ~30 KB, mainnet only: how fast every release was taken, readiness for every feature gate
 │   │   ├── outages.json             ~45 KB, common outages of a provider, steadiness of every place
 │   │   ├── halts.json               Times when the cluster made no blocks, since April 2026
 │   │   ├── endpoints.json           ~35 KB, availability of public endpoints by day, and their outages
@@ -574,6 +576,15 @@ SONDA has snapshots of its own since epoch 961, 24 April 2026. `past.json` and `
   "epochs": [961, 962], "dates": ["2026-04-24", "2026-04-26"],
   "lines": { "validators": [760, 757], "nakamoto_provider": [1, 1], "hhi_country": [1684, 1566], "dz_stake_pct": [51.13, 51.25] },
   "by": { "provider": { "TeraSwitch": { "stake_pct": [34.65, 34.52], "validators": [120, 118] } }, "country": {}, "city": {}, "client": {} }
+}
+
+// releases.json: the share of the Agave stake on this line or a later one; gates that were opened, and those that are still closed
+{
+  "releases": [{ "release": "4.5", "recommended": "2026-12-08", "from_epoch": 1102, "epochs": [1102, 1103], "dates": ["2026-12-02", "2026-12-03"],
+                 "stake_pct": [1.4, 5.2], "reached": { "20": "2026-12-04", "50": "2026-12-06", "95": "2026-12-09", "99": null }, "days_to_95": 1 }],
+  "opened": [{ "id": "B8JJXCy5...", "simds": ["0500"], "title": "Disable deployment of SBPF v0, v1 and v2 programs", "epoch": 1111, "date": "2026-12-11",
+               "ready_pct": 100.0, "unknown_stake_pct": 0.72 }],
+  "ready": { "epochs": [1125, 1126], "gates": { "3jcLEDNB...": [81.9, 84.3] } }
 }
 
 // moves.json

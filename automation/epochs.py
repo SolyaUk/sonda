@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-epochs.py - how a cluster has changed from epoch to epoch (v1.4, 2026-12-25)
+epochs.py - how a cluster has changed from epoch to epoch (v1.5, 2026-12-25)
 
 Reads timeseries.db (epoch_snapshots: one picture of all validators at the start of
 every epoch, since April 2026; ip_changes, node_changes) and writes for one cluster
@@ -58,6 +58,9 @@ see endpoint_history.py.
 
 providers/<slug>.json, providers/axis.json: every hosting provider epoch by epoch, see provider_series.py.
 
+releases.json, mainnet: how fast the stake moves to a new release, and how ready it was for every feature that was
+switched on, see release_history.py.
+
 Run by run_sonda.py after the first cycle and at the start of every epoch. By hand:
   python3 epochs.py --config config.yaml --cluster mainnet-beta [--no-upload] [--archive SNAPSHOT]
 """
@@ -82,7 +85,9 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "analyzer"))
 import endpoint_history
 import provider_series
+import release_history
 import series_upload
+import upgrades
 import validator_age
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
@@ -747,6 +752,18 @@ def main():
             logger.info(f"{args.cluster}: the years before, {sent} files" + (f", {len(failed)} not uploaded ({failed[0]})" if failed else ""))
         except Exception as e:
             logger.warning(f"{args.cluster}: no past: {type(e).__name__}")
+
+    if args.cluster == "mainnet-beta":
+        try:
+            plan, gates = upgrades.load(paths["data_dir"]), analyzer.APICache().get("feature_gates", f"{args.cluster}:{(cluster.genesis or '')[:8]}", 10**9)
+            if plan and gates:                # upgrades.py and the analyzer have been there
+                doc = release_history.build(cluster, past("versions"), plan, gates["gates"], client_name)
+                save(out / "releases.json", doc)
+                if not args.no_upload:
+                    upload(out / "releases.json", "releases.json")
+                logger.info(f"{args.cluster}: {len(doc['releases'])} releases, {len(doc['opened'])} gates opened, {doc['opened_below_95']} of them with less than 95% of the stake ready")
+        except Exception as e:
+            logger.warning(f"{args.cluster}: no history of releases: {type(e).__name__}: {e}")
 
     # last, because the first run takes minutes on mainnet; without it everything else is still published
     try:

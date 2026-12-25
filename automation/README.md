@@ -59,7 +59,8 @@ python3 geo_watch.py --ip 64.130.37.11 --at 50.11,8.68
   `epochs/<cluster>/`. On mainnet it reads the ValidatorHistory account of every
   new validator once. The years before our own snapshots, May 2024 to April 2026, are in
   **`past/`**, rebuilt once from the chain by **`past_from_chain.py`**. **`provider_series.py`** adds a small file for every hosting
-  provider, epoch by epoch, and **`series_upload.py`** sends only what has changed.
+  provider, epoch by epoch, and **`series_upload.py`** sends only what has changed. **`release_history.py`** (mainnet)
+  adds `releases.json`: how fast the stake moves to a new release and how ready it was for every feature gate.
 - **`pools_fetch.py`** - every 30 minutes, mainnet. Ranks, funded places and stake of
   Jito, xSHIN, SOL Strategies, JPool and JagPool into `pools_cache.json`. What a pool keeps
   on chain is read from the chain: the scores and shares of Jito come from the

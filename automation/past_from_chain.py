@@ -11,6 +11,7 @@ for the whole time; the results are kept in past/ and epochs.py publishes them:
   past/trends.json.gz      as trends.json, epochs 613..960 -> epochs/mainnet-beta/past.json
   past/stays.json.gz       where everybody stood and until when -> epochs/mainnet-beta/past_stays.json
   past/providers.json.gz   the years before for the files of the providers (provider_series.py)
+  past/versions.json.gz    how much of the stake ran which release (release_history.py)
 
 How an address becomes a place:
   provider   the network that announced it in that month (iptoasn.com, public domain), under the name that SONDA uses
@@ -68,6 +69,7 @@ import epochs                                                             # noqa
 import provider_series                                                    # noqa: E402
 import solana_analyzer as analyzer                                        # noqa: E402
 import steward_rules as chain                                             # noqa: E402
+import upgrades                                                           # noqa: E402
 import validator_age                                                      # noqa: E402
 import validator_series                                                   # noqa: E402
 
@@ -177,7 +179,7 @@ def package(name, version):
         return {m.name.split("/")[-1]: plain(t.extractfile(m).read()) for m in t if m.isfile() and "ipv4" in m.name and "num" not in m.name}
 
 
-def versions(name):
+def tables(name):
     """{month: its first version}"""
     out = {}
     for v in requests.get(REGISTRY + name, timeout=120).json()["versions"]:
@@ -196,7 +198,7 @@ class Networks:
     def __init__(self, work):
         self.folder, self.tables = work / "networks", {}
         self.folder.mkdir(parents=True, exist_ok=True)
-        self.known = versions(NETWORKS) if not any(self.folder.iterdir()) else {p.name[:6]: None for p in self.folder.iterdir()}
+        self.known = tables(NETWORKS) if not any(self.folder.iterdir()) else {p.name[:6]: None for p in self.folder.iterdir()}
 
     def table(self, key):
         if key not in self.tables:
@@ -229,7 +231,7 @@ def locations(work, wanted):
     out = pickle.loads(path.read_bytes()) if path.exists() else {}
     have = {}
     for when in sorted(m for m in wanted if not wanted[m] <= set(out.get(m, ()))):
-        have = have or {name: versions(name) for name in PLACES}
+        have = have or {name: tables(name) for name in PLACES}
         name, key = min(((n, k) for n in PLACES for k in have[n]), key=lambda x: (apart(x[1], when), PLACES.index(x[0])))
         content, found = next(iter(package(name, have[name][key]).items()))[1], {}
         if name == PLACES[0]:
@@ -330,6 +332,22 @@ class Past(epochs.Cluster):
         self.settle()
 
 
+def versions(table, starts, first, last):
+    """How much of the stake ran which release, epoch by epoch: {"agave 3.1.13": %}, Frankendancer under the number of the Agave
+    inside. What is missing to 100% did not tell: until August 2026 every Firedancer called itself 0.1.1."""
+    out = {"epochs": list(range(first, last + 1)), "dates": [], "software": []}
+    for epoch in out["epochs"]:
+        here = [rows[epoch] for rows in table.values() if epoch in rows and rows[epoch].stake]
+        found, line = sum(e.stake for e in here), Counter()
+        for e in here:
+            side, r = upgrades.software(analyzer.CLIENT_ID_BY_CODE.get(e.client, "Unknown"), ".".join(map(str, e.version)))
+            if r and e.version[0] != 255:         # 255 = nothing was written down
+                line[f"{side} {r[0]}.{r[1]}.{r[2]}"] += 100 * e.stake / found
+        out["dates"].append(datetime.fromtimestamp(starts[epoch], timezone.utc).strftime("%Y-%m-%d"))
+        out["software"].append({k: round(x, 3) for k, x in line.most_common() if x >= 0.001})
+    return out
+
+
 def gaps(entries):
     """(how many validators are missing, about how much stake they had), from the ranks that nobody has."""
     ranks = sorted((e.rank, e.stake) for e in entries if e.rank is not None)
@@ -416,7 +434,8 @@ def main():
     earned = {v: {d["from_epoch"] + k: x for k, x in enumerate(d["performance_pct"]) if x is not None} for v, d in docs.items()}
     files, axis = provider_series.build(past, NoUptime([starts[e] for e in past.epochs]), earned)
     args.out.mkdir(exist_ok=True)
-    for name, doc in (("trends", trends), ("stays", stays), ("providers", {"axis": axis, "files": files})):
+    for name, doc in (("trends", trends), ("stays", stays), ("providers", {"axis": axis, "files": files}),
+                      ("versions", versions(table, starts, first, last))):
         body = json.dumps(doc, separators=(",", ":"), ensure_ascii=False).encode()
         (args.out / f"{name}.json.gz").write_bytes(gzip.compress(body, 9, mtime=0))
         logger.info(f"{name}: {len(body) // 1024} KB, packed {(args.out / f'{name}.json.gz').stat().st_size // 1024} KB")
