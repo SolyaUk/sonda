@@ -1,7 +1,7 @@
 """
-series_upload.py - many small JSON files to R2, only those that have changed (v1.0, 2026-12-25)
+series_upload.py - many small files to R2, only those that have changed (v1.1, 2026-12-25)
 
-Used by validator_series.py and provider_series.py. What is there already is remembered in a file next to
+Used by validator_series.py, provider_series.py and epochs.py. What is there already is remembered in a file next to
 the data, {name: first characters of its sha256}, so an epoch costs as many requests as there are changes.
 """
 
@@ -11,10 +11,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 WORKERS = 8
+TYPES = {"json": "application/json", "xml": "application/atom+xml; charset=utf-8"}
 
 
 def body(doc):
-    return json.dumps(doc, separators=(",", ":"), ensure_ascii=False).encode()
+    return (doc if isinstance(doc, str) else json.dumps(doc, separators=(",", ":"), ensure_ascii=False)).encode()
 
 
 def remembered(path):
@@ -24,8 +25,8 @@ def remembered(path):
         return {}
 
 
-def send(docs, prefix, memory, config):
-    """docs: {name: document}, put under <prefix><name>.json. Returns (sent, [why a file has failed])."""
+def send(docs, prefix, memory, config, kind="json"):
+    """docs: {name: document or text}, put under <prefix><name>.<kind>. Returns (sent, [why a file has failed])."""
     import r2_upload
     seen, bodies = remembered(memory), {name: body(doc) for name, doc in docs.items()}
     marks = {name: hashlib.sha256(b).hexdigest()[:16] for name, b in bodies.items()}
@@ -34,7 +35,7 @@ def send(docs, prefix, memory, config):
 
     def one(name):
         try:
-            s3.put_object(Bucket=bucket, Key=f"{prefix}{name}.json", Body=bodies[name], ContentType="application/json",
+            s3.put_object(Bucket=bucket, Key=f"{prefix}{name}.{kind}", Body=bodies[name], ContentType=TYPES[kind],
                           CacheControl="public, max-age=3600")
             return name, None
         except Exception as e:                # the text of the error can contain the address of the account

@@ -1,0 +1,217 @@
+"""
+timeline.py - what has happened to every validator of mainnet, one line for each event (v1.0, 2026-12-25)
+
+Used by epochs.py at the beginning of every epoch. Results, only what has changed is uploaded:
+  epochs/mainnet-beta/timeline/<vote>.json   all events since May 2024, the newest first: [date, epoch, kind, text]
+  feeds/<vote>.xml                           the last ones as Atom, so that anybody can follow a validator in a reader,
+                                             in Slack or Discord, without an account and without a bot of ours
+
+  kind             from
+  first            the first epoch in which it was there, if that was after the record began
+  moved            moves.json and past_stays.json; visits to a spare server are left out
+  commission, mev_commission   record.json, back to May 2024
+  dark             did not vote for DARK_MIN minutes or longer, since 25 May 2026
+  outage           the same together with others at the provider; from vote credits since December 2024
+  software         another release or client, since April 2026
+  program          accepted into the delegation program of the Solana Foundation, or left it, since 25 May 2026
+  stake            the Solana Foundation began or stopped to delegate, see source_watch.py
+  warning          something that its operator would want to know in time: the money for the admission tickets runs out,
+                   a rule opens that the software does not know, a place in the Jito stake pool is about to be lost
+
+Everything but the warnings is made anew every time. The warnings are true only on their day, so epochs.py keeps them
+in timeline_notes.json. Each is given once, that of the tickets again after REPEAT epochs.
+"""
+
+from collections import defaultdict
+from datetime import datetime, timezone
+
+import events_feed
+import upgrades
+from network_events import span
+
+FORMAT = 1
+DARK_MIN = 10
+REPEAT = 5
+BEGAN_SOL, NOTHING_SOL = 1000, 100       # with as much the Foundation has begun, with less than the second it has stopped
+IN_FEED = 30
+LATER = ("moved", "stake")               # known only when it has lasted into the next epoch, so the feed tells it then
+KINDS = ("warning", "outage", "dark", "moved", "commission", "mev_commission", "stake", "program", "software", "first")      # of one day in this order
+CLIENTS = {"JitoBAM": "Jito with BAM", "HarmonicAgave": "Harmonic on Agave", "HarmonicFiredancer": "Harmonic on Firedancer", "HarmonicFrankendancer": "Harmonic on Frankendancer"}
+
+
+def day(ts):
+    return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d")
+
+
+def percent(x):
+    return f"{x:g}%"
+
+
+def sol(x):
+    return f"{round(x):,} SOL"
+
+
+# ----- one kind after the other -----
+
+def moved(chain, record_from):
+    """chain: [(first epoch, last epoch, (provider, country code, city)), ...]"""
+    (first, _, (provider, _, city)), out = chain[0], []
+    if first > record_from:
+        out.append((first, "first", f"Seen for the first time, at {provider} in {city}"))
+    for (_, _, old), (epoch, _, new) in zip(chain, chain[1:]):
+        if old[0] == new[0]:
+            text = f"Moved from {old[2]} to {new[2]}, at {new[0]}"
+        elif old[1:] == new[1:]:
+            text = f"Changed the host in {new[2]}, from {old[0]} to {new[0]}"
+        else:
+            text = f"Moved from {old[0]} in {old[2]} to {new[0]} in {new[2]}"
+        out.append((epoch, "moved", text))
+    return out
+
+
+def commission(rows, kind):
+    what = "the commission on MEV" if kind == "mev_commission" else "the commission"
+    return [(epoch, kind, f"{'Raised' if new > old else 'Lowered'} {what} from {percent(old)} to {percent(new)}") for epoch, old, new in rows]
+
+
+def software(seen):
+    """seen: [(epoch, client, version)], one for every epoch in which it is known"""
+    steady = [x for i, x in enumerate(seen) if not (0 < i < len(seen) - 1 and seen[i - 1][1:] == seen[i + 1][1:] != x[1:])]     # one epoch on the spare server
+    out = []
+    for (_, client, version), (epoch, client2, version2) in zip(steady, steady[1:]):
+        if client != client2:
+            out.append((epoch, "software", f"Switched from {CLIENTS.get(client, client)} {version} to {CLIENTS.get(client2, client2)} {version2}"))
+        elif version != version2:
+            a, b = upgrades.release(version), upgrades.release(version2)
+            out.append((epoch, "software", f"{'Went back' if a and b and b < a else 'Updated'} from {version} to {version2}"))
+    return out
+
+
+def program(states):
+    """states: [(time, state)] of the program of the Foundation, the oldest first; None means that nobody knew"""
+    out, known = [], [(ts, s) for ts, s in states if s]
+    for (_, old), (ts, new) in zip(known, known[1:]):
+        if (old == "Approved") != (new == "Approved"):
+            out.append((ts, "program", "Accepted into the delegation program of the Solana Foundation" if new == "Approved" else "Left the delegation program of the Solana Foundation"))
+    return out
+
+
+def foundation(given):
+    """given: [(epoch, SOL of the Foundation), ...], the oldest first. It counts from the second epoch on: one alone may be a slip."""
+    out, gives = [], given[0][1] >= BEGAN_SOL
+    for (_, before), (epoch, now), (_, after) in zip(given, given[1:], given[2:]):
+        if not gives and min(now, after) >= BEGAN_SOL:
+            gives = True
+            out.append((epoch, "stake", f"The Solana Foundation began to delegate, {sol(now)}"))
+        elif gives and max(now, after) < NOTHING_SOL:
+            gives = False
+            out.append((epoch, "stake", f"The Solana Foundation stopped delegating, it had given {sol(before)}"))
+    return out
+
+
+class Outages:
+    """Who went dark together with whom"""
+
+    def __init__(self, now, before):
+        """now: outages.json, before: past_outages.json or None"""
+        self.together, self.counted = defaultdict(list), defaultdict(list)
+        for e in now["events"]:
+            whole = e.get("chain") or e                          # counted from the chain when we did not see all of it
+            for vote in whole["votes"]:
+                self.together[vote].append((e["start"], whole["validators"], e["provider"], e.get("chain")))
+        for e in (before or {}).get("events", ()):
+            for vote in e["votes"]:
+                self.counted[vote].append((e["epoch"], "outage", f"Lost about {span(e['minutes_of_votes'] * 60)} of votes, together with {e['validators'] - 1} others at {e['provider']}"))
+
+    def of(self, vote, own):
+        """own: [[start, minutes], ...] of record.json"""
+        out, used = list(self.counted[vote]), set()
+        for start, many, provider, chain in self.together[vote]:
+            mine = next((x for x in own if abs(x[0] - start) <= 900), None)
+            used.add(mine and mine[0])
+            minutes = chain["minutes"] if chain else mine[1] if mine else None
+            others = f"together with {many - 1} others" + ("" if chain else f" at {provider}")
+            out.append((day(start), "outage", f"Did not vote for {'about ' * bool(chain)}{span(minutes * 60)}, {others}" if minutes else f"Went dark {others}"))
+        return out + [(day(start), "dark", f"Did not vote for {span(minutes * 60)}") for start, minutes in own if minutes >= DARK_MIN and start not in used]
+
+
+# ----- what is true only today -----
+
+def warnings(records, queue, scoring):
+    """{vote: {key: text}}. records: of validators.json, queue: metrics.upgrades, scoring: (epoch, places) of the next scoring of the Jito pool"""
+    waits, out = {g["id"]: g for part in ("queue", "later") for g in (queue or {}).get(part) or () if g.get("waits")}, defaultdict(dict)
+    for r in records:
+        vote, t, jito = r.get("vote_account"), r.get("ticket") or {}, (r.get("pool_ranks") or {}).get("jito") or {}
+        if not vote or r.get("delinquent"):
+            continue
+        if t.get("paid") and t.get("epochs") is not None and t["epochs"] <= 2 and not t.get("topped_up_now") and not t.get("topped_up") and (t.get("of") or 0) >= 2:
+            left = f"pays the admission tickets of {t['epochs']} more epoch{'s' * (t['epochs'] != 1)}" if t["epochs"] else "cannot pay the admission ticket of the next epoch"
+            out[vote]["ticket"] = f"The SOL in the vote account {left}, and nobody has topped it up in the last {t['of']}"
+        for g in (r.get("upgrades") or {}).get("misses") or ():
+            if g in waits:
+                need = next((f": it needs {side.capitalize()} {v}" for side, v in (waits[g].get("min") or {}).items() if v and side == upgrades.software(r.get("client_type"), r.get("version"))[0]), "")
+                name = " and ".join(f"SIMD-{n}" for n in waits[g].get("simds") or ()) or waits[g]["title"]
+                out[vote][f"gate {g}"] = f"A new rule, {name}, opens with the next epoch, and the software of this validator does not know it{need}"
+        then = (jito.get("next") or {}).get("at_scoring") or {}
+        if scoring and jito.get("in_set") and then.get("place") is False:
+            why = f"it would be number {then['rank']}, and there are {scoring[1]} places" if then.get("rank") and scoring[1] else ""
+            out[vote][f"jito {scoring[0]}"] = f"By the figures of today it would lose its place in the Jito stake pool at the scoring of epoch {scoring[0]}" + (f": {why}" if why else "")
+    return out
+
+
+def noted(notes, today, epoch, found):
+    """Add the warnings of today to notes, {vote: [[date, epoch, key, text], ...]}, unless they have been given already."""
+    for vote, texts in found.items():
+        rows = notes.setdefault(vote, [])
+        for key, text in texts.items():
+            if not any(k == key and (key != "ticket" or epoch - at < REPEAT) for _, at, k, _ in rows):
+                rows.append([today, epoch, key, text])
+    return notes
+
+
+# ----- together -----
+
+def build(cluster, dates, stays, record, outages, before=None, states=None, given=None, notes=None):
+    """{vote: [[date, epoch, kind, text], ...]}, the newest first, for everybody in the current set.
+    cluster: Cluster of epochs.py, dates: {epoch: date}, stays: after_move.chains(), before: past_outages.json, states: {identity: [(time, state)]},
+    given: stake_sources.of_foundation(), notes: noted()"""
+    epochs = sorted(dates)
+    at = lambda date: next((e for e in reversed(epochs) if dates[e] <= date), epochs[0])
+    common, seen = Outages(outages, before), defaultdict(list)
+    for epoch, snap, rows in zip(cluster.epochs, cluster.snaps, cluster.rows):
+        for v in snap["validator_locations"]:
+            row = rows.get(v["vote"])
+            if row and row.identity == v["id"] and v.get("version") and v["version"] != "unknown" and row.client != "Unknown":
+                seen[v["vote"]].append((epoch, row.client, v["version"]))
+    out = {}
+    for vote, row in cluster.rows[-1].items():
+        r, found = record["validators"].get(vote) or {}, []
+        if stays.get(vote):
+            found += moved(stays[vote], epochs[0])
+        found += commission(r.get("commission") or (), "commission") + commission(r.get("mev_commission") or (), "mev_commission")
+        found += common.of(vote, r.get("outages") or []) + software(seen[vote]) + program((states or {}).get(row.identity) or [])
+        found += foundation(given[vote]) if (given or {}).get(vote) else []
+        events = [(when[:10], at(when[:10]), kind, text) if isinstance(when, str) else (dates[when] if when in dates else dates[max(e for e in epochs if e <= when)], when, kind, text)
+                  for when, kind, text in found if isinstance(when, str) or when >= epochs[0]]
+        events += [(date, epoch, "warning", text) for date, epoch, _, text in (notes or {}).get(vote, ())]
+        out[vote] = [list(e) for e in sorted(events, key=lambda e: (e[0], e[1], -KINDS.index(e[2])), reverse=True)]
+    return out
+
+
+def documents(events, names):
+    """{vote: document}, which changes only when something has happened. names: {vote: (name, logo)}"""
+    return {vote: {"vote": vote, "name": (names.get(vote) or (None,))[0], "format": FORMAT, "fields": ["date", "epoch", "kind", "text"], "events": rows} for vote, rows in events.items()}
+
+
+def feed(doc, dates):
+    """The last events of a validator as Atom, by the day on which they became known. dates: {epoch: date}"""
+    vote, name = doc["vote"], doc["name"] or f"{doc['vote'][:6]}...{doc['vote'][-4:]}"
+    url, items, count = f"{events_feed.SITE}/validator/?id={vote}", [], defaultdict(int)
+    for date, epoch, kind, text in reversed(doc["events"]):                   # numbered from the oldest on: a number never changes its owner
+        n = count[date, kind]
+        count[date, kind] += 1
+        known = dates.get(epoch + 1, date) if kind in LATER else date
+        items.append({"id": f"tag:sonda.network,2026:{vote}/{date}/{kind}/{n}", "url": url, "title": text, "content_text": f"{name}, {date}, epoch {epoch}.", "date_published": f"{known}T00:00:00+00:00", "tags": [kind]})
+    items.sort(key=lambda i: i["date_published"])
+    return events_feed.as_atom(items[::-1][:IN_FEED], "2026-12-25T00:00:00+00:00", title=f"{name}: what happened to this Solana validator", key=f"feeds/{vote}.xml", page=url,
+                               about="Moves, commissions, outages, software, the Foundation, and warnings for its operator. By SONDA.")

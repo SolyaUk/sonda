@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-epochs.py - how a cluster has changed from epoch to epoch (v1.9, 2026-12-25)
+epochs.py - how a cluster has changed from epoch to epoch (v1.10, 2026-12-25)
 
 Reads timeseries.db (epoch_snapshots: one picture of all validators at the start of
 every epoch, since April 2026; ip_changes, node_changes) and writes for one cluster
@@ -14,6 +14,8 @@ every epoch, since April 2026; ip_changes, node_changes) and writes for one clus
                                             and how steady every place is
   <data_dir>/epochs/mainnet-beta/week.json  what has changed in the last seven days, and in every week since
                                             our first snapshot: weeks/<year>-W<nn>.json, see weeks.py
+  <data_dir>/epochs/mainnet-beta/timeline/<vote>.json   what has happened to a validator, one line for each event;
+                                            the same as a feed: feeds/<vote>.xml, see timeline.py
 All of them go to R2 under epochs/<cluster>/. Everything is computed again from the database on
 every run, so a better method also improves the past.
 
@@ -97,11 +99,14 @@ from pathlib import Path
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "analyzer"))
+import after_move
 import endpoint_history
 import proven_places
 import provider_series
 import release_history
 import series_upload
+import stake_sources
+import timeline
 import upgrades
 import validator_age
 import weeks
@@ -815,6 +820,32 @@ def past(name):
         return json.load(f)
 
 
+def told(conn, cluster, trends, moves, record, outages, data_dir, out):
+    """({vote: document}, {vote: feed}): what has happened to every validator, see timeline.py."""
+    before, current = past("stays"), Path(data_dir) / "current" / cluster.cluster
+    dates = {**dict(zip(before["epochs"], before["dates"])), **dict(zip(trends["epochs"], trends["dates"]))}
+    states = defaultdict(list)
+    for identity, ts, new in conn.execute("SELECT identity, ts, new_value FROM node_changes WHERE cluster=? AND field='sfdp_state' ORDER BY ts", (cluster.cluster,)):
+        states[identity].append((ts, json.loads(new) if new else None))
+    votes = set(cluster.rows[-1])
+    given = stake_sources.of_foundation(stake_sources.read(Path(data_dir) / "stake_sources"), votes)
+    try:
+        notes = json.loads((out / "timeline_notes.json").read_text())
+    except FileNotFoundError:                 # a file that cannot be read stays as it is, and no timeline is written until it is repaired
+        notes = {}
+    try:
+        now, metrics = json.loads((current / "validators.json").read_text()), json.loads((current / "network_summary.json").read_text())["metrics"]
+        jito = ((metrics.get("pools") or {}).get("pools") or {}).get("jito") or {}
+        scoring = ((jito.get("next") or {}).get("scoring_epoch"), (jito.get("next") or {}).get("places"))
+        notes = timeline.noted(notes, now["meta"]["timestamp"][:10], now["meta"]["epoch"], timeline.warnings(now["records"], metrics.get("upgrades"), scoring if scoring[0] else None))
+        save(out / "timeline_notes.json", notes)
+    except (OSError, ValueError, KeyError) as e:
+        logger.warning(f"{cluster.cluster}: no new warnings in the timeline: {type(e).__name__}")
+    events = timeline.build(cluster, dates, after_move.chains(before, moves), record, outages, past("outages"), states, given, notes)
+    docs = timeline.documents(events, weeks.names(current / "cards.json"))
+    return docs, {vote: timeline.feed(doc, dates) for vote, doc in docs.items()}
+
+
 def save(path, doc):
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(f"{path}.tmp", "w") as f:
@@ -924,6 +955,20 @@ def main():
                 logger.info(f"{args.cluster}: {len(done_weeks)} weeks, {sent} files" + (f", {len(failed)} not uploaded ({failed[0]})" if failed else ""))
         except Exception as e:
             logger.warning(f"{args.cluster}: no weeks: {type(e).__name__}: {e}")
+        try:
+            stories, feeds = told(conn, cluster, trends, moves, record, outages, paths["data_dir"], out)
+            if args.no_upload:
+                for name, doc in stories.items():
+                    save(out / "timeline" / f"{name}.json", doc)
+                (out / "feeds").mkdir(exist_ok=True)
+                for name, text in feeds.items():
+                    (out / "feeds" / f"{name}.xml").write_text(text, encoding="utf-8")
+            else:
+                sent, failed = series_upload.send(stories, f"epochs/{args.cluster}/timeline/", out / "timeline_uploaded.json", config)
+                more, bad = series_upload.send(feeds, "feeds/", out / "feeds_uploaded.json", config, "xml")
+                logger.info(f"{args.cluster}: timelines of {len(stories)} validators, {sent} files and {more} feeds" + (f", {len(failed + bad)} not uploaded ({(failed + bad)[0]})" if failed + bad else ""))
+        except Exception as e:
+            logger.warning(f"{args.cluster}: no timelines: {type(e).__name__}: {e}")
 
     # last, because the first run takes minutes on mainnet; without it everything else is still published
     try:

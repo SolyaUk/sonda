@@ -294,3 +294,13 @@ class Past:
         return {"fields": ["vote", "epoch", "own_sol", "foundation_sol", "stake_now_sol", "last_epoch"], "rows": rows, "left": len(rows),
                 "together": len(rows) - len(stayed), "stayed": len(stayed), "vote_now": len(alive), "median_stake_now_sol": alive[len(alive) // 2] if alive else None,
                 "all": {k: share(stayed, d) for k, d in AFTER.items()}, "by_own_stake": table}
+
+
+def of_foundation(files, votes):
+    """{vote: [(epoch, SOL of the Foundation), ...]} for the validators to which it ever delegated. files: read()"""
+    seen = {}
+    for epoch, rows in files:
+        for vote, (_, _, labels, *_) in rows.items():
+            if vote in votes:
+                seen.setdefault(vote, []).append((epoch, sum(labels.get(x, 0) for x in GROUPS[FOUNDATION])))
+    return {vote: line for vote, line in seen.items() if any(sol for _, sol in line)}

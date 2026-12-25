@@ -1,0 +1,134 @@
+"""What has happened to a validator, one line for each event, and the feed that anybody can follow."""
+
+import xml.etree.ElementTree as ET
+from datetime import date, timedelta
+from types import SimpleNamespace
+
+import stake_sources
+import timeline
+from epochs import Row
+
+ATOM = "{http://www.w3.org/2005/Atom}"
+FRANKFURT, WARSAW, TOKYO = ("Host 1", "DE", "Frankfurt am Main"), ("Host 1", "PL", "Warsaw"), ("Host 2", "JP", "Tokyo")
+DATES = {e: (date(2026, 11, 2) + timedelta(days=e - 1000)).isoformat() for e in range(1000, 1010)}          # one epoch is a day
+
+
+def noon(epoch):
+    d = date.fromisoformat(DATES[epoch])
+    return (d - date(1970, 1, 1)).days * 86400 + 43200
+
+
+def network(software=None, votes=("a",)):
+    """software: {vote: [(client, version), ...]}, one for each epoch"""
+    software = software or {}
+    rows = [{v: Row(f"identity of {v}", "192.0.2.1", FRANKFURT, 50.0, software[v][i][0] if v in software else "Agave", False, 5, 0) for v in votes} for i in range(len(DATES))]
+    snaps = [{"validator_locations": [{"vote": v, "id": f"identity of {v}", "version": software[v][i][1] if v in software else "4.5.0"} for v in votes]} for i in range(len(DATES))]
+    return SimpleNamespace(epochs=list(DATES), rows=rows, snaps=snaps)
+
+
+def story(vote="a", cluster=None, stays=None, record=None, outages=(), **more):
+    every = timeline.build(cluster or network(), DATES, stays or {}, {"validators": record or {}}, {"events": list(outages)}, **more)
+    return [(e, kind, text) for _, e, kind, text in every[vote]]
+
+
+def test_moves_say_what_has_changed():
+    stays = {"a": [(1000, 1002, FRANKFURT), (1003, 1005, WARSAW), (1006, 1007, TOKYO), (1008, 1009, ("Host 3", "JP", "Tokyo"))]}
+    assert story(stays=stays) == [
+        (1008, "moved", "Changed the host in Tokyo, from Host 2 to Host 3"),
+        (1006, "moved", "Moved from Host 1 in Warsaw to Host 2 in Tokyo"),
+        (1003, "moved", "Moved from Frankfurt am Main to Warsaw, at Host 1")]                # it was there when the record began, so nothing about a first time
+
+
+def test_a_newcomer():
+    assert story(stays={"a": [(1004, 1009, TOKYO)]}) == [(1004, "first", "Seen for the first time, at Host 2 in Tokyo")]
+
+
+def test_commissions():
+    record = {"a": {"commission": [[1002, 5, 0], [1005, 0, 7]], "mev_commission": [[1005, 10, 0]]}}
+    assert story(record=record) == [
+        (1005, "commission", "Raised the commission from 0% to 7%"), (1005, "mev_commission", "Lowered the commission on MEV from 10% to 0%"),
+        (1002, "commission", "Lowered the commission from 5% to 0%")]
+
+
+def test_a_common_outage_is_told_once_and_a_blink_not_at_all():
+    record = {"a": {"outages": [[noon(1003) + 60, 42], [noon(1005), 25], [noon(1006), 4]]}}
+    outage = {"start": noon(1003), "provider": "Host 1", "validators": 5, "votes": ["a", "b"]}
+    assert story(record=record, outages=[outage]) == [
+        (1005, "dark", "Did not vote for 25 minutes"), (1003, "outage", "Did not vote for 42 minutes, together with 4 others at Host 1")]
+
+
+def test_software():
+    versions = [("Agave", "4.4.0")] * 3 + [("Agave", "4.5.0")] * 2 + [("Agave", "4.4.0")] * 2 + [("JitoBAM", "4.5.1")] * 3
+    assert story(cluster=network({"a": versions})) == [
+        (1007, "software", "Switched from Agave 4.4.0 to Jito with BAM 4.5.1"), (1005, "software", "Went back from 4.5.0 to 4.4.0"), (1003, "software", "Updated from 4.4.0 to 4.5.0")]
+
+
+def test_one_epoch_on_a_spare_server_is_not_an_update():
+    versions = [("Agave", "4.5.0")] * 4 + [("Frankendancer", "0.911.40500")] + [("Agave", "4.5.0")] * 5
+    assert story(cluster=network({"a": versions})) == []
+
+
+def test_the_program_of_the_foundation():
+    day = lambda e: f"{DATES[e]}T08:00:00+00:00"
+    states = {"identity of a": [(day(1000), "TestnetOnboarded"), (day(1002), None), (day(1003), "Approved"), (day(1004), None), (day(1005), "Approved"), (day(1007), "Rejected")]}
+    assert story(states=states) == [
+        (1007, "program", "Left the delegation program of the Solana Foundation"), (1003, "program", "Accepted into the delegation program of the Solana Foundation")]
+
+
+def test_when_the_foundation_began_and_stopped():
+    told = lambda *sol: story(given={"a": list(zip(DATES, sol))})
+    assert told(0, 0, 5000, 5100, 5200, 5200, 40, 0, 0, 0) == [
+        (1006, "stake", "The Solana Foundation stopped delegating, it had given 5,200 SOL"), (1002, "stake", "The Solana Foundation began to delegate, 5,000 SOL")]
+    assert told(*[900] * 10) == []                                                               # too little to speak of
+    assert told(0, 9000, 0, 0, 0, 0, 0, 0, 0, 0) == []                                           # one epoch alone may be a slip
+    assert told(*[7000] * 10) == [] and told(7000) == []                                         # there all the time
+
+
+def test_what_the_foundation_gave():
+    files = [(1000 + i, {"a": [9000, 1, {"FOUNDATION": 100, "FOUNDATION_2": 50, "JITO": 5000}], "b": [9000, 1, {"JITO": 5000}], "gone": [1, 1, {"FOUNDATION": 1}]}) for i in range(3)]
+    assert stake_sources.of_foundation(files, {"a", "b"}) == {"a": [(1000, 150), (1001, 150), (1002, 150)]}
+
+
+def test_what_an_operator_wants_to_know_in_time():
+    gate = {"id": "gate 1", "simds": ["0999"], "title": "A rule", "waits": True, "min": {"agave": "4.6.0", "firedancer": "26.12.0"}}
+    sure = {"vote_account": "sure", "version": "4.6.0", "client_type": "Agave", "ticket": {"paid": True, "epochs": 9, "of": 7, "topped_up": 0}, "upgrades": {"misses": []},
+            "pool_ranks": {"jito": {"in_set": True, "next": {"at_scoring": {"place": True, "rank": 3}}}}}
+    late = {"vote_account": "late", "version": "4.5.0", "client_type": "Agave", "ticket": {"paid": True, "epochs": 1, "of": 7, "topped_up": 0}, "upgrades": {"misses": ["gate 1"]},
+            "pool_ranks": {"jito": {"in_set": True, "next": {"at_scoring": {"place": False, "rank": 260}}}}}
+    told = timeline.warnings([sure, late, {**late, "vote_account": "gone", "delinquent": True}], {"queue": [gate]}, (1010, 250))
+    assert list(told) == ["late"] and sorted(told["late"]) == ["gate gate 1", "jito 1010", "ticket"]
+    assert "1 more epoch," in told["late"]["ticket"] and "it needs Agave 4.6.0" in told["late"]["gate gate 1"] and "number 260, and there are 250 places" in told["late"]["jito 1010"]
+    assert timeline.warnings([late], {"queue": [{**gate, "waits": False}]}, None)["late"].keys() == {"ticket"}
+    assert not timeline.warnings([{**late, "ticket": {**late["ticket"], "topped_up": 1}}], None, None)                        # somebody looks after it
+
+
+def test_a_warning_is_given_once():
+    notes = {}
+    for epoch in range(1000, 1007):
+        timeline.noted(notes, DATES[epoch], epoch, {"a": {"ticket": f"in {epoch}", "jito 1010": f"in {epoch}"}} if epoch != 1003 else {})
+    assert [(e, key) for _, e, key, _ in notes["a"]] == [(1000, "ticket"), (1000, "jito 1010"), (1005, "ticket")]
+    assert (1000, "warning", "in 1000") in story(notes=notes)
+
+
+def test_the_feed():
+    stays = {"a": [(1000, 1007, FRANKFURT), (1008, 1009, TOKYO)]}
+    events = timeline.build(network(), DATES, stays, {"validators": {"a": {"commission": [[1008, 5, 0]]}}}, {"events": []})
+    doc = timeline.documents(events, {"a": ("Alice & Bob <3", None)})["a"]
+    assert doc["fields"] == ["date", "epoch", "kind", "text"] and doc["name"] == "Alice & Bob <3" and [e[2] for e in doc["events"]] == ["moved", "commission"]
+    feed = ET.fromstring(timeline.feed(doc, DATES))
+    entries = [(e.find(ATOM + "title").text, e.find(ATOM + "updated").text[:10]) for e in feed.findall(ATOM + "entry")]
+    assert entries == [("Moved from Host 1 in Frankfurt am Main to Host 2 in Tokyo", DATES[1009]), ("Lowered the commission from 5% to 0%", DATES[1008])]      # a move is known one epoch later
+    assert feed.find(ATOM + "updated").text[:10] == DATES[1009] and feed.find(ATOM + "title").text.startswith("Alice & Bob <3")
+
+
+def test_an_empty_feed_is_still_a_feed():
+    doc = timeline.documents({"a" * 44: []}, {})["a" * 44]
+    feed = ET.fromstring(timeline.feed(doc, DATES))
+    assert feed.find(ATOM + "title").text.startswith("aaaaaa...aaaa") and not feed.findall(ATOM + "entry")
+
+
+def test_the_numbers_of_entries_do_not_change_when_new_ones_arrive():
+    ids = lambda rows: {e.find(ATOM + "title").text: e.find(ATOM + "id").text for e in ET.fromstring(timeline.feed({"vote": "a" * 44, "name": None, "events": rows}, DATES)).findall(ATOM + "entry")}
+    old = [["2026-11-03", 1001, "dark", "second"], ["2026-11-03", 1001, "dark", "first"]]
+    before, after = ids(old), ids([["2026-11-04", 1002, "dark", "third"], *old])
+    assert len(set(after.values())) == 3 and all(after[k] == v for k, v in before.items())

@@ -12,6 +12,7 @@
 - **Live dashboard:** [sonda.network](https://sonda.network)
 - **Public data:** [what the files are](#public-data-on-cloudflare-r2), for example [the numbers of mainnet](https://data.sonda.network/current/mainnet-beta/network_summary.json)
 - **Events as they happen:** [SONDA Network Events](https://t.me/sonda_network_events) in Telegram, and the same as a feed for readers, Slack and Discord: [Atom](https://data.sonda.network/events.xml), [JSON Feed](https://data.sonda.network/events.json)
+- **Follow one validator:** a feed for each of them, `https://data.sonda.network/feeds/{vote account}.xml`: moves, commissions, outages, software, whether the Foundation delegates to it, and warnings for its operator. No account, no bot
 - **Project Twitter:** [@SondaNetwork](https://x.com/SondaNetwork)
 
 > [!NOTE]
@@ -662,6 +663,7 @@ data.sonda.network/
 │   │   ├── weeks/{year}-W{nn}.json  The same for every week from Monday to Monday since 27 April 2026; index.json is the list
 │   │   ├── halts.json               Times when the cluster made no blocks, since April 2026
 │   │   ├── endpoints.json           ~35 KB, availability of public endpoints by day, and their outages
+│   │   ├── timeline/{vote}.json     ~3 KB, mainnet only: what has happened to a validator since May 2024, one line for each event
 │   │   ├── series/{vote}.json       ~10 KB, stake, performance, commissions and places of a validator since May 2024
 │   │   ├── providers/{slug}.json    ~10 KB, stake, validators, arrivals and time offline of a hosting provider since May 2024
 │   │   ├── index.json               List of the archived snapshots
@@ -670,6 +672,7 @@ data.sonda.network/
 │   ├── devnet/
 │   └── alpenglow-community/
 ├── events.xml, events.json          The last 100 messages of the public channel, as Atom and as JSON Feed
+├── feeds/{vote}.xml                 The last 30 events of a validator of mainnet as Atom
 ├── assets/
 │   ├── dc/AS<n>.png                 Logos of hosting providers
 │   └── validators/<vote>.png        Logos of validators, 96x96; index.json says what could not be loaded and why
@@ -806,6 +809,15 @@ The figures in these two examples are made up. "Together" are validators that di
   "moved": [{ "vote": "...", "date": "2026-12-19", "from": { "provider": "TeraSwitch", "city": "New York" }, "to": { "provider": "TeraSwitch", "city": "Amsterdam" }, "returns": false }],
   "commission": [{ "vote": "...", "date": "2026-12-23", "from": 0, "to": 4 }],     // also left, mev_commission, outages, opened
   "shares": { "country": { "up": [{ "name": "DE", "stake_pct": [37.9, 41.47], "change": 3.57 }], "down": [{ "name": "NL", "change": -2.71 }] } } }
+```
+
+```json
+// timeline/{vote}.json, mainnet only: the newest first
+{ "vote": "HwcVgFSg...", "name": "Solya", "fields": ["date", "epoch", "kind", "text"],
+  "events": [["2026-12-23", 1123, "software", "Updated from 4.5.0 to 4.5.1"],
+             ["2026-09-28", 1045, "moved", "Moved from Edgevana in Singapore to Amarutu in Hong Kong"],
+             ["2025-10-24", 869, "mev_commission", "Lowered the commission on MEV from 2% to 0%"]] }
+// kinds: first, moved, commission, mev_commission, dark, outage, software, program, stake, warning
 ```
 
 Every endpoint is asked once a minute from one server: a TCP connection, an HTTPS request, or, for the BAM nodes of mainnet, the list that BAM publishes. An outage is at least two failed checks in a row, given as start and minutes. Checks in which half of all endpoints fail at once say something about our server and do not count. Services on UDP do not answer such questions and are not listed. The method: [`automation/endpoint_history.py`](automation/endpoint_history.py).

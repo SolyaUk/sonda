@@ -44,10 +44,11 @@ def as_json(items):
                        "language": "en", "items": items}, ensure_ascii=False, separators=(",", ":"))
 
 
-def as_atom(items, now):
-    rows = ['<?xml version="1.0" encoding="utf-8"?>', '<feed xmlns="http://www.w3.org/2005/Atom" xml:lang="en">', f"<title>{escape(TITLE)}</title>",
-            f"<subtitle>{escape(ABOUT)}</subtitle>", f'<link href="{SITE}/"/>', f'<link rel="self" type="application/atom+xml" href="{DATA}/events.xml"/>',
-            f"<id>{DATA}/events.xml</id>", f"<updated>{items[0]['date_published'] if items else now}</updated>", "<author><name>SONDA</name></author>"]
+def as_atom(items, now, title=TITLE, about=ABOUT, key="events.xml", page=SITE + "/"):
+    """now: the time that an empty feed gets; key: its address on data.sonda.network, page: the page that it belongs to"""
+    rows = ['<?xml version="1.0" encoding="utf-8"?>', '<feed xmlns="http://www.w3.org/2005/Atom" xml:lang="en">', f"<title>{escape(title)}</title>",
+            f"<subtitle>{escape(about)}</subtitle>", f"<link href={quoteattr(page)}/>", f'<link rel="self" type="application/atom+xml" href="{DATA}/{key}"/>',
+            f"<id>{DATA}/{key}</id>", f"<updated>{items[0]['date_published'] if items else now}</updated>", "<author><name>SONDA</name></author>"]
     for i in items:
         rows += ["<entry>", f"<id>{escape(i['id'])}</id>", f"<title>{escape(i['title'])}</title>", f"<updated>{i['date_published']}</updated>",
                  f"<link href={quoteattr(i['url'])}/>", *(f"<category term={quoteattr(t)}/>" for t in i["tags"]), f'<content type="text">{escape(i["content_text"])}</content>', "</entry>"]
