@@ -103,7 +103,17 @@ NAMES = {                                         # networks that no validator u
     40339: "Jump Trading", 400309: "Vault Host", 397086: "Vault Host", 46573: "Vault Host", 48314: "IP-Projects", 20485: "TransTelecom",
     16143: "Radionet", 49981: "Worldstream", 16019: "Vodafone", 49505: "Selectel", 152117: "Edgevana", 35592: "Coolhousing", 46346: "Orangefin",
     40676: "Psychz Networks", 212027: "PebbleHost", 42831: "UK Dedicated Servers", 26548: "PureVoltage", 47692: "Nessus", 31034: "Aruba",
-    56655: "GigaHost", 55286: "ServerMania", 202656: "XServer",
+    56655: "GigaHost", 55286: "ServerMania", 202656: "XServer", 27566: "Equinix",
+    # before May 2024, for past_from_records.py
+    12430: "Vodafone", 14576: "Hosting Solutions", 15598: "IP Exchange", 11404: "Wave", 201730: "DataSpring", 56694: "SmartApe", 29182: "FirstVDS",
+    13830: "Nexril", 3255: "UARNet", 13737: "Incx", 396477: "DNS Networks", 59577: "LinkCom", 41668: "ER-Telecom", 59713: "ER-Telecom",
+    41661: "ER-Telecom", 51604: "ER-Telecom", 56981: "ER-Telecom", 35320: "Eurotranstelecom", 39927: "E-Light Telecom", 20278: "Nexeon",
+    30823: "aurologic", 33438: "StackPath", 138982: "China Telecom", 23881: "UDomain", 15440: "Baltneta", 2588: "Latnet", 50304: "Blix",
+    26914: "Synoptek", 57487: "Mixtelecom", 28725: "CETIN", 5610: "O2 Czech Republic", 50867: "Hostkey", 3216: "Beeline", 12212: "Ravand",
+    133296: "Web Werks", 55081: "24Shells", 8220: "Colt", 37963: "Alibaba Cloud", 4766: "Korea Telecom", 12389: "Rostelecom", 12876: "Scaleway",
+    54600: "Peg Tech", 209: "Lumen", 136958: "China Unicom", 399820: "Atomic Networks", 200000: "Hosting Ukraine", 21127: "TransTelecom",
+    397373: "H4Y Technologies", 22612: "Namecheap", 212853: "RedFoxCloud", 8560: "IONOS", 39737: "Prime Telecom", 27176: "DataWagon",
+    49453: "Global Layer", 20055: "Ziply Fiber",
 }
 
 

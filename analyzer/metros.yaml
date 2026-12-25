@@ -11,33 +11,33 @@
 # A city that is in no metro stands for itself.
 
 metros:
-- {name: "Frankfurt am Main", country: "DE", at: [50.116, 8.684], radius: 60, also: ["Rüsselsheim am Main", "Limburg an der Lahn", "Offenbach", "Leihgestern", "Hattersheim am Main", "Eschborn", "Mainz", "Gräfenhausen", "Gelnhausen"]}
+- {name: "Frankfurt am Main", country: "DE", at: [50.116, 8.684], radius: 60, also: ["Rüsselsheim am Main", "Limburg an der Lahn", "Offenbach", "Leihgestern", "Hattersheim am Main", "Eschborn", "Mainz", "Gräfenhausen", "Gelnhausen", "Frankfurt", "Limburg", "Kriftel", "Wiesbaden"]}
 - {name: "Munich", country: "DE", at: [48.137, 11.575], also: ["Ottobrunn", "Maisach", "Ismaning"]}
 - {name: "Berlin", country: "DE", at: [52.52, 13.405]}
 - {name: "Hamburg", country: "DE", at: [53.551, 9.993]}
 - {name: "Düsseldorf", country: "DE", at: [51.222, 6.776]}
 - {name: "Cologne", country: "DE", at: [50.937, 6.96], also: ["Köln"]}
 - {name: "Essen", country: "DE", at: [51.457, 7.012]}
-- {name: "Nuremberg", country: "DE", at: [49.454, 11.077], also: ["Nürnberg"]}
+- {name: "Nuremberg", country: "DE", at: [49.454, 11.077], also: ["Nürnberg", "Nuremburg"]}
 - {name: "Falkenstein", country: "DE", at: [50.478, 12.371], also: ["Adorf"]}
 - {name: "Dresden", country: "DE", at: [51.05, 13.738], also: ["Löbtau"]}
 - {name: "Stuttgart", country: "DE", at: [48.776, 9.183]}
 - {name: "Bremen", country: "DE", at: [53.075, 8.807]}
 - {name: "Münster", country: "DE", at: [51.962, 7.626]}
-- {name: "Amsterdam", country: "NL", at: [52.374, 4.89], also: ["Haarlem", "Purmerend", "Lammerenburg", "Wormerveer", "Woerden", "Oude Meer", "Amstelveen", "Rijsenhout", "Diemen"]}
+- {name: "Amsterdam", country: "NL", at: [52.374, 4.89], also: ["Haarlem", "Purmerend", "Lammerenburg", "Wormerveer", "Woerden", "Oude Meer", "Amstelveen", "Rijsenhout", "Diemen", "Schiphol", "Zaandam", "Almere"]}
 - {name: "Rotterdam", country: "NL", at: [51.922, 4.479], also: ["Berkenwoude"]}
-- {name: "The Hague", country: "NL", at: [52.077, 4.299], also: ["Naaldwijk", "Poeldijk"]}
+- {name: "The Hague", country: "NL", at: [52.077, 4.299], also: ["Naaldwijk", "Poeldijk", "Maasdijk"]}
 - {name: "Kerkrade", country: "NL", at: [50.866, 6.063], also: ["Eygelshoven"]}
 - {name: "Nijmegen", country: "NL", at: [51.843, 5.853], also: ["Boxmeer"]}
 - {name: "Eindhoven", country: "NL", at: [51.441, 5.478], also: ["'s-Hertogenbosch"]}
 - {name: "Groningen", country: "NL", at: [53.219, 6.567]}
-- {name: "London", country: "GB", at: [51.509, -0.126], also: ["Erith", "Westminster", "Harlow", "Hatfield", "Bexley", "Tower Hamlets", "City of London", "Cricklewood", "Slough", "Stratford"]}
+- {name: "London", country: "GB", at: [51.509, -0.126], also: ["Erith", "Westminster", "Harlow", "Hatfield", "Bexley", "Tower Hamlets", "City of London", "Cricklewood", "Slough", "Stratford", "Rainham", "Sutton", "Stanmore"]}
 - {name: "Manchester", country: "GB", at: [53.481, -2.237], also: ["Pendlebury", "Blackburn", "Rochdale", "Littleborough", "Swinton", "Salford"]}
 - {name: "Leeds", country: "GB", at: [53.796, -1.548], also: ["Ossett", "Batley", "Bradford"]}
 - {name: "Edinburgh", country: "GB", at: [55.952, -3.196]}
 - {name: "Glasgow", country: "GB", at: [55.865, -4.258], also: ["Coatbridge"]}
 - {name: "Birmingham", country: "GB", at: [52.481, -1.899], also: ["Solihull"]}
-- {name: "Paris", country: "FR", at: [48.853, 2.349], also: ["Aubervilliers", "Fontenay-en-Parisis", "Gouvieux", "Pantin"]}
+- {name: "Paris", country: "FR", at: [48.853, 2.349], also: ["Aubervilliers", "Fontenay-en-Parisis", "Gouvieux", "Pantin", "Trappes"]}
 - {name: "Gravelines", country: "FR", at: [50.986, 2.128], also: ["Calais", "Dunkirk"]}
 - {name: "Roubaix", country: "FR", at: [50.694, 3.175], also: ["Wattrelos", "Lille"]}
 - {name: "Strasbourg", country: "FR", at: [48.584, 7.746]}
@@ -55,7 +55,7 @@ metros:
 - {name: "Dublin", country: "IE", at: [53.333, -6.249], also: ["Walkinstown", "Saggart", "Crumlin", "Clondalkin"]}
 - {name: "Zurich", country: "CH", at: [47.367, 8.55]}
 - {name: "Vienna", country: "AT", at: [48.208, 16.372]}
-- {name: "Prague", country: "CZ", at: [50.088, 14.421], also: ["Dejvice"]}
+- {name: "Prague", country: "CZ", at: [50.088, 14.421], also: ["Dejvice", "Praha"]}
 - {name: "Bratislava", country: "SK", at: [48.148, 17.107]}
 - {name: "Bucharest", country: "RO", at: [44.432, 26.106]}
 - {name: "Sofia", country: "BG", at: [42.698, 23.324]}
@@ -69,25 +69,25 @@ metros:
 - {name: "Kyiv", country: "UA", at: [50.45, 30.524], also: ["Sofiyivska Borschagivka", "Petropavlivska Borshchahivka", "Vyshneve"]}
 - {name: "Lviv", country: "UA", at: [49.838, 24.023]}
 - {name: "Kharkiv", country: "UA", at: [49.981, 36.253]}
-- {name: "Moscow", country: "RU", at: [55.752, 37.616], also: ["Pushkino", "Drozhzhino", "Novopodrezkovo", "Cheremushki"]}
+- {name: "Moscow", country: "RU", at: [55.752, 37.616], also: ["Pushkino", "Drozhzhino", "Novopodrezkovo", "Cheremushki", "Khimki", "Fryazino", "Podolsk", "Krasnogorsk"]}
 - {name: "St Petersburg", country: "RU", at: [59.939, 30.314], also: ["Pargolovo", "Saint Petersburg"]}
 - {name: "Novosibirsk", country: "RU", at: [55.041, 82.934], also: ["Kudryashovskiy"]}
-- {name: "New York", country: "US", at: [40.714, -74.006], radius: 50, also: ["Secaucus", "Newark", "Piscataway", "Staten Island", "Englewood Cliffs", "Teterboro", "Valhalla", "Paterson", "New York City", "Lake Hiawatha", "Union City", "South River", "Rumson", "North Bergen", "White Plains", "Weehawken", "East Rutherford"]}
+- {name: "New York", country: "US", at: [40.714, -74.006], radius: 50, also: ["Secaucus", "Newark", "Piscataway", "Staten Island", "Englewood Cliffs", "Teterboro", "Valhalla", "Paterson", "New York City", "Lake Hiawatha", "Union City", "South River", "Rumson", "North Bergen", "White Plains", "Weehawken", "East Rutherford", "Piscataway Township", "The Bronx", "Brooklyn", "Flushing", "Jersey City", "Parsippany", "Edison", "New Providence", "Bloomfield", "Eatontown"]}
 - {name: "Chicago", country: "US", at: [41.85, -87.65], also: ["Elk Grove Village", "Summit", "Franklin Park"]}
-- {name: "Dallas", country: "US", at: [32.783, -96.807], also: ["Richardson", "Hurst", "Carrollton"]}
-- {name: "Los Angeles", country: "US", at: [34.052, -118.244]}
+- {name: "Dallas", country: "US", at: [32.783, -96.807], also: ["Richardson", "Hurst", "Carrollton", "Irving"]}
+- {name: "Los Angeles", country: "US", at: [34.052, -118.244], also: ["West Covina", "Canoga Park", "El Segundo", "Santa Monica"]}
 - {name: "San Jose", country: "US", at: [37.339, -121.895], also: ["Fremont", "Santa Clara", "Sunnyvale", "Mountain View"]}
 - {name: "San Francisco", country: "US", at: [37.775, -122.419], also: ["San Carlos"]}
-- {name: "Seattle", country: "US", at: [47.606, -122.332], also: ["Kent", "Redmond", "Yarrow Point"]}
+- {name: "Seattle", country: "US", at: [47.606, -122.332], also: ["Kent", "Redmond", "Yarrow Point", "Bellevue"]}
 - {name: "Portland", country: "US", at: [45.523, -122.676], also: ["Hillsboro", "Maywood Park", "La Center"]}
-- {name: "Miami", country: "US", at: [25.774, -80.194], also: ["Pembroke Pines"]}
+- {name: "Miami", country: "US", at: [25.774, -80.194], also: ["Pembroke Pines", "Opa-locka"]}
 - {name: "Tampa", country: "US", at: [27.948, -82.458], also: ["Palm Harbor", "Tarpon Springs", "Largo", "East Lake", "St. Petersburg"]}
 - {name: "Atlanta", country: "US", at: [33.749, -84.388], also: ["Norcross"]}
 - {name: "Charlotte", country: "US", at: [35.227, -80.843], also: ["Pineville"]}
 - {name: "Raleigh", country: "US", at: [35.772, -78.639], also: ["Youngsville"]}
 - {name: "Ashburn", country: "US", at: [39.044, -77.488], also: ["Sterling", "Herndon", "Leesburg", "Reston"]}
 - {name: "Washington D.C.", country: "US", at: [38.895, -77.036], also: ["Washington", "Arlington"]}
-- {name: "Salt Lake City", country: "US", at: [40.761, -111.891], radius: 65, also: ["Bluffdale", "Herriman", "Draper", "Midvale", "Sandy", "West Jordan", "Ogden", "Pleasant View", "Layton"]}   # WebNX is in Ogden, 52 km north: ping cannot tell them apart
+- {name: "Salt Lake City", country: "US", at: [40.761, -111.891], radius: 65, also: ["Bluffdale", "Herriman", "Draper", "Midvale", "Sandy", "West Jordan", "Ogden", "Pleasant View", "Layton", "Clearfield", "Park City"]}   # WebNX is in Ogden, 52 km north: ping cannot tell them apart
 - {name: "Denver", country: "US", at: [39.739, -104.985], also: ["Boulder"]}
 - {name: "Las Vegas", country: "US", at: [36.175, -115.137], also: ["Henderson", "North Las Vegas"]}
 - {name: "Phoenix", country: "US", at: [33.448, -112.074]}
@@ -95,21 +95,22 @@ metros:
 - {name: "Houston", country: "US", at: [29.763, -95.363]}
 - {name: "Boston", country: "US", at: [42.358, -71.06]}
 - {name: "Philadelphia", country: "US", at: [39.952, -75.164]}
-- {name: "Pittsburgh", country: "US", at: [40.441, -79.996], also: ["Allegheny"]}
+- {name: "Pittsburgh", country: "US", at: [40.441, -79.996], also: ["Allegheny", "Allegheny County", "Saxonburg"]}
 - {name: "Kansas City", country: "US", at: [39.1, -94.579]}
 - {name: "Davenport", country: "US", at: [41.524, -90.578], also: ["Eldridge"]}
 - {name: "Omaha", country: "US", at: [41.259, -95.938], also: ["Council Bluffs"]}
 - {name: "Baton Rouge", country: "US", at: [30.443, -91.187]}
 - {name: "Detroit", country: "US", at: [42.331, -83.046], also: ["Southfield"]}
+- {name: "Columbus", country: "US", at: [39.961, -82.999], also: ["Dublin", "Hilliard", "New Albany"]}   # the region of Amazon in Ohio: Dublin is a suburb
 - {name: "Buffalo", country: "US", at: [42.886, -78.878]}
-- {name: "Toronto", country: "CA", at: [43.7, -79.416], also: ["East York"]}
+- {name: "Toronto", country: "CA", at: [43.7, -79.416], also: ["East York", "Etobicoke"]}
 - {name: "Montreal", country: "CA", at: [45.509, -73.588], also: ["Montréal", "Beauharnois"]}
 - {name: "Vancouver", country: "CA", at: [49.25, -123.119], also: ["Port Coquitlam", "Burnaby", "Surrey"]}
 - {name: "Calgary", country: "CA", at: [51.05, -114.085], also: ["Airdrie"]}
-- {name: "Tokyo", country: "JP", at: [35.69, 139.692], also: ["Shinagawa", "Koto-ku", "Shibuya City", "Chiyoda City", "Ebara", "Minato", "Chiyoda"]}
+- {name: "Tokyo", country: "JP", at: [35.69, 139.692], also: ["Shinagawa", "Koto-ku", "Shibuya City", "Chiyoda City", "Ebara", "Minato", "Chiyoda", "Shibuya", "Heiwajima"]}
 - {name: "Osaka", country: "JP", at: [34.694, 135.502]}
-- {name: "Singapore", country: "SG", at: [1.29, 103.85], also: ["Ang Mo Kio"]}
-- {name: "Hong Kong", country: "HK", at: [22.278, 114.175], also: ["Quarry Bay", "Chai Wan", "Kwai Chung", "Tsuen Wan", "Mong Kok", "Cheung Sha Wan", "Tung Chung", "Lau Fau Shan", "Queen's Terrace"]}
+- {name: "Singapore", country: "SG", at: [1.29, 103.85], also: ["Ang Mo Kio", "Jurong West", "Queenstown Estate", "Kampong Ubi"]}
+- {name: "Hong Kong", country: "HK", at: [22.278, 114.175], also: ["Quarry Bay", "Chai Wan", "Kwai Chung", "Tsuen Wan", "Mong Kok", "Cheung Sha Wan", "Tung Chung", "Lau Fau Shan", "Queen's Terrace", "Ha Kwai Chung", "Central"]}
 - {name: "Seoul", country: "KR", at: [37.566, 126.978], also: ["Seongnam-si", "Yongsan-dong", "Incheon"]}
 - {name: "Mumbai", country: "IN", at: [19.073, 72.883]}
 - {name: "Bangalore", country: "IN", at: [12.972, 77.594], also: ["Bāshettihalli", "Bengaluru"]}
