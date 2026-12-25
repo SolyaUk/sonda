@@ -123,7 +123,7 @@ def main():
             except Exception as e:
                 time.sleep(5 * (k + 1))
         else:
-            sys.exit(f"the RPC node does not answer ({type(e).__name__})")
+            sys.exit("the RPC node does not answer")
         for vote, raw in got.items():
             if raw:
                 histories[vote] = credits_and_stake(raw)
