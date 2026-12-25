@@ -26,17 +26,22 @@ output, uploads to R2, sends Telegram alerts.
   validator by ping from [Globalping](https://globalping.io/) probes, 230 tests an
   hour, the largest stake first; the first round takes about two days, then every
   address is measured again once a week. Corrected locations go to the debug bot.
+- **`snapshot_watch.py`** - how to join a cluster today: its shred version, and which
+  nodes give a snapshot, asked every ten minutes without downloading anything. It
+  publishes `current/<cluster>/snapshots.json` itself, and tells the debug bot when
+  the shred version changes, that is when the cluster was restarted.
 
 They write to `sonda_data/watch/`; the analyzer adds the numbers to the snapshot.
 A failure there never stops the workers. `watch: false` in a cluster's config
-turns the first three off, `geo_watch: false` at the top level the last. Each file
-can be run by hand and then writes nothing:
+turns all but `geo_watch.py` off for it, `geo_watch: false` and `snapshot_watch: false`
+at the top level these two. Each file can be run by hand and then writes nothing:
 
 ```bash
 python3 vote_watch.py --config config.yaml --cluster testnet --minutes 3
 python3 ticket_watch.py --config config.yaml --cluster mainnet-beta
 python3 pq_watch.py --config config.yaml
 python3 geo_watch.py --ip 64.130.37.11 --at 50.11,8.68
+python3 snapshot_watch.py --config config.yaml --cluster testnet
 ```
 
 ### Pipeline steps (called by orchestrator)

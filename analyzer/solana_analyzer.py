@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
 """
-Solana Network Decentralization Analyzer v3.23
+Solana Network Decentralization Analyzer v3.24
 ==============================================
+Changes in v3.24.0 (2026-12-25):
+- metrics.chain.shred_version and shred_since: the shred version that most of the
+  stake runs on, and when it changed last, that is when the cluster was restarted
+  (automation/snapshot_watch.py; null while it is not running or saw no change).
+- rpc_port was always null, because the CLI calls the field rpcHost. Now it is
+  the port that the node announces in gossip.
+
 Changes in v3.23.0 (2026-12-25):
 - A node that does not answer to ping takes the place that is proven for its
   neighbours in the same /24, or the only site that its provider has in the
@@ -511,7 +518,7 @@ DZ_LIST_TIMEOUT = 25
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.23.0"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.24.0"   # published in every snapshot; raise it with every change of the data
 
 CLUSTER_URLS = {
     "mainnet-beta": "https://api.mainnet-beta.solana.com",
@@ -1346,6 +1353,12 @@ def normalize_client_id(client_id):
         return HELIUS_TO_CANONICAL[client_id]
     # Plain "Unknown" or anything else we haven't seen — kept as-is
     return client_id
+
+def port_of(address):
+    """8899 for "1.2.3.4:8899", None for anything else."""
+    port = str(address or "").rpartition(":")[2]
+    return int(port) if port.isdigit() else None
+
 
 def _parse_commission(val):
     """Extract commission as a percentage, supporting both CLI formats.
@@ -2427,7 +2440,7 @@ class SolanaNetworkAnalyzer:
             if ip:
                 node = NodeInfo(identity_pubkey=e["identityPubkey"], ip_address=ip,
                     gossip_port=e.get("gossipPort"), tpu_port=e.get("tpuPort"),
-                    tpu_quic_port=e.get("tpuQuicPort"), rpc_port=e.get("rpcPort"),
+                    tpu_quic_port=e.get("tpuQuicPort"), rpc_port=port_of(e.get("rpcHost")),
                     version=e.get("version"), feature_set=e.get("featureSet"),
                     is_rpc=e.get("rpcHost") is not None)
                 if node.is_rpc: node.role = "rpc"
@@ -4417,6 +4430,10 @@ class SolanaNetworkAnalyzer:
                                             "tps_non_vote", "tx_per_slot", "finality_lag_slots", "finality_ms",
                                             "cu_per_block_avg", "source")}
             self.chain.update(self._chain_typical(None))  # v3.13e: the typical value survives a bad cycle
+        shred = (self._load_watch("snapshots") or {}).get("shred") or {}      # v3.24
+        since = shred.get("since")
+        self.chain.update(shred_version=shred.get("version"),
+                          shred_since=datetime.fromtimestamp(since, timezone.utc).isoformat(timespec="seconds") if since else None)
         # v3.12: cluster status from all RPC URLs, always present
         try:
             self.chain.update(self._chain_status())

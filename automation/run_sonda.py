@@ -869,10 +869,12 @@ def _start_watchers(config: dict, notifier, shutdown: threading.Event) -> list:
     post-quantum signatures where they exist, geo_watch.py
     (v6.9.8) checks by ping where the nodes are. They write to data_dir/watch/ and
     the analyzer reads the files; whatever happens to them, the workers go on.
-    `watch: false` in a cluster's config turns the first three off for it,
-    `geo_watch: false` at the top level the last.
+    snapshot_watch.py (v6.15) asks every ten minutes who gives a snapshot and publishes
+    the answer itself.
+    `watch: false` in a cluster's config turns all but geo_watch.py off for it,
+    `geo_watch: false` and `snapshot_watch: false` at the top level these two.
     """
-    out, watched = [], []
+    out, watched, chains = [], [], {}
     clusters_cfg, paths = config.get("clusters") or {}, config.get("paths") or {}
     try:
         from vote_watch import VoteWatch
@@ -886,6 +888,7 @@ def _start_watchers(config: dict, notifier, shutdown: threading.Event) -> list:
                 continue
             urls += [u for u in RESERVE_RPCS.get(cluster, []) if u not in urls]
             watched.append(cluster)
+            chains[cluster] = urls
             out.append(VoteWatch(cluster, urls, paths["data_dir"], shutdown))
             out.append(TicketWatch(cluster, urls, paths["data_dir"], shutdown))
             if cluster in FEATURES:
@@ -893,11 +896,30 @@ def _start_watchers(config: dict, notifier, shutdown: threading.Event) -> list:
         if watched and config.get("geo_watch", True):
             token = (config.get("api_keys") or {}).get("globalping_token")
             out.append(GeoWatch(watched, paths["data_dir"], shutdown, api=Globalping(shutdown, token), report=notifier.send_note))
+        if config.get("snapshot_watch", True):
+            out += _snapshot_watchers(config, chains, notifier, shutdown)
         for w in out:
             w.start()
     except Exception as e:
         logger.warning(f"watchers not started: {e}")
     return out
+
+
+def _snapshot_watchers(config: dict, chains: dict, notifier, shutdown: threading.Event) -> list:
+    """v6.15: they need R2 as well, so a mistake there must not stop the other watchers."""
+    try:
+        import r2_upload
+        from snapshot_watch import SnapshotWatch
+        s3, bucket = r2_upload.make_s3_client(config), config["r2"]["bucket"]
+
+        def publish(path, key):
+            return r2_upload.upload_file(s3, bucket, Path(path), key)
+
+        return [SnapshotWatch(cluster, urls, config["paths"]["data_dir"], shutdown, publish=publish, tell=notifier.send_note)
+                for cluster, urls in chains.items()]
+    except Exception as e:
+        logger.warning(f"snapshot watch not started: {type(e).__name__}")
+        return []
 
 
 def main():

@@ -148,6 +148,20 @@ Vote credits are lamports now and only repeat the stake. The number of votes can
 
 The method and how it was checked: [`automation/vote_watch.py`](automation/vote_watch.py), [`automation/ticket_watch.py`](automation/ticket_watch.py), [`automation/pq_watch.py`](automation/pq_watch.py).
 
+### Joining a cluster
+
+A node that starts takes a snapshot of all accounts from another node. What its operator has to know for that changes without notice, so SONDA asks every ten minutes, with the same question that a starting node asks (`HEAD /snapshot.tar.bz2`), and downloads nothing. `current/<cluster>/snapshots.json` has the answers:
+
+| What | Why it matters |
+|---|---|
+| **Shred version** | It is new after every restart of a cluster, and nodes with another one are not heard. Taken from what most of the stake runs on |
+| **Validators from the documentation** | Agave recommends a few for `--known-validator`. Which of them are still online, and which give a snapshot now |
+| **Who gives a snapshot** | How many slots a node would have to replay after it, the size, how often it was there in the last seven days. On mainnet counted by city, not listed |
+| **The same file elsewhere** | Nobody can check a snapshot before using it, but all nodes make the full ones at the same slots. How many others have the same hash for that slot, and how many another one |
+| **Entrypoints** | Which of them answer |
+
+The method: [`automation/snapshot_watch.py`](automation/snapshot_watch.py).
+
 ### How old a figure may be
 
 An outside source can stop without an error: it keeps answering, with the figures of last month. One score did that for 59 epochs before anybody noticed. So every source is judged in every snapshot, by the epoch of its figures where it names one, otherwise by the last time that the value of any validator changed. `metrics.sources` in `network_summary.json` has the result:
@@ -204,6 +218,7 @@ sonda/
 │   ├── ticket_watch.py             Who can pay the admission ticket of the next epochs
 │   ├── pq_watch.py                 Post-quantum signatures in recent blocks
 │   ├── geo_watch.py                Locations of validators proven by ping
+│   ├── snapshot_watch.py           How to join a cluster today: shred version, who gives a snapshot
 │   ├── pools_fetch.py              Stake pool ranks and on-chain pool stake
 │   ├── validator_series.py         Stake and performance of every validator, epoch by epoch, from the chain
 │   ├── series_upload.py            Many small files to R2, only those that have changed

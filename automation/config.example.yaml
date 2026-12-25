@@ -65,7 +65,8 @@ api_keys:
   # locations by ping, 250 tests an hour without a token and 500 with it
   # globalping_token: "YOUR_GLOBALPING_TOKEN"
 
-# geo_watch: false   # turns the check of locations by ping off
+# geo_watch: false        # turns the check of locations by ping off
+# snapshot_watch: false   # does not ask other nodes whether they give a snapshot
 
 r2:
   # Cloudflare R2 — public storage for SONDA data
