@@ -2449,54 +2449,56 @@ class SolanaNetworkAnalyzer:
                 self.records.append(off)
         return True
 
-    def _accounts(self, addresses, timeout=30):
-        """v3.22: {address: (owner, data)} of the accounts that exist."""
+    def _accounts(self, addresses, size=100):
+        """v3.22: {address: (owner, data)} of the accounts that exist. size: how many at a time, public nodes give only ten."""
         out = {}
-        for i in range(0, len(addresses), 100):
-            part = addresses[i:i + 100]
-            for a, acc in zip(part, self._rpc_json("getMultipleAccounts", [part, {"encoding": "base64"}], timeout=timeout)["value"]):
+        for i in range(0, len(addresses), size):
+            part = addresses[i:i + size]
+            for x, acc in zip(part, self._rpc_json("getMultipleAccounts", [part, {"encoding": "base64"}], timeout=30)["value"]):
                 if acc:
-                    out[a] = acc["owner"], base64.b64decode(acc["data"][0])
+                    out[x] = acc["owner"], base64.b64decode(acc["data"][0])
         return out
 
     def _validator_infos(self, key):
-        """v3.22: (list of read_validator_info() of this chain, True when it is a new one). One scan of the Config program gives
-        everything, but Agave 5.0 has no scans. Then the accounts that we know are read by address, for the validators of this
-        run, and new ones are looked for in the latest transactions of the program: there are a few of them in a week."""
+        """v3.22: the list of read_validator_info() of this chain. One scan of the Config program gives everything, but Agave
+        5.0 has no scans. Then the accounts that we know are read by address, for the validators of this run, and new ones are
+        looked for in the latest transactions of the program: there are a few of them in a week. What cannot be read stays."""
         old = self.api_cache.get("validator_info", key, 10**9) or []
         try:
             rows = self._rpc_json("getProgramAccounts", [CONFIG_PROGRAM, {"encoding": "base64"}], timeout=30)
             infos = [x for x in (read_validator_info(r["pubkey"], base64.b64decode(r["account"]["data"][0])) for r in rows) if x]
             if not infos:
                 raise RuntimeError("no validator-info in the answer")
-            return infos, True
+            return infos
         except Exception as e:
             logger.info(f"  📝 validator-info by address: {str(e)[:120]}")
-        here, known, last = {r.identity_pubkey for r in self.records}, {e["infoPubkey"]: e for e in old if e.get("infoPubkey")}, None
-        ask = [a for a, e in known.items() if e.get("identityPubkey") in here]
+        here, known = {r.identity_pubkey for r in self.records}, {e["infoPubkey"]: e for e in old if e.get("infoPubkey")}
+
+        def refresh(addresses, size):
+            got = self._accounts(addresses, size)
+            for a in addresses:
+                info = read_validator_info(a, got[a][1]) if a in got and got[a][0] == CONFIG_PROGRAM else None
+                if info:
+                    known[a] = info
+                elif a not in got:
+                    known.pop(a, None)                              # closed
         try:
-            last = (self.api_cache.get("validator_info_tx", key, 10**9) or {}).get("last")
+            last, new = (self.api_cache.get("validator_info_tx", key, 10**9) or {}).get("last"), []
             seen = self._rpc_json("getSignaturesForAddress", [CONFIG_PROGRAM, {"limit": 100, **({"until": last} if last else {})}])
             for s in seen[::-1][:INFO_TX_PER_RUN]:                  # the oldest one first, the rest in the next run
                 tx = None if s.get("err") else self._rpc_json("getTransaction", [s["signature"], {"encoding": "json", "maxSupportedTransactionVersion": 2}])
-                ask += [a for a in tx["transaction"]["message"]["accountKeys"] if a not in ask] if tx else []
+                new += [a for a in tx["transaction"]["message"]["accountKeys"] if a not in new] if tx else []
                 last = s["signature"]
+            refresh(new, 10)
+            if last:
+                self.api_cache.set("validator_info_tx", key, {"last": last})
         except Exception as e:
             logger.info(f"  📝 no news about validator-info: {str(e)[:120]}")
         try:
-            got = self._accounts(ask)
+            refresh([a for a, e in known.items() if e.get("identityPubkey") in here], 100)     # not worth 65 calls to a node that gives ten
         except Exception as e:
-            logger.warning(f"⚠️  validator-info: {str(e)[:120]}; the last copy is used")
-            return old, False
-        for a in ask:
-            info = read_validator_info(a, got[a][1]) if a in got and got[a][0] == CONFIG_PROGRAM else None
-            if info:
-                known[a] = info
-            elif a not in got:
-                known.pop(a, None)                                  # closed
-        if last:
-            self.api_cache.set("validator_info_tx", key, {"last": last})
-        return list(known.values()), bool(ask)
+            logger.info(f"  📝 validator-info: {str(e)[:120]}; the last copy is used")
+        return list(known.values())
 
     def _fetch_validator_info(self):
         logger.info("📝 Fetching validator-info...")
@@ -2505,9 +2507,9 @@ class SolanaNetworkAnalyzer:
         vi_key = f"{self.cluster}:{(self.genesis_hash or 'nogenesis')[:8]}"
         data = self.api_cache.get("validator_info", vi_key, API_TTL["validator_info"])
         if data is None:
-            data, fresh = self._validator_infos(vi_key)
+            data = self._validator_infos(vi_key)
             if not data: logger.warning("⚠️  validator-info unavailable"); return
-            if fresh: self.api_cache.set("validator_info", vi_key, data)
+            self.api_cache.set("validator_info", vi_key, data)     # also when it is the last copy: the next try in a quarter of an hour
         else:
             logger.info("  📦 validator-info from cache")
         c = 0
@@ -4605,10 +4607,17 @@ class SolanaNetworkAnalyzer:
     def _gates_by_address(self):
         """v3.22: the answer of getProgramAccounts for the gates that anybody has told us about: the code of the clients
         (upgrades.json), this chain when it was read before, and the gates of the test clusters. Agave 5.0 has no scans."""
-        doc, old = self.upgrades_doc or {}, self.api_cache.get("feature_gates", self._chain_key(), 10**9) or {}
-        ids = set(doc.get("texts", {})) | {g for x in doc.get("sets", {}).values() for g in x["gates"]} | {g["id"] for g in old.get("gates", [])}
+        doc, old = self.upgrades_doc or {}, (self.api_cache.get("feature_gates", self._chain_key(), 10**9) or {}).get("gates", [])
+        ids = set(doc.get("texts", {})) | {g for x in doc.get("sets", {}).values() for g in x["gates"]} | {g["id"] for g in old}
         ids |= set((PQ_GATE_IDS.get(self.cluster) or {}).values()) | set(CONSENSUS_FEATURE_IDS.get(self.cluster, ())) | set(self._agave_feature_names())
-        found = [{"pubkey": a, "account": {"data": [base64.b64encode(raw).decode(), "base64"]}} for a, (owner, raw) in self._accounts(sorted(ids)).items() if owner == FEATURE_PROGRAM]
+        opened = {g["id"]: (FEATURE_PROGRAM, struct.pack("<BQ", 1, g["activation_slot"])) for g in old if g["status"] == "active"}
+        try:
+            got = self._accounts(sorted(ids))
+        except RuntimeError as e:
+            if "429" in str(e) or not opened:
+                raise
+            got = {**opened, **self._accounts(sorted(ids - set(opened)), 10)}       # a public node: an open gate stays open, so a few calls are enough
+        found = [{"pubkey": a, "account": {"data": [base64.b64encode(raw).decode(), "base64"]}} for a, (owner, raw) in got.items() if owner == FEATURE_PROGRAM]
         if len(found) < 100:                                        # every chain has more, so this is not the whole answer
             raise RuntimeError(f"only {len(found)} feature accounts by address")
         return found
