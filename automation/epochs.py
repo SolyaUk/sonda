@@ -68,7 +68,8 @@ counted from the chain is in it for every city that it reached: only a place wit
 halts.json: times when a cluster made no blocks, and the days on which it began again with a new
 genesis. Until December 2026 they were found in our snapshots by hand (halts_past.json): the counter
 of skipped slots stood still, or the cluster did not answer at all, and the epoch lasted longer by
-that time. Since then the analyzer writes them down when it sees every RPC node stand still.
+that time. Since then the analyzer writes them down when it sees every RPC node stand still. On mainnet
+"skipped" are the times when it was alive and yet skipped at least 5% of its blocks, see skipped_slots.py.
 
 endpoints.json: when block engines, BAM nodes, entrypoints and other public endpoints did not answer,
 see endpoint_history.py.
@@ -108,6 +109,7 @@ import proven_places
 import provider_series
 import release_history
 import series_upload
+import skipped_slots
 import stake_sources
 import survival
 import timeline
@@ -560,9 +562,13 @@ def in_a_hurry(conn, cluster, names, seen):
     return {"meta": cluster.meta(), "events": sorted(events, key=lambda e: -e["start"])}, operators.as_json()
 
 
+def by_hand(name):
+    return json.loads((Path(__file__).resolve().parent / name).read_text())
+
+
 def halts(cluster, data_dir):
     """[halts, the newest first], [times of a new genesis]."""
-    past = json.loads((Path(__file__).resolve().parent / "halts_past.json").read_text()).get(cluster) or {"halts": [], "genesis": []}
+    past = by_hand("halts_past.json").get(cluster) or {"halts": [], "genesis": []}
     path = Path(data_dir) / "halts" / f"{cluster}.json"
     seen = json.loads(path.read_text()) if path.exists() else []
     known = [(h["start"], h["end"]) for h in past["halts"]]
@@ -979,6 +985,7 @@ def main():
     docs = {"trends.json": trends, "moves.json": moves, "record.json": record, "outages.json": outages,
             "halts.json": {"meta": cluster.meta(), **halts(args.cluster, paths["data_dir"])}}
     if args.cluster == "mainnet-beta":
+        docs["halts.json"]["skipped"] = skipped_slots.explained(skipped_slots.of_database(conn, args.cluster), by_hand("halts_past.json")[args.cluster]["skipped"])
         docs["departures.json"], together = in_a_hurry(conn, cluster, names, seen)
         save(out / "operators.json", together)                    # who moves together: for our own counting only
     for name, doc in docs.items():

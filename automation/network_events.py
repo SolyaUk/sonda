@@ -13,6 +13,8 @@ On the same seven months these rules give some 170 messages, and one per epoch:
               provider has in the city, or at least seven at the provider, and not when everybody else was hit
               too. We see that they went dark together, not why, and the message says so; when they come back
               with other software, it was an upgrade by their operator, and the second message says that
+  skipped     mainnet is alive and yet a tenth of its blocks or more is missing, not only for a moment: so far once in seven
+              months, on 14 December, see skipped_slots.py. And when it is over
   offline     the share of stake that does not vote has reached 5, 10, 20 or 40% (20 or 40% on the test clusters);
               from 20% on blocks need a second round of votes to be final, from 40% they cannot be final
   leaving     validators leave a provider in a hurry, see departures.py: on seven months of history that was so twice, at
@@ -40,6 +42,7 @@ from urllib.parse import urlencode
 
 import departures
 import endpoint_history
+import skipped_slots
 from provider_series import slug
 
 logger = logging.getLogger("telegram")
@@ -139,6 +142,36 @@ def halt(memory, ts, cluster, chain):
         if told:
             return [f"🟢 *{name} makes blocks again*\n\nIt stood for {span(ts - since)}.\n\n{where}"]
     return []
+
+
+def skipped(memory, ts, epoch, done, rate):
+    """done: per cent of the epoch that is over, rate: per cent of its slots so far that have no block."""
+    share = skipped_slots.recent(memory.setdefault("looks", []), ts, epoch, done, rate)
+    if share is None:                                             # an epoch has just begun
+        return []
+    where = link("Every halt and every slow hour", "/outages/", cluster=MAINNET)
+    if share >= skipped_slots.ENDS:
+        memory.setdefault("first", ts)
+        memory.update(last=ts, most=max(memory.get("most", 0), share))
+    if memory.get("told"):
+        if ts - memory["last"] < skipped_slots.CALM_S:
+            return []
+        begun, over = skipped_slots.ends(memory["first"], memory["last"], memory["most"])
+        most = memory["most"]
+        for key in ("first", "last", "most", "high", "told"):
+            memory.pop(key, None)
+        return [f"🟢 *Mainnet makes its blocks again*\n\nFrom {clock(begun)} to {clock(over)} up to {pct(most)} of the slots had none.\n\n{where}"]
+    if share < skipped_slots.ENDS:
+        for key in ("first", "last", "most"):
+            memory.pop(key, None)
+    if share < skipped_slots.BEGINS:
+        memory.pop("high", None)
+        return []
+    if ts - memory.setdefault("high", ts) < skipped_slots.LASTS_S or not skipped_slots.goes_on(memory["looks"]):
+        return []
+    memory["told"] = True
+    return [f"⚠️ *Mainnet skips its blocks*\n\nIn the last ten minutes {pct(share)} of the slots had no block, usually it is one or two in a thousand. "
+            f"It began around {clock(skipped_slots.ends(memory['first'], ts, memory['most'])[0])}.\n\n{where}"]
 
 
 def places(memory, ts, rows, cluster=MAINNET):
@@ -534,6 +567,9 @@ class NetworkEvents:
             if cluster == MAINNET:
                 out += places(own("places"), ts, {r["vote_account"]: (bool(r.get("delinquent")), home(r), r.get("stake_percentage") or 0, r.get("version")) for r in validators})
                 out += leaving(own("leaving"), ts, {r["identity_pubkey"]: (home(r)[0], r.get("stake_percentage") or 0) for r in validators if home(r) and r.get("identity_pubkey") and not r.get("delinquent")}, self.operators())
+                rate, done = (metrics.get("cluster_health") or {}).get("average_stake_weighted_skip_rate"), snapshot.get("epoch_completed_percent")
+                if rate is not None and done is not None:
+                    out += skipped(own("skipped"), ts, snapshot.get("epoch"), done, rate)
             known, who = own("known"), Counter()                  # a node that is off for a while is no longer in gossip, and has no place then
             for r in validators:
                 if home(r):

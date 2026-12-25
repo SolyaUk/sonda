@@ -128,8 +128,8 @@ python3 snapshot_watch.py --config config.yaml --cluster testnet
   channel, based on `config.yaml` settings.
 - **`network_events.py`** - what the public channel
   ([t.me/sonda_network_events](https://t.me/sonda_network_events)) is told: a cluster that
-  stands, validators of one provider that go dark together or leave it in a hurry
-  (**`departures.py`**), stake that does not vote,
+  stands or skips its blocks (**`skipped_slots.py`**), validators of one provider that go
+  dark together or leave it in a hurry (**`departures.py`**), stake that does not vote,
   endpoints that do not answer, new rules of the protocol. One message when it begins and
   one when it is over, and once an epoch how mainnet is doing. The rules were played back
   over seven months of our own records: some 170 messages, where the thresholds before

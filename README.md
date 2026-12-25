@@ -291,6 +291,12 @@ SONDA sees every address every minute, so it can tell such an hour from the many
 
 `epochs/mainnet-beta/departures.json` has both, minute by minute: how many stood there, how many went where, how many were back a day later. The method: [`automation/departures.py`](automation/departures.py).
 
+### When blocks are missing
+
+Every slot has a leader who should make a block, and on a normal day one or two slots in a thousand stay empty. The share that everybody shows counts from the beginning of the epoch, so an hour of trouble drowns in the day around it. SONDA takes the difference between two looks and knows what the last ten minutes were like. On 14 December 2026 that was up to 18.7% from 06:26 to 07:47 UTC, while the share of the epoch said 3.8%.
+
+`halts.json` of mainnet lists such times since 25 May 2026 under `skipped`, sixteen until 24 December. Nine of them are the beginning of an epoch in the first two weeks of Alpenglow, a bug that Agave 4.4 repaired; the last was on 1 November. The public channel hears of it when a tenth of the blocks is missing and it goes on. The method: [`automation/skipped_slots.py`](automation/skipped_slots.py).
+
 ### How old a figure may be
 
 An outside source can stop without an error: it keeps answering, with the figures of last month. One score did that for 59 epochs before anybody noticed. So every source is judged in every snapshot, by the epoch of its figures where it names one, otherwise by the last time that the value of any validator changed. `metrics.sources` in `network_summary.json` has the result:
@@ -343,6 +349,7 @@ sonda/
 │   ├── past/                       The results of these three, of after_move.py, survival.py and what_followed.py
 │   ├── announced.json              What providers said about outages before December 2026, by hand
 │   ├── departures.py               When validators leave a provider in a hurry
+│   ├── skipped_slots.py            When mainnet is alive and yet skips its blocks
 │   ├── endpoint_history.py         When block engines, BAM nodes and entrypoints did not answer
 │   ├── validator_logos.py          Our own copies of the logos that validators publish
 │   ├── link_cards.py               The picture that a link to a validator or a provider shows in a messenger
@@ -788,7 +795,7 @@ data.sonda.network/
 │   │   ├── survival.json            ~40 KB, mainnet only: how many validators are still there after 90, 180 and 365 days, by stake and by place
 │   │   ├── week.json                ~20 KB, mainnet only: what has changed in the last seven days
 │   │   ├── weeks/{year}-W{nn}.json  The same for every week from Monday to Monday since 27 April 2026; index.json is the list
-│   │   ├── halts.json               Times when the cluster made no blocks, since April 2026
+│   │   ├── halts.json               Times when the cluster made no blocks, since April 2026, and when mainnet skipped many
 │   │   ├── endpoints.json           ~35 KB, availability of public endpoints by day, and their outages
 │   │   ├── timeline/{vote}.json     ~3 KB, mainnet only: what has happened to a validator since May 2024, one line for each event
 │   │   ├── series/{vote}.json       ~10 KB, stake, performance, commissions and places of a validator since May 2024
@@ -1021,8 +1028,11 @@ Every endpoint is asked once a minute from one server: a TCP connection, an HTTP
 
 ```json
 // halts.json: when a cluster made no blocks; genesis = when it began again from the start
-{ "since": "2026-04-24", "halts": [{ "start": 1788864900, "end": 1789398540, "minutes": 8894, "epoch": 1031, "offline_max_pct": 39.5, "seen_by": "blocks" }], "genesis": [] }
+{ "since": "2026-04-24", "halts": [{ "start": 1788864900, "end": 1789398540, "minutes": 8894, "epoch": 1031, "offline_max_pct": 39.5, "seen_by": "blocks" }], "genesis": [],
+  "skipped": [{ "start": 1797229612, "minutes": 81, "max_pct": 18.7, "offline_pct": 3.6, "epoch": 1114, "epoch_minute": 217, "why": "A project wrote an AI model of 21 GB on the chain", "url": "https://..." }] }
 ```
+
+`skipped` is there on mainnet only: times when at least 5% of the slots of ten minutes had no block. `max_pct` is the worst of these ten minutes, `epoch_minute` how long after the beginning of the epoch it began, `why` what others have written about it, or null.
 
 `seen_by`: `blocks` = the counters of the cluster stood still, `silence` = it did not answer, `parts` = it stopped more than once in that time, then `minutes` is the time without blocks. Mainnet has had none since we watch.
 

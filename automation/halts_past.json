@@ -1,7 +1,22 @@
 {
  "mainnet-beta": {
   "halts": [],
-  "genesis": []
+  "genesis": [],
+  "skipped": [
+   {
+    "from": "2026-10-22T00:00",
+    "to": "2026-11-02T00:00",
+    "epoch_minute": 0,
+    "why": "When an epoch began, Agave and its forks skipped most of the blocks of their first turn, a bug of the first days of Alpenglow. It was repaired in Agave 4.4",
+    "url": "https://chainflowsol.substack.com/p/summary-of-solana-validator-discussions-fd8"
+   },
+   {
+    "from": "2026-12-14T06:00",
+    "to": "2026-12-14T07:00",
+    "why": "A project wrote an AI model of 21 GB on the chain, in about 5.4 million transactions of 4 KB",
+    "url": "https://chainflowsol.substack.com/p/summary-of-solana-validator-discussions-023"
+   }
+  ]
  },
  "testnet": {
   "halts": [
