@@ -57,7 +57,8 @@ Places (outages.json) also say who came and who went in 90 days, as the differen
 two ends: validators = validators_90d_ago + came_90d - left_90d (now in another place)
 - quit_90d (no longer in the set); null while the record is shorter than that. "before" is what the
 vote credits say about the place between December 2024 and May 2026, when nobody watched it by the
-minute: past_outages.json, mainnet, see past_outages.py.
+minute: past_outages.json, mainnet, see past_outages.py. "since_2024" is both times together, and an outage
+counted from the chain is in it for every city that it reached: only a place without events there has had none.
 
 halts.json: times when a cluster made no blocks, and the days on which it began again with a new
 genesis. Until December 2026 they were found in our snapshots by hand (halts_past.json): the counter
@@ -641,14 +642,17 @@ def common_outages(cluster, up):
     gone = Counter(p for v, p in before.items() if v not in now)
     for place, n in there[last].most_common():
         mine = [e for e in events if e["provider"] == place[0] and any((c["country_code"], c["city"]) == place[1:] for c in e["cities"])]
-        m = sorted(minutes[place])
+        reached = [e for e in events if e["provider"] == place[0]
+                   and any((c["country_code"], c["city"]) == place[1:] for c in [*e["cities"], *(e.get("chain") or {}).get("cities", [])])]
+        earlier, m = before_us.get(place), sorted(minutes[place])
         places.append({"provider": place[0], "country_code": place[1], "city": place[2], "validators": n,
                        "stake_pct": round(sum(cluster.rows[last][v].stake for v, p in cluster.homes[last].items() if p == place), 2),
                        # what shares the fate of a validator in this place, see shared_fate() in the analyzer
                        "shared_fate_pct": round(100 * (share[place[0], None] + share[None, place[1]] - share[place[:2]]) / located, 2),
                        "watched": len(m), "offline_90d_min": round((m[(len(m) - 1) // 2] + m[len(m) // 2]) / 2) if m else None,
                        "never_offline_90d": sum(x == 0 for x in m), "events": len(mine), "events_90d": sum(e["start"] >= since for e in mine),
-                       "before": before_us.get(place),
+                       "before": earlier,
+                       "since_2024": earlier and {"days": earlier["days"] + round((up.now - up.first) / DAY), "events": earlier["events"] + len(reached)},
                        **{key: value if up.starts[0] <= since else None for key, value in (
                            ("validators_90d_ago", sum(p == place for p in before.values())), ("came_90d", came[place]),
                            ("left_90d", left[place]), ("quit_90d", gone[place]))}})
