@@ -1,7 +1,25 @@
 #!/usr/bin/env python3
 """
-Solana Network Decentralization Analyzer v3.18
+Solana Network Decentralization Analyzer v3.19
 ==============================================
+Changes in v3.19.0 (2026-12-25):
+- DoubleZero: its data API has moved to data.doublezero.xyz and puts the list of
+  multicast groups on pages. The old form was expected, so the last good answer
+  was repeated with a new date every five minutes. Now an old answer keeps its
+  age (metrics.doublezero.source_age_s), and metrics.sources.doublezero_multicast
+  says since when nothing in the list has changed.
+- Who publishes into a group: one such list takes the API ten seconds or more,
+  and every third run waited more than a minute for all of them. Now groups with
+  validators are asked every 15 minutes, the others once a day, at most eight at
+  the same time. After a failed request nothing is asked for ten minutes.
+- Tenants come with the rows of the API, the CLI is only a fallback; users of the
+  kind ibrl_with_allocated_ip count as ibrl.
+- record.mev_commission from the chain (commissions.json) or from Trillium,
+  whichever knows the later epoch. Trillium is always an epoch or two behind.
+- record.ticket {paid, balance_sol, epochs, income_sol, topped_up, of,
+  topped_up_now} and metrics.validators.tickets: for how many more epochs the
+  vote account can pay the admission ticket (automation/ticket_watch.py).
+
 Changes in v3.18.1 (2026-12-25):
 - metrics.providers.<name>.logo only when the file is on R2, null otherwise,
   with ?v= and the start of its checksum like record.logo.
@@ -434,7 +452,7 @@ DZ_LIST_TIMEOUT = 25
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.18.1"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.19.0"   # published in every snapshot; raise it with every change of the data
 
 CLUSTER_URLS = {
     "mainnet-beta": "https://api.mainnet-beta.solana.com",
@@ -741,6 +759,7 @@ class NodeInfo:
     shared_fate: Optional[Dict] = None               # v3.16: what goes dark together with this validator, % of stake
     uptime: Optional[Dict] = None                    # v3.16: time offline (epochs.py)
     commission_record: Optional[Dict] = None         # v3.16: when the commission was raised (epochs.py)
+    ticket: Optional[Dict] = None                    # v3.19: what is left for admission tickets (ticket_watch.py)
     checks: Optional[Dict] = None                    # v3.16: see CHECK_LIMITS
     testnet_pubkey: Optional[str] = None
     icon_url: Optional[str] = None
@@ -1122,6 +1141,8 @@ POOL_DUST_SOL = 1.5                      # v3.13 step 6: up to this much a pool 
 # v3.13 step 7: files of automation/vote_watch.py and automation/pq_watch.py
 WATCH_DIR = "watch"
 WATCH_MAX_AGE_S = 1800                   # older than this: the watch is not running, publish nothing
+TICKETS_LOW = 2                          # v3.19: so many tickets left, or fewer, and nobody adds money: running out
+TOP_UP = 50_000_000                      # lamports; smaller sums that come to a vote account are not a top-up
 VOTES_MIN_POSSIBLE = 500                 # no percentage of missed votes over fewer votes than this
 FINALITY_MIN_SAMPLES = 100               # no share in finalization over fewer samples than this
 FINALITY_RARE_PCT = 20.0                 # "rarely in the final certificate"
@@ -2138,6 +2159,7 @@ class SolanaNetworkAnalyzer:
         self.sources = None                      # v3.18: metrics.sources
         self.pq_gates = {}                       # v3.18: gates of post-quantum signatures, see PQ_GATES
         self.votes_doc = None                    # v3.13 step 7: vote_watch.py file of this cluster
+        self.tickets_doc = None                  # v3.19: ticket_watch.py file of this cluster
         self.records: List[NodeInfo] = []
         self.all_ips: Set[str] = set()
         self.ip_to_records: Dict[str, List[NodeInfo]] = defaultdict(list)
@@ -2211,6 +2233,7 @@ class SolanaNetworkAnalyzer:
         self._fetch_validator_age()  # v3.13 step 2: JIP-25 age, non-critical
         self._attach_pool_ranks()    # v3.13 step 3: pools_cache.json, non-critical
         self._attach_votes()         # v3.13 step 7: watch/<cluster>_votes.json, non-critical
+        self._attach_tickets()       # v3.19: watch/<cluster>_tickets.json, non-critical
         self._attach_record()        # v3.16: epochs/<cluster>/record.json, non-critical
         self._settle_mev_commission()  # v3.19: epochs/mainnet-beta/commissions.json, non-critical
         self._attach_logos()         # v3.17: validator_logos/index.json, non-critical
@@ -3581,6 +3604,37 @@ class SolanaNetworkAnalyzer:
             if now or prev:
                 r.votes = {**(now or {}), "previous": prev}; n += 1
         logger.info(f"✅ Votes: {n} validators, epoch {(self.votes_doc.get('now') or {}).get('epoch')}")
+
+    def _attach_tickets(self):
+        """v3.19: record.ticket from watch/<cluster>_tickets.json (ticket_watch.py)."""
+        doc = self._load_watch("tickets")
+        if not doc:
+            return
+        self.tickets_doc, n = doc, 0
+        for r in self.records:
+            if r.is_validator and r.vote_account:
+                r.ticket = ticket_of(r.vote_account, doc)
+                n += r.ticket is not None
+        logger.info(f"✅ Tickets: {n} validators, {doc['price'] / 1e9:g} SOL in epoch {max(map(int, doc['epochs']))}")
+
+    def _tickets_metrics(self, records):
+        """v3.19: metrics.validators.tickets."""
+        doc, rows = self.tickets_doc, [r for r in records if r.ticket]
+        if not doc or not rows:
+            return None
+        share = lambda rs: {"validators": len(rs), "stake_pct": round(sum(r.stake_percentage or 0 for r in rs), 2)}
+        known = max(r.ticket["of"] for r in rows)
+        epoch = max(map(int, doc["epochs"]))
+        return {
+            "epoch": epoch, "price_sol": doc["price"] / 1e9, "reserve_sol": round(doc["reserve"] / 1e9, 4), "epochs_known": known + 1,
+            "balances_as_of": datetime.fromtimestamp(max(doc["balances"]["ts"], doc["epochs"][str(epoch)]["ts"]), timezone.utc).isoformat(timespec="seconds"),
+            "paid": share([r for r in rows if r.ticket["paid"]]),
+            # the commission on inflation brings a ticket or more every epoch
+            "pays_for_itself": share([r for r in rows if r.ticket["paid"] and r.ticket["epochs"] is None]),
+            # two tickets or fewer are left and nobody has added money as far back as we know
+            "running_out": share([r for r in rows if r.ticket["paid"] and r.ticket["epochs"] is not None and r.ticket["epochs"] <= TICKETS_LOW
+                                  and not r.ticket["topped_up"] and not r.ticket["topped_up_now"]]) if known >= 2 else None,
+        }
 
     def _attach_record(self):
         """v3.16: record.uptime and record.commission_record, written by epochs.py at the start of every epoch."""
@@ -5007,6 +5061,7 @@ class SolanaNetworkAnalyzer:
             "pools": self.pools_meta,  # v3.13 step 3 (mainnet; null without a cache)
             "sources": self.sources,   # v3.18 (null on clusters without outside sources of their own)
             "votes": self._vote_metrics(all_val),  # v3.13 step 7 (every cluster; null while vote_watch.py is not running)
+            "tickets": self._tickets_metrics(all_val),  # v3.19 (every cluster; null while ticket_watch.py is not running)
             "post_quantum": self._pq_metrics(),    # v3.13 step 7 (null without version 2 transactions)
             "doublezero": dz_metrics,
             "bam": self._bam_metrics(all_val),
@@ -5522,6 +5577,7 @@ class SolanaNetworkAnalyzer:
                 "shared_fate": rec.shared_fate,                          # v3.16
                 "uptime": rec.uptime,                                    # v3.16
                 "commission_record": rec.commission_record,              # v3.16
+                "ticket": rec.ticket,                                    # v3.19
                 "checks": rec.checks,                                    # v3.16
                 "mev_commission": rec.mev_commission,
                 "is_sfdp": rec.is_sfdp,

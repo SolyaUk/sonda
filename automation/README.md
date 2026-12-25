@@ -17,6 +17,9 @@ output, uploads to R2, sends Telegram alerts.
 - **`vote_watch.py`** - one `getVoteAccounts` call every 20 seconds per cluster.
   Counts missed votes and the share in finalization of every validator from the
   rewards that the network pays for votes. The method is described in the file.
+- **`ticket_watch.py`** - who can pay for the next epochs. Reads the first block of
+  every epoch, where the admission ticket is taken from the vote accounts and the
+  commission on inflation comes in, and the balances every half an hour.
 - **`pq_watch.py`** - reads the newest blocks once a minute on clusters with
   version 2 transactions and counts post-quantum signatures.
 - **`geo_watch.py`** - one thread for all clusters. Proves the location of every
@@ -26,11 +29,12 @@ output, uploads to R2, sends Telegram alerts.
 
 They write to `sonda_data/watch/`; the analyzer adds the numbers to the snapshot.
 A failure there never stops the workers. `watch: false` in a cluster's config
-turns the first two off, `geo_watch: false` at the top level the third. Each file
+turns the first three off, `geo_watch: false` at the top level the last. Each file
 can be run by hand and then writes nothing:
 
 ```bash
 python3 vote_watch.py --config config.yaml --cluster testnet --minutes 3
+python3 ticket_watch.py --config config.yaml --cluster mainnet-beta
 python3 pq_watch.py --config config.yaml
 python3 geo_watch.py --ip 64.130.37.11 --at 50.11,8.68
 ```

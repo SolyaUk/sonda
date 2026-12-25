@@ -828,11 +828,12 @@ def _start_watchers(config: dict, notifier, shutdown: threading.Event) -> list:
     """v6.9.6: light threads next to the workers, one request every few seconds.
 
     vote_watch.py counts missed votes and the share in finalization on every
-    cluster, pq_watch.py post-quantum signatures where they exist, geo_watch.py
+    cluster, ticket_watch.py who can pay for the next epochs, pq_watch.py
+    post-quantum signatures where they exist, geo_watch.py
     (v6.9.8) checks by ping where the nodes are. They write to data_dir/watch/ and
     the analyzer reads the files; whatever happens to them, the workers go on.
-    `watch: false` in a cluster's config turns the first two off for it,
-    `geo_watch: false` at the top level the third.
+    `watch: false` in a cluster's config turns the first three off for it,
+    `geo_watch: false` at the top level the last.
     """
     out, watched = [], []
     clusters_cfg, paths = config.get("clusters") or {}, config.get("paths") or {}
@@ -840,6 +841,7 @@ def _start_watchers(config: dict, notifier, shutdown: threading.Event) -> list:
         from vote_watch import VoteWatch
         from pq_watch import PqWatch, FEATURES
         from geo_watch import GeoWatch, Globalping
+        from ticket_watch import TicketWatch
         for cluster, c in clusters_cfg.items():
             urls = c.get("rpc_urls") or [c.get("rpc_url")]
             urls = [urls] if isinstance(urls, str) else [u for u in urls if u]
@@ -848,6 +850,7 @@ def _start_watchers(config: dict, notifier, shutdown: threading.Event) -> list:
             urls += [u for u in RESERVE_RPCS.get(cluster, []) if u not in urls]
             watched.append(cluster)
             out.append(VoteWatch(cluster, urls, paths["data_dir"], shutdown))
+            out.append(TicketWatch(cluster, urls, paths["data_dir"], shutdown))
             if cluster in FEATURES:
                 out.append(PqWatch(cluster, urls, paths["data_dir"], shutdown))
         if watched and config.get("geo_watch", True):

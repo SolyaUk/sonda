@@ -139,9 +139,10 @@ Vote credits are lamports now and only repeat the stake. The number of votes can
 | **Missed votes** | Exact count per validator and epoch: growth of credits divided by the lamports of one vote. Votes that many validators missed together, because the leader wrote few votes into its block, are counted apart |
 | **Outages** | When a validator stopped voting, for how long, and how many votes it cost |
 | **Share in finalization** | How often a validator's signature is in the certificate that makes a block final. By continent, country, provider and city it is shown next to the share of stake |
+| **Admission tickets** | Under Alpenglow every epoch costs a validator 0.8 SOL from its vote account, and an account without the money is left out. For how many more epochs the balance and the commission pay, and whether anybody tops it up |
 | **Post-quantum signatures** | On clusters with version 2 transactions: the share of ML-DSA-44 signatures and the size of such transactions |
 
-The method and how it was checked: [`automation/vote_watch.py`](automation/vote_watch.py), [`automation/pq_watch.py`](automation/pq_watch.py).
+The method and how it was checked: [`automation/vote_watch.py`](automation/vote_watch.py), [`automation/ticket_watch.py`](automation/ticket_watch.py), [`automation/pq_watch.py`](automation/pq_watch.py).
 
 ### How old a figure may be
 
@@ -185,6 +186,7 @@ sonda/
 │   ├── endpoint_history.py         When block engines, BAM nodes and entrypoints did not answer
 │   ├── validator_logos.py          Our own copies of the logos that validators publish
 │   ├── vote_watch.py               Missed votes and share in finalization, every 20 s
+│   ├── ticket_watch.py             Who can pay the admission ticket of the next epochs
 │   ├── pq_watch.py                 Post-quantum signatures in recent blocks
 │   ├── geo_watch.py                Locations of validators proven by ping
 │   ├── pools_fetch.py              Stake pool ranks and on-chain pool stake
