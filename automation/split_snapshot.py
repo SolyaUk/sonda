@@ -42,11 +42,12 @@ INFRASTRUCTURE_ROLES = {
 # cards.json: one row per vote account, the largest stake first, instead of 2.7 MB of records
 CARD_FIELDS = ("vote", "identity", "name", "logo_v", "city", "country_code", "provider", "stake_sol", "stake_rank",
                "stake_pct", "delinquent", "commission_pct", "mev_commission_pct", "shared_fate_pct", "online_90d_pct",
-               "missed_votes_pct", "checks_passed", "checks_failed", "ticket_epochs")
+               "missed_votes_pct", "checks_passed", "checks_failed", "ticket_epochs", "metro")
 
 
 def cards(validators, meta):
-    """logo_v: the logo is assets/validators/<vote>.png?v=<logo_v>, null = there is none."""
+    """logo_v: the logo is assets/validators/<vote>.png?v=<logo_v>, null = there is none. metro: the city together
+    with its suburbs, see metros.yaml."""
     rows = []
     for r in validators:
         if not r.get("vote_account"):
@@ -60,7 +61,7 @@ def cards(validators, meta):
             geo.get("city"), geo.get("country_code"), geo.get("provider"), round((r.get("activated_stake_lamports") or 0) / 1e9), None,
             round(r.get("stake_percentage") or 0, 4), bool(r.get("delinquent")), whole(commission), whole(mev / 100) if mev is not None else None,
             (r.get("shared_fate") or {}).get("pct"), (r.get("uptime") or {}).get("online_90d_pct"),
-            last.get("missed_own_pct"), checks.get("passed"), checks.get("failed"), (r.get("ticket") or {}).get("epochs"),
+            last.get("missed_own_pct"), checks.get("passed"), checks.get("failed"), (r.get("ticket") or {}).get("epochs"), geo.get("metro"),
         ])
     rows.sort(key=lambda x: (-x[7], x[0]))
     for i, row in enumerate(rows, 1):

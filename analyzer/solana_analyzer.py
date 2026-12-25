@@ -5,8 +5,9 @@ Solana Network Decentralization Analyzer v3.20
 Changes in v3.20.0 (2026-12-25):
 - jito_pool, on mainnet, a file of its own (jito.json, split_snapshot.py): who
   keeps a place in the pool of Jito at the next scoring if everybody goes on as
-  now, the last place over the past epochs and at the scorings to come, and for
-  everybody without a place the smallest change that gives one, with its epoch.
+  now, the last place over the past epochs and at the scorings to come, how much
+  stake a place brings (place_sol), and for everybody without a place the
+  smallest change that gives one, with its epoch.
 - pool_ranks.jito.next.at_scoring {rank, place, failed} and
   metrics.pools.pools.jito.next.at_scoring {eligible, last_place}: the short form.
   next itself stays what a scoring today would say. The rules are applied every
@@ -388,6 +389,7 @@ import logging
 import base64
 import struct
 import hashlib
+import statistics
 import ipaddress
 from datetime import datetime, timezone
 from typing import Dict, List, Tuple, Optional, Any, Set
@@ -5683,9 +5685,13 @@ class SolanaNetworkAnalyzer:
         rows.sort(key=lambda row: (row[10] is None, row[10], -row[3]))
         share, place = JITO_FIELDS.index("has_share"), JITO_FIELDS.index("place")
         count = lambda a, b: sum(row[share] == a and row[place] == b for row in rows)
+        # every place gets the same part; a few validators have much more, stake that holders of the token direct themselves
+        gets = [row[JITO_FIELDS.index("pool_sol")] for row in rows if row[share] and row[JITO_FIELDS.index("pool_sol")] > POOL_DUST_SOL]
+        worth = statistics.median(gets) if gets else None
         keys = ("scoring_epoch", "scoring_at", "places", "rules")
         return {"cluster": self.cluster, "epoch": check.get("epoch"), "checked": check.get("at"), **{k: outlook.get(k) for k in keys},
                 "last_scoring": check["since"], "shares_now": pool["places"], "pool_sol": pool["pool_stake_sol"],
+                "place_sol": {"now": round(worth), "next": round(worth * pool["places"] / outlook["places"])} if worth else None,
                 "today": {k: outlook.get(k) for k in ("eligible", "last_place")} if rows else None,
                 "forecast": {**{k: ahead[k] for k in ("eligible", "last_place", "later")}, "keep": count(True, True), "lose": count(True, False),
                              "come": count(False, True)} if rows else None,
@@ -5728,7 +5734,10 @@ class SolanaNetworkAnalyzer:
             "metrics": self.calculate_metrics(),
         }
         if self.jito_check:
-            full["jito_pool"] = self._jito_pool()
+            try:
+                full["jito_pool"] = self._jito_pool()
+            except Exception as e:                       # a page of its own, the snapshot goes out without it
+                logger.warning(f"⚠️  Jito pool: {type(e).__name__}: {e}")
         out = json.dumps(full, indent=2, ensure_ascii=False)
         if output_file:
             with open(output_file, "w") as f: f.write(out)
