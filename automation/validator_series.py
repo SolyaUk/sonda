@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
-validator_series.py - what the chain remembers about every validator, epoch by epoch (v1.1, 2026-12-25)
+validator_series.py - what the chain remembers about every validator, epoch by epoch (v1.2, 2026-12-25)
 
 Mainnet only, used by pools_fetch.py, which reads these accounts once an epoch anyway. Results:
-  epochs/mainnet-beta/series/<vote>.json   stake, performance and commissions of one validator
+  epochs/mainnet-beta/series/<vote>.json   stake, performance and commissions of one validator, and where it stood
+                                           before our own snapshots: "stays", see past_from_chain.py
   epochs/mainnet-beta/series/axis.json     dates of the epochs and the network to compare with
 
 The source is the validator history program of Jito: one account per validator with its last 512
@@ -131,6 +132,14 @@ def build(raws, cluster, migration, epoch, kept=None):
     return docs, axis
 
 
+def stays_before():
+    """{vote: [[first epoch, last epoch or null, provider, country, city], ...]}, null = was still there in our first snapshot."""
+    with gzip.open(Path(__file__).with_name("past") / "stays.json.gz", "rt") as f:
+        d = json.load(f)
+    places = [[p["provider"], p["country_code"], p["city"]] for p in d["places"]]
+    return {vote: [[a, b, *places[k]] for a, b, k in stays] for vote, stays in d["stays"].items()}
+
+
 def memory(config):
     """The file that remembers what has been uploaded."""
     return Path(config["paths"]["data_dir"]) / "series" / "uploaded.json"
@@ -165,6 +174,7 @@ def publish(raws, cluster, migration, epoch, config):
         part.replace(store)
     earned = {vote: [max(FIRST_SNAPSHOT, d["from_epoch"]), d["performance_pct"][max(0, FIRST_SNAPSHOT - d["from_epoch"]):]] for vote, d in docs.items()}
     (path.parent / "performance.json").write_text(json.dumps(earned, separators=(",", ":")))
-    sent, failed = series_upload.send({**docs, "axis": axis}, PREFIX, path, config)
+    stays = stays_before()
+    sent, failed = series_upload.send({**{vote: {**doc, "stays": stays.get(vote, [])} for vote, doc in docs.items()}, "axis": axis}, PREFIX, path, config)
     logger.info(f"series: {sent} of {len(docs) + 1} files, epochs {axis['from_epoch']}..{axis['to_epoch']}"
                 + (f", {len(failed)} not uploaded ({failed[0]})" if failed else ""))

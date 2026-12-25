@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """
-epochs.py - how a cluster has changed from epoch to epoch (v1.6, 2026-12-25)
+epochs.py - how a cluster has changed from epoch to epoch (v1.7, 2026-12-25)
 
 Reads timeseries.db (epoch_snapshots: one picture of all validators at the start of
 every epoch, since April 2026; ip_changes, node_changes) and writes for one cluster
   <data_dir>/epochs/<cluster>/trends.json   per epoch: validators, stake by country, provider, city
                                             and client, concentration, adoption of DoubleZero, BAM, Rakurai
-  <data_dir>/epochs/<cluster>/moves.json    where every validator was, when it moved and with how much stake
+  <data_dir>/epochs/<cluster>/moves.json    where every validator was, when it moved and with how much stake;
+                                            every place with its coordinates (cities.json)
   <data_dir>/epochs/<cluster>/record.json   time offline and changes of commission; the analyzer puts the
                                             short form of it on every validator
   <data_dir>/epochs/<cluster>/outages.json  moments when many validators of one provider went dark together,
@@ -696,6 +697,33 @@ def archive(snapshot, out, cluster, upload):
     return upload(out / "index.json", "index.json") if upload else True
 
 
+def on_map(places, current=None, before=None):
+    """Gives every place its latitude and longitude: from cities.json (December 2026), and a city that is not there takes them
+    from the validators that stand in it now (current) or from what we wrote the last time (before)."""
+    known = {}
+
+    def rows(path, key):
+        try:
+            return json.loads(Path(path).read_text(encoding="utf-8"))[key]
+        except (TypeError, OSError, ValueError, KeyError):
+            return []
+
+    def add(country, city, lat, lon):
+        if lat is not None and lon is not None:
+            known[country, city] = round(lat, 2), round(lon, 2)
+
+    for p in rows(before, "places"):
+        add(p["country_code"], p["city"], p.get("lat"), p.get("lon"))
+    for r in rows(current, "records"):
+        g = r.get("geolocation") or {}
+        add(g.get("country_code"), g.get("metro") or g.get("city"), g.get("latitude"), g.get("longitude"))
+    for country, cities in json.loads(Path(__file__).with_name("cities.json").read_text(encoding="utf-8")).items():
+        for city, at in cities.items():
+            add(country, city, *at)
+    for p in places:
+        p["lat"], p["lon"] = known.get((p["country_code"], p["city"])) or (None, None)
+
+
 def past(name):
     """A result of past_from_chain.py or past_outages.py: mainnet before our own first snapshot."""
     with gzip.open(Path(__file__).with_name("past") / f"{name}.json.gz", "rt") as f:
@@ -740,6 +768,7 @@ def main():
         logger.info(f"{args.cluster}: no epochs recorded yet")
         return
     trends, moves = cluster.trends(analyzer), cluster.moves()
+    on_map(moves["places"], Path(paths["data_dir"]) / "current" / args.cluster / "validators.json", out / "moves.json")
     chain = {}
     if args.cluster == "mainnet-beta":
         mine = (config.get("clusters") or {}).get(args.cluster) or {}
@@ -772,7 +801,9 @@ def main():
 
     if args.cluster == "mainnet-beta" and not args.no_upload:       # they never change, so this uploads them once
         try:
-            sent, failed = series_upload.send({"past": past("trends"), "past_stays": past("stays"), "past_outages": past("outages")}, "epochs/mainnet-beta/",
+            stays = past("stays")
+            on_map(stays["places"])
+            sent, failed = series_upload.send({"past": past("trends"), "past_stays": stays, "past_outages": past("outages")}, "epochs/mainnet-beta/",
                                               out / "past_uploaded.json", config)
             logger.info(f"{args.cluster}: the years before, {sent} files" + (f", {len(failed)} not uploaded ({failed[0]})" if failed else ""))
         except Exception as e:
