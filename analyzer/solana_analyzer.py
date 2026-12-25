@@ -50,7 +50,7 @@ Changes in v3.19.0 (2026-12-25):
 - record.mev_commission from the chain (commissions.json) or from Trillium,
   whichever knows the later epoch. Trillium is always an epoch or two behind.
 - record.ticket {paid, balance_sol, epochs, income_sol, topped_up, of,
-  topped_up_now} and metrics.validators.tickets: for how many more epochs the
+  topped_up_now} and metrics.tickets: for how many more epochs the
   vote account can pay the admission ticket (automation/ticket_watch.py).
 - One name for every country: DB-IP writes "The Netherlands", the others do not.
 
@@ -3727,7 +3727,7 @@ class SolanaNetworkAnalyzer:
         logger.info(f"✅ Tickets: {n} validators, {doc['price'] / 1e9:g} SOL in epoch {max(map(int, doc['epochs']))}")
 
     def _tickets_metrics(self, records):
-        """v3.19: metrics.validators.tickets."""
+        """v3.19: metrics.tickets."""
         doc, rows = self.tickets_doc, [r for r in records if r.ticket]
         if not doc or not rows:
             return None
