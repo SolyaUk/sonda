@@ -2,6 +2,10 @@
 """
 Solana Network Decentralization Analyzer v3.22
 ==============================================
+Changes in v3.22.1 (2026-12-25):
+- Client numbers 17 to 19 have names: FireYuca, AgaveYuca and MithrilYuca, asked
+  for in the shared registry this month. The first one runs on mainnet already.
+
 Changes in v3.22.0 (2026-12-25):
 - Works with RPC nodes of Agave 5.0, which have no getProgramAccounts any more
   (testnet moves to it first, from the end of December). Feature gates are read
@@ -494,7 +498,7 @@ DZ_LIST_TIMEOUT = 25
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.22.0"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.22.1"   # published in every snapshot; raise it with every change of the data
 
 CLUSTER_URLS = {
     "mainnet-beta": "https://api.mainnet-beta.solana.com",
@@ -1142,6 +1146,9 @@ CLIENT_ID_BY_CODE = {
     14: "FrankenBAM",                # v3.13 step 6: 14..16 from the shared registry
     15: "Mithril",                   #   github.com/solana-foundation/solana-validator-client-ids
     16: "MithrilHarmonic",
+    17: "FireYuca",                  # v3.22.1: asked for in the registry (its pull request 13, December 2026),
+    18: "AgaveYuca",                 #   17 is in use on mainnet already
+    19: "MithrilYuca",
     19785: "Mithril",               # Overclock's client (Discord: Drt8...WskU runs mithril, version 0.0.0); 0x4D49 = ASCII "MI"
 }
 
@@ -1279,7 +1286,7 @@ def normalize_client_id(client_id):
     SONDA canonical names (single source of truth, used in snapshots & frontend):
       Agave, Jito, Frankendancer, Firedancer, JitoBAM, FireBAM, Rakurai, Raiku,
       HarmonicAgave, HarmonicFrankendancer, HarmonicFiredancer, Paladin, Sig, Mithril,
-      MithrilHarmonic, FrankenBAM,
+      MithrilHarmonic, FrankenBAM, FireYuca, AgaveYuca, MithrilYuca,
       Unknown (+ Unknown(N) for codes we don't know yet).
 
     Source-specific behaviour:
@@ -5046,7 +5053,7 @@ class SolanaNetworkAnalyzer:
     VERSION_FAMILY_OF = {
         "Agave": "agave-line", "Jito": "agave-line", "JitoBAM": "agave-line",
         "HarmonicAgave": "agave-line", "Paladin": "agave-line",
-        "Rakurai": "agave-line", "Raiku": "agave-line",
+        "Rakurai": "agave-line", "Raiku": "agave-line", "AgaveYuca": "agave-line",
         "Frankendancer": "frankendancer", "HarmonicFrankendancer": "frankendancer", "FrankenBAM": "frankendancer",
         "Firedancer": "firedancer",  # HarmonicFiredancer deliberately absent: own family (Firedancer 26.x numbering while Firedancer is on 1.1.x)
         "FireBAM": "firebam",

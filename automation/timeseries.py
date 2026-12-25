@@ -282,8 +282,9 @@ MILESTONE_THRESHOLDS = {
     "superminority_validators": [],  # change of any size is interesting
 }
 
-# Client name fragments that indicate Firedancer family (for version milestones)
-FIREDANCER_FAMILY = {"firedancer", "frankendancer", "fd_harmonic"}
+# Client name fragments that indicate Firedancer family (for the milestone). FireBAM was lost from it on 2026-09-15,
+# when it got its own name: until then it was called HarmonicFiredancer.
+FIREDANCER_FAMILY = {"firedancer", "frankendancer", "fd_harmonic", "firebam", "frankenbam", "fireyuca"}
 
 # Datacenter incident detection thresholds
 DC_INCIDENT_MIN_VALIDATORS = 5      # minimum cluster size to consider

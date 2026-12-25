@@ -817,7 +817,7 @@ class Notifier:
             context_count = rak_m.get("matched_validators", 0)
         elif metric == "firedancer_stake_percent":
             VALIDATOR_ROLES = {"validator", "validator-hidden", "validator-inactive", "co-hosted"}
-            FIREDANCER_FAMILY = {"firedancer", "frankendancer", "fd_harmonic"}
+            from timeseries import FIREDANCER_FAMILY
             context_count = sum(
                 1 for r in snapshot.get("records", [])
                 if r.get("role") in VALIDATOR_ROLES

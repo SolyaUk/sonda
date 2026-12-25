@@ -63,7 +63,7 @@ QUEUE_LISTS = {"Pending Mainnet Beta Activation": "mainnet-beta", "Pending Devne
 DONE_LIST = "Fully Activated"
 FLOOR_NAMES = {"Mainnet Beta": "mainnet-beta", "Testnet": "testnet", "Devnet": "devnet"}
 # clients that are Firedancer; everything else with a release number of Agave is Agave inside
-FIREDANCER_CLIENTS = {"Firedancer", "FireBAM", "HarmonicFiredancer"}
+FIREDANCER_CLIENTS = {"Firedancer", "FireBAM", "HarmonicFiredancer", "FireYuca"}
 # Firedancer has these first and gives no SIMD numbers to its gates
 FIREDANCER_SIMDS = {"validator_location_registration": "0674", "enforce_validator_location_registration": "0674", "geo_aware_leader_schedule": "0675"}
 B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
