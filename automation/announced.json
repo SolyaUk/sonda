@@ -1,0 +1,30 @@
+{
+ "status_pages": {
+  "Latitude.sh": "https://status.latitude.sh/status/history",
+  "TeraSwitch": "https://www.teraswitchstatus.com/history"
+ },
+ "looked_on": "2026-12-25",
+ "notices": [
+  {"provider": "Latitude.sh", "epoch": 712, "cities": ["Frankfurt am Main"], "title": "Frankfurt - Core Layer Maintenance", "kind": "maintenance", "from": "2024-12-17T02:00+00:00", "to": "2024-12-17T06:00+00:00", "url": "https://status.latitude.sh/incidents/76v2tpgnq3gs"},
+  {"provider": "Latitude.sh", "epoch": 717, "cities": ["Tokyo"], "title": "Tokyo - Border Layer Maintenance", "kind": "maintenance", "from": "2024-12-26T15:00+00:00", "to": "2024-12-26T23:00+00:00", "url": "https://status.latitude.sh/incidents/rpb76241f38z"},
+  {"provider": "TeraSwitch", "epoch": 749, "cities": ["Salt Lake City"], "title": "SLC1 - Edge Router Availability Issue", "kind": "incident", "from": "2025-02-28T19:27+00:00", "to": "2025-02-28T19:36+00:00", "url": "https://www.teraswitchstatus.com/incidents/1hlgbllw6k1l"},
+  {"provider": "Latitude.sh", "epoch": 755, "cities": ["Miami"], "title": "Miami Maintenance", "kind": "maintenance", "from": "2025-03-13T05:00+00:00", "to": "2025-03-13T13:00+00:00", "url": "https://status.latitude.sh/incidents/tkw9mf94yzcf"},
+  {"provider": "Latitude.sh", "epoch": 758, "cities": ["Frankfurt am Main"], "title": "Frankfurt - Core Layer Maintenance", "kind": "maintenance", "from": "2025-03-17T23:00+00:00", "to": "2025-03-18T05:00+00:00", "url": "https://status.latitude.sh/incidents/v27t45mwzf8f"},
+  {"provider": "TeraSwitch", "epoch": 768, "cities": ["Tokyo"], "title": "TYO1 - Tokyo to Seattle Undersea Cable Loss", "kind": "incident", "from": "2025-04-08T16:18+00:00", "to": "2025-04-08T17:09+00:00", "url": "https://www.teraswitchstatus.com/incidents/133cg13jhgct"},
+  {"provider": "Latitude.sh", "epoch": 790, "cities": ["Ashburn"], "title": "Connection Instability at Ashburn region", "kind": "incident", "from": "2025-05-20T21:04+00:00", "to": "2025-05-20T22:09+00:00", "url": "https://status.latitude.sh/incidents/v2cx8wnvktrt"},
+  {"provider": "Latitude.sh", "epoch": 804, "cities": ["Ashburn"], "title": "Connection Instability at Ashburn region", "kind": "incident", "from": "2025-06-17T12:52+00:00", "to": "2025-06-17T13:35+00:00", "url": "https://status.latitude.sh/incidents/s1k1w9n6r20f"},
+  {"provider": "Latitude.sh", "epoch": 806, "cities": ["Ashburn"], "title": "Emergency Network Maintenance - Ashburn", "kind": "maintenance", "from": "2025-06-22T02:00+00:00", "to": "2025-06-22T06:00+00:00", "url": "https://status.latitude.sh/incidents/m2j465svnqyr"},
+  {"provider": "Latitude.sh", "epoch": 818, "cities": ["Tokyo", "Singapore"], "title": "Connection Instability at Tokyo and Singapore regions", "kind": "incident", "from": "2025-07-16T12:08+00:00", "to": "2025-07-16T13:17+00:00", "url": "https://status.latitude.sh/incidents/208wwmfxg8wx"},
+  {"provider": "Latitude.sh", "epoch": 822, "cities": ["London"], "title": "London 2 Maintenance", "kind": "maintenance", "from": "2025-07-22T23:00+00:00", "to": "2025-07-23T03:58+00:00", "url": "https://status.latitude.sh/incidents/y05bmw0cdx41"},
+  {"provider": "Latitude.sh", "epoch": 824, "cities": ["Dallas"], "title": "Connection Instability at Dallas region", "kind": "incident", "from": "2025-07-28T16:43+00:00", "to": "2025-07-28T18:38+00:00", "url": "https://status.latitude.sh/incidents/t9bzmv5kmkt8"},
+  {"provider": "Latitude.sh", "epoch": 872, "cities": ["Dallas"], "title": "Dallas Maintenance", "kind": "maintenance", "from": "2025-10-30T06:00+00:00", "to": "2025-10-30T11:00+00:00", "url": "https://status.latitude.sh/incidents/5fcgzzngkb1q"},
+  {"provider": "Latitude.sh", "start": 1780211515, "title": "Chicago Maintenance - Network Engineering", "kind": "maintenance", "from": "2026-05-31T05:00+00:00", "to": "2026-05-31T11:38+00:00", "url": "https://status.latitude.sh/incidents/qwwrt1nf1g3g"},
+  {"provider": "Latitude.sh", "start": 1780407369, "title": "Emergency Maintenance: AMS - Recovery Network Protection", "kind": "repair", "from": "2026-06-03T01:00+00:00", "to": "2026-06-03T05:00+00:00", "url": "https://status.latitude.sh/incidents/vtzvgyhbqrzn"},
+  {"provider": "TeraSwitch", "start": 1781048657, "title": "DUB1/DUB2 - Network connectivity issue - backbone loss", "kind": "incident", "from": "2026-06-10T00:24+00:00", "to": null, "url": "https://www.teraswitchstatus.com/incidents/cddt2bxz9l99"},
+  {"provider": "TeraSwitch", "start": 1784331346, "title": "SGP2 - Internet Connectivity Loss", "kind": "incident", "from": "2026-07-17T23:45+00:00", "to": "2026-07-18T01:57+00:00", "url": "https://www.teraswitchstatus.com/incidents/p2ydc2y4f5sw"},
+  {"provider": "TeraSwitch", "start": 1786508365, "title": "Internet Outage Event at Multiple Sites", "kind": "incident", "from": "2026-08-12T05:18+00:00", "to": "2026-08-12T18:29+00:00", "url": "https://www.teraswitchstatus.com/incidents/kwg2ffkjg5q1"},
+  {"provider": "Latitude.sh", "start": 1793727759, "title": "[TYO] Maintenance Notice - Network Engineering", "kind": "maintenance", "from": "2026-11-03T18:00+00:00", "to": "2026-11-03T20:21+00:00", "url": "https://status.latitude.sh/incidents/szhx6gvq54d0"},
+  {"provider": "Latitude.sh", "start": 1795324818, "title": "Scheduled repair in São Paulo 2", "kind": "maintenance", "from": "2026-11-22T04:00+00:00", "to": "2026-11-22T09:20+00:00", "url": "https://status.latitude.sh/incidents/lmsf20zn4mmf"},
+  {"provider": "TeraSwitch", "start": 1797454129, "title": "AMS3 - Network Maintenance", "kind": "maintenance", "from": "2026-12-16T14:00+00:00", "to": "2026-12-16T20:56+00:00", "url": "https://www.teraswitchstatus.com/incidents/jv6h08l4kfwc"}
+ ]
+}

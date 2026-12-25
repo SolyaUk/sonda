@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-epochs.py - how a cluster has changed from epoch to epoch (v1.5, 2026-12-25)
+epochs.py - how a cluster has changed from epoch to epoch (v1.6, 2026-12-25)
 
 Reads timeseries.db (epoch_snapshots: one picture of all validators at the start of
 every epoch, since April 2026; ip_changes, node_changes) and writes for one cluster
@@ -42,11 +42,15 @@ the rest of the network was hit as well do not count, nor do nodes that stay off
 day: somebody has given them up. That they went dark together is what we see; why they did, the
 provider or an operator with several servers, we do not. An outage that began while the service
 itself was not running is completed from the vote credits on the chain, by hand: "chain" in the
-event, from outages_chain.json, see outage_from_credits.py.
+event, from outages_chain.json, see outage_from_credits.py. "announced" is what the provider itself
+said about it on its status page, collected by hand in announced.json; "status_pages" says where we
+have looked, so null at one of these providers means that there is no notice.
 
 Places (outages.json) also say who came and who went in 90 days, as the difference between the
 two ends: validators = validators_90d_ago + came_90d - left_90d (now in another place)
-- quit_90d (no longer in the set); null while the record is shorter than that.
+- quit_90d (no longer in the set); null while the record is shorter than that. "before" is what the
+vote credits say about the place between December 2024 and May 2026, when nobody watched it by the
+minute: past_outages.json, mainnet, see past_outages.py.
 
 halts.json: times when a cluster made no blocks, and the days on which it began again with a new
 genesis. Until December 2026 they were found in our snapshots by hand (halts_past.json): the counter
@@ -446,6 +450,15 @@ def chain_outages(cluster):
         return []
 
 
+def notices():
+    """announced.json: where we have looked, and what providers said about common outages on their status pages."""
+    try:
+        return json.loads((Path(__file__).resolve().parent / "announced.json").read_text())
+    except Exception as e:
+        logger.warning(f"No announced.json ({type(e).__name__})")
+        return {"status_pages": {}, "notices": []}
+
+
 def halts(cluster, data_dir):
     """[halts, the newest first], [times of a new genesis]."""
     past = json.loads((Path(__file__).resolve().parent / "halts_past.json").read_text()).get(cluster) or {"halts": [], "genesis": []}
@@ -539,6 +552,16 @@ def common_outages(cluster, up):
         for e in events:
             if e["provider"] == entry["provider"] and abs(e["start"] - entry["start"]) <= SAME_EVENT:
                 e["chain"] = {k: x for k, x in entry.items() if k not in ("cluster", "provider", "start")}
+    mainnet, before_us = cluster.cluster == "mainnet-beta", {}
+    told = notices() if mainnet else {"status_pages": {}, "notices": []}
+    for e in events:
+        said = next((n for n in told["notices"] if n["provider"] == e["provider"] and abs(e["start"] - n.get("start", 0)) <= SAME_EVENT), None)
+        e["announced"] = said and {k: said[k] for k in ("title", "kind", "from", "to", "url")}
+    if mainnet:
+        try:
+            before_us = {(p["provider"], p["country_code"], p["city"]): {k: p[k] for k in ("days", "events", "minutes_of_votes")} for p in past("outages")["places"]}
+        except Exception as e:
+            logger.warning(f"No past/outages.json.gz ({type(e).__name__})")
 
     # how steady a place is: minutes offline of the validator in the middle, so that one bad server does not speak for all
     since, watched, off = up.now - PLACES_DAYS * DAY, defaultdict(float), defaultdict(float)
@@ -575,11 +598,12 @@ def common_outages(cluster, up):
                        "shared_fate_pct": round(100 * (share[place[0], None] + share[None, place[1]] - share[place[:2]]) / located, 2),
                        "watched": len(m), "offline_90d_min": round((m[(len(m) - 1) // 2] + m[len(m) // 2]) / 2) if m else None,
                        "never_offline_90d": sum(x == 0 for x in m), "events": len(mine), "events_90d": sum(e["start"] >= since for e in mine),
+                       "before": before_us.get(place),
                        **{key: value if up.starts[0] <= since else None for key, value in (
                            ("validators_90d_ago", sum(p == place for p in before.values())), ("came_90d", came[place]),
                            ("left_90d", left[place]), ("quit_90d", gone[place]))}})
     return {"meta": cluster.meta(), "since": datetime.fromtimestamp(up.first, timezone.utc).strftime("%Y-%m-%d"),
-            "not_seen": [[round(a), round((b - a) / 60)] for a, b in up.pauses], "events": events, "places": places}
+            "not_seen": [[round(a), round((b - a) / 60)] for a, b in up.pauses], "status_pages": told["status_pages"], "events": events, "places": places}
 
 
 # Commission. Mainnet: ValidatorHistory accounts of Jito keep one value per epoch for up to 512 epochs. pools_fetch.py reads
@@ -673,7 +697,7 @@ def archive(snapshot, out, cluster, upload):
 
 
 def past(name):
-    """A result of past_from_chain.py: mainnet from May 2024 until our own first snapshot."""
+    """A result of past_from_chain.py or past_outages.py: mainnet before our own first snapshot."""
     with gzip.open(Path(__file__).with_name("past") / f"{name}.json.gz", "rt") as f:
         return json.load(f)
 
@@ -748,7 +772,8 @@ def main():
 
     if args.cluster == "mainnet-beta" and not args.no_upload:       # they never change, so this uploads them once
         try:
-            sent, failed = series_upload.send({"past": past("trends"), "past_stays": past("stays")}, "epochs/mainnet-beta/", out / "past_uploaded.json", config)
+            sent, failed = series_upload.send({"past": past("trends"), "past_stays": past("stays"), "past_outages": past("outages")}, "epochs/mainnet-beta/",
+                                              out / "past_uploaded.json", config)
             logger.info(f"{args.cluster}: the years before, {sent} files" + (f", {len(failed)} not uploaded ({failed[0]})" if failed else ""))
         except Exception as e:
             logger.warning(f"{args.cluster}: no past: {type(e).__name__}")

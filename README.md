@@ -188,7 +188,9 @@ sonda/
 │   ├── provider_series.py          Every hosting provider, epoch by epoch
 │   ├── release_history.py          How fast the stake moves to a new release, how ready it was for every feature
 │   ├── past_from_chain.py          Where validators stood from May 2024 to April 2026, rebuilt once from the chain
-│   ├── past/                       Its results
+│   ├── past_outages.py             When a whole place lost votes together before SONDA watched, from vote credits
+│   ├── past/                       The results of these two
+│   ├── announced.json              What providers said about outages on their status pages, by hand
 │   ├── endpoint_history.py         When block engines, BAM nodes and entrypoints did not answer
 │   ├── validator_logos.py          Our own copies of the logos that validators publish
 │   ├── vote_watch.py               Missed votes and share in finalization, every 20 s
@@ -547,7 +549,8 @@ data.sonda.network/
 │   │   ├── past_stays.json          ~250 KB, where every validator was in that time
 │   │   ├── record.json              ~400 KB, outages and changes of commission
 │   │   ├── releases.json            ~30 KB, mainnet only: how fast every release was taken, readiness for every feature gate
-│   │   ├── outages.json             ~45 KB, common outages of a provider, steadiness of every place
+│   │   ├── outages.json             ~50 KB, common outages of a provider, steadiness of every place
+│   │   ├── past_outages.json        ~60 KB, the same from December 2024 to May 2026, from vote credits (mainnet)
 │   │   ├── halts.json               Times when the cluster made no blocks, since April 2026
 │   │   ├── endpoints.json           ~35 KB, availability of public endpoints by day, and their outages
 │   │   ├── series/{vote}.json       ~8 KB, stake, performance and commissions of a validator since May 2024
@@ -569,6 +572,8 @@ data.sonda.network/
 The files are written again at the start of every epoch. `epochs` and `dates` are the axis; every list next to them has one value per epoch.
 
 SONDA has snapshots of its own since epoch 961, 24 April 2026. `past.json` and `past_stays.json` have the form of `trends.json` and of `stays` in `moves.json` and end one epoch before, so the lists can be put one after the other. `lines.covered_stake_pct` says how much of the stake could be found: validators whose vote account was closed since are missing, 3.5% of the stake in May 2024 and less than 1% from September 2025 on. `meta.unsure` names the epochs in which the Jito client said that it runs BAM whether it did or not; they have only the sum of both. How it was done and how right it is: [`automation/past_from_chain.py`](automation/past_from_chain.py). The location tables of the past are [DB-IP](https://db-ip.com) Lite, CC BY 4.0.
+
+`past_outages.json` begins with epoch 709, December 2024, because since then every minute without votes costs a validator vote credits that can be counted, and ends where our own record by the minute begins. An event needs at least three operators of a place that lost votes in the same epoch, at least half of all that stood there, and a chance of less than one in a million that this is a coincidence; with a notice of the provider about that day one in a thousand is enough. Nodes whose software always changes in the same epochs count as one operator, because somebody who restarts ten servers one after another is not an outage. With all places mixed up at random the method finds nothing. `minutes_of_votes` is the loss of the validator in the middle; at what time of the epoch it happened the credits do not tell. A place where fewer than three operators stood could not be judged, that is what `days` is for. The method: [`automation/past_outages.py`](automation/past_outages.py).
 
 ```json
 // trends.json
@@ -604,10 +609,25 @@ SONDA has snapshots of its own since epoch 961, 24 April 2026. `past.json` and `
 {
   "events": [{ "start": 1786508365, "minutes": 3, "provider": "TeraSwitch", "validators": 38, "together": 35, "of": 96, "stake_pct": 13.28,
                "cities": [{ "city": "Tokyo", "country_code": "JP", "validators": 9, "of": 11 }], "blind_before_min": 32, "votes": [],
-               "chain": { "epoch": 1015, "minutes": 31, "minutes_of_votes": 22, "validators": 88, "stake_pct": 28.86, "networks": [], "cities": [], "votes": [] } }],
+               "chain": { "epoch": 1015, "minutes": 31, "minutes_of_votes": 22, "validators": 88, "stake_pct": 28.86, "networks": [], "cities": [], "votes": [] },
+               "announced": { "title": "Internet Outage Event at Multiple Sites", "kind": "incident", "from": "2026-08-12T05:18+00:00", "to": "2026-08-12T18:29+00:00",
+                              "url": "https://www.teraswitchstatus.com/incidents/kwg2ffkjg5q1" } }],
   "places": [{ "provider": "ServeTheWorld", "country_code": "NO", "city": "Oslo", "validators": 4, "stake_pct": 0.14, "shared_fate_pct": 0.16,
-               "watched": 6, "offline_90d_min": 0, "never_offline_90d": 5, "events": 0, "events_90d": 0,
-               "validators_90d_ago": 3, "came_90d": 2, "left_90d": 1, "quit_90d": 0 }]
+               "watched": 6, "offline_90d_min": 0, "never_offline_90d": 5, "events": 0, "events_90d": 0, "before": { "days": 532, "events": 0, "minutes_of_votes": 0 },
+               "validators_90d_ago": 3, "came_90d": 2, "left_90d": 1, "quit_90d": 0 }],
+  "status_pages": { "TeraSwitch": "https://www.teraswitchstatus.com/history" }
+}
+
+// past_outages.json, mainnet only: the same before SONDA watched the validators by the minute, from vote credits.
+// One event is one epoch, about two days, in which the validators of a place lost votes together
+{
+  "meta": { "from_epoch": 709, "to_epoch": 976, "from": "2024-12-09T00:39+00:00", "to": "2026-05-25T12:02+00:00", "status_pages": {} },
+  "events": [{ "epoch": 758, "from": "2025-03-17T23:58+00:00", "to": "2025-03-19T23:56+00:00", "provider": "Latitude.sh", "minutes_of_votes": 9.2,
+               "validators": 21, "of": 22, "stake_pct": 6.0,
+               "cities": [{ "city": "Frankfurt am Main", "country_code": "DE", "validators": 21, "of": 22, "minutes_of_votes": 9.2 }],
+               "announced": { "title": "Frankfurt - Core Layer Maintenance", "kind": "maintenance", "from": "2025-03-17T23:00+00:00", "to": "2025-03-18T05:00+00:00",
+                              "url": "https://status.latitude.sh/incidents/v27t45mwzf8f" }, "votes": [] }],
+  "places": [{ "provider": "Latitude.sh", "country_code": "US", "city": "Ashburn", "days": 532, "events": 4, "minutes_of_votes": 57 }]
 }
 ```
 
@@ -657,7 +677,7 @@ Every endpoint is asked once a minute from one server: a TCP connection, an HTTP
 
 `not_seen` lists the time in which SONDA itself was not running; it does not count against anybody.
 
-A common outage needs at least three validators, a third of all that the provider has in the city, or at least seven at the provider, that were delinquent at the same moment after they had gone dark within three minutes of each other. Moments when the rest of the network was hit too do not count. That they went dark together is what SONDA sees; why they did, the provider or an operator with several servers, it does not. `blind_before_min` means that SONDA itself had no data right before, so the beginning is missing. Then `chain` says how large the outage was according to the vote credits of that epoch, which every validator without votes is missing; it is counted once, by hand, with [`automation/outage_from_credits.py`](automation/outage_from_credits.py). `offline_90d_min` of a place is the time offline of the validator in the middle, `shared_fate_pct` is what a newcomer would share there. `watched` counts everybody who stood there for at least 30 of the last 90 days, also those who have left. `validators` = `validators_90d_ago` + `came_90d` - `left_90d` (now somewhere else) - `quit_90d` (no longer validating).
+A common outage needs at least three validators, a third of all that the provider has in the city, or at least seven at the provider, that were delinquent at the same moment after they had gone dark within three minutes of each other. Moments when the rest of the network was hit too do not count. That they went dark together is what SONDA sees; why they did, the provider or an operator with several servers, it does not. `blind_before_min` means that SONDA itself had no data right before, so the beginning is missing. Then `chain` says how large the outage was according to the vote credits of that epoch, which every validator without votes is missing; it is counted once, by hand, with [`automation/outage_from_credits.py`](automation/outage_from_credits.py). `announced` is the notice of the provider itself, looked up by hand on the pages in `status_pages`: `maintenance`, `incident`, or `repair` when it only came afterwards. `null` at one of these providers means that there is none, at any other that nobody has looked. `before` sums up `past_outages.json` for the place: how many days could be judged, events, and the minutes of votes lost in them. `offline_90d_min` of a place is the time offline of the validator in the middle, `shared_fate_pct` is what a newcomer would share there. `watched` counts everybody who stood there for at least 30 of the last 90 days, also those who have left. `validators` = `validators_90d_ago` + `came_90d` - `left_90d` (now somewhere else) - `quit_90d` (no longer validating).
 
 A move needs a new address, a new provider or city, and at least two epochs in both places. Validators that switch to a spare server and come back are not counted, and a database that corrects itself about an old address is not a move. The method: [`automation/epochs.py`](automation/epochs.py).
 
