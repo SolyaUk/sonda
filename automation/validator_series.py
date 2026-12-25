@@ -108,7 +108,7 @@ def build(raws, cluster, migration, epoch, kept=None):
     rules = {"credits_range": chain.HISTORY_LEN, "migration_epoch": migration - 1}
     docs, last = {}, epoch - 1
     for vote, rows in histories.items():
-        done = [e for e in rows if e <= last]
+        done = [e for e in rows if min(starts) <= e <= last]             # a closed account remembers older epochs than the network does
         if not done:
             continue
         rewards = chain.votes_ratios(rows, network, rules, epoch)

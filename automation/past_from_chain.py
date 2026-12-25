@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-past_from_chain.py - where the validators of mainnet stood before SONDA was there (v1.1, 2026-12-25)
+past_from_chain.py - where the validators of mainnet stood before SONDA was there (v1.2, 2026-12-25)
 
 SONDA has snapshots of its own since 24 April 2026, epoch 961. The ValidatorHistory program of Jito writes down for
 every validator and epoch, among other things, its stake, its address in gossip and its client, and keeps the last
@@ -31,12 +31,15 @@ provider changed the addresses for a while, as TeraSwitch did for 18 validators 
 How good it is, measured by --check on the epochs that SONDA has seen itself, without what it knows about the address
 in question: the provider is right for 99.3 to 100% of the stake, the country for 98.1 to 99.7%, the city for 96.6 to 98%.
 
-Who is missing: vote accounts that were closed cannot be found any more. The program also wrote down the rank of
-every validator by stake, so the gaps between the ranks say how many are missing (lines.unnamed) and about how much
-stake they had (covered_stake_pct): 3.5% in May 2024, less than 1% since September 2025. For epoch 961 that estimate is
-0.15%, and our own snapshot has 0.16% more stake than the accounts that were found.
+Who is missing: nobody lists a vote account that was closed, but its history stays on the chain, for whoever knows the
+address. 730 of them were found, with the addresses from public archives of that time (github.com/marinade-finance,
+staking-status and delegation-strategy-pipeline) and from our own snapshots; a longer list comes from the server, see --also.
+The program also wrote down the rank of every validator by stake, so the gaps between the ranks say how many are still
+missing (lines.unnamed) and about how much stake they had (covered_stake_pct): nobody until early 2025, at most ten
+validators and 0.35% of the stake later in 2025, nobody since April 2026. The gaps can be trusted: before the closed ones
+were found they said 329 for May 2024 and 143 for January 2025, and 321 and 156 turned up.
 
-Who counts as a validator (lines.validators): whoever voted in that epoch, and those who are missing. Stake can stay for
+Who counts as a validator (lines.validators): whoever voted in that epoch, and the few who are missing. Stake can stay for
 months with somebody who has stopped, and in some epochs the program wrote down more of these than in others. For epoch
 961 that makes 756, our own snapshot of that day has 760.
 
@@ -46,9 +49,10 @@ it, so between the epochs that meta.unsure names there is no figure for Jito and
 Needs: maxminddb, a copy of the database, npm packages of github.com/sapics/ip-location-db (old versions stay in the
 registry), and an RPC node that gives getVoteAccounts and accounts of 65 KB.
 
-  past_from_chain.py --db timeseries.db --work DIR [--rpc URL] [--watched geo.json] [--check]
+  past_from_chain.py --db timeseries.db --work DIR [--rpc URL] [--watched geo.json] [--also closed.json] [--check]
 
 --watched is the file of geo_watch.py from the server, sonda_data/watch/geo.json.
+--also names closed vote accounts: epochs/mainnet-beta/closed_accounts.json of source_watch.py, or a plain list.
 """
 
 import argparse
@@ -115,8 +119,9 @@ class Entry:
 
 # ----- 1. the accounts -----
 
-def histories(work, rpc):
-    """({vote: account}, ClusterHistory). Hundreds of megabytes; public nodes want pauses, so what has come is kept."""
+def histories(work, rpc, also=()):
+    """({vote: account}, ClusterHistory). Hundreds of megabytes; public nodes want pauses, so what has come is kept.
+    also: vote accounts that nobody lists any more, because they are closed. Their history stays."""
     path = work / "histories.pkl"
     kept = pickle.loads(path.read_bytes()) if path.exists() else {"accounts": {}, "none": set(), "cluster": None}
     ask = lambda method, params: requests.post(rpc, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params}, timeout=120).json()["result"]
@@ -125,6 +130,7 @@ def histories(work, rpc):
         kept["cluster"] = base64.b64decode(ask("getAccountInfo", [CLUSTER_HISTORY, {"encoding": "base64"}])["value"]["data"][0])
         sets = ask("getVoteAccounts", [{"keepUnstakedDelinquents": True}])
         kept["votes"] = [v["votePubkey"] for v in sets["current"] + sets["delinquent"]]
+    kept["votes"] = list(dict.fromkeys([*kept["votes"], *also]))
     left, refused = [v for v in kept["votes"] if v not in kept["accounts"] and v not in kept["none"]], 0
     while left:
         try:
@@ -451,11 +457,13 @@ def main():
     ap.add_argument("--db", required=True); ap.add_argument("--work", required=True, type=Path)
     ap.add_argument("--rpc", default="https://solana-rpc.publicnode.com"); ap.add_argument("--out", type=Path, default=HERE / "past")
     ap.add_argument("--watched", type=Path, help="geo.json of geo_watch.py: what is proven by ping")
+    ap.add_argument("--also", type=Path, action="append", default=[], help="JSON with closed vote accounts: a list, or closed_accounts.json of source_watch.py")
     ap.add_argument("--check", action="store_true", help="compare with our own snapshots and stop")
     args = ap.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
 
-    accounts, cluster = histories(args.work, args.rpc)
+    closed = [json.loads(path.read_text()) for path in args.also]
+    accounts, cluster = histories(args.work, args.rpc, [vote for x in closed for vote in (x["votes"] if isinstance(x, dict) else x)])
     starts, table = validator_series.epoch_starts(cluster), {vote: entries(raw) for vote, raw in accounts.items()}
     names = epochs.Names(analyzer, HERE.parent / "analyzer")
     proven, early = epochs.proven(names, analyzer, HERE.parent / "analyzer", args.watched or ""), addresses(table, *NO_ADDRESSES)

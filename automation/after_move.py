@@ -24,8 +24,8 @@ Used by validator_series.py once an epoch. Results:
   epochs/mainnet-beta/after_move.json         the summary: all moves, those who stayed, by the way they went and by place
   epochs/mainnet-beta/after_move_cases.json   every single move, the same three numbers are in the file of the validator
 
-The chain forgets one epoch a day, and a validator when it is closed, so the moves of the past were compared once, with
-everybody who could still be found, and are kept in past/after_move.json.gz. To make that file again, with the files of
+The chain forgets one epoch a day, and nobody lists a validator that is closed, so the moves of the past were compared once,
+with nearly everybody, closed or not, and are kept in past/after_move.json.gz. To make that file again, with the files of
 past_from_chain.py and epochs.py:
   after_move.py --histories histories.pkl --moves moves.json
 """

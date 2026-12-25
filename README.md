@@ -151,11 +151,11 @@ Does a validator earn less when it leaves Frankfurt? Every move is an experiment
 
 | As of 25 December 2026 | Cases | Change in the middle, points of 100 | Half of them lie between |
 |---|---|---|---|
-| Validators that moved | 3,872 | 0.00 | -0.03 and +0.03 |
-| of these, those that left Europe | 555 | 0.00 | -0.04 and +0.02 |
-| Validators that stayed | 16,624 windows | 0.00 | -0.02 and +0.01 |
+| Validators that moved | 4,138 | 0.00 | -0.03 and +0.03 |
+| of these, those that left Europe | 619 | 0.00 | -0.03 and +0.04 |
+| Validators that stayed | 17,669 windows | 0.00 | -0.02 and +0.01 |
 
-So for the votes the place makes no difference. Validators that did badly before are counted apart: 86% of those that moved did much better afterwards, 57% of those that stayed. The move itself cost 13 minutes of votes in the middle in 2024 and less than half a minute in 2026.
+So for the votes the place makes no difference. Validators that did badly before are counted apart: 85% of those that moved did much better afterwards, 57% of those that stayed. The move itself cost 10 minutes of votes in the middle in 2024 and less than half a minute in 2026.
 
 The summary is `epochs/mainnet-beta/after_move.json`, also by the way they went, by country, by city and by the rules of voting that were in force; all moves are in `after_move_cases.json`, and those of one validator in `after_moves` of its file in `series/`. The method: [`automation/after_move.py`](automation/after_move.py).
 
@@ -177,7 +177,7 @@ Per validator `earnings`, for the network `metrics.earnings`, and all of it in `
 
 ### Who is still there
 
-Mainnet had 1,735 validators in May 2024 and has 650 in December 2026. For the first epoch of every month since then SONDA takes everybody who voted in it with at least 1,000 SOL and looks who still votes 90, 180 and 365 days later.
+Mainnet had 1,727 validators in May 2024 and has 650 in December 2026. For the first epoch of every month since then SONDA takes everybody who voted in it with at least 1,000 SOL and looks who still votes 90, 180 and 365 days later.
 
 | Stake on 2 December 2025 | Validators | Still there a year later |
 |---|---|---|
@@ -187,9 +187,11 @@ Mainnet had 1,735 validators in May 2024 and has 650 in December 2026. For the f
 | 100,000 to 300,000 | 319 | 81% |
 | more than 300,000 | 203 | 85% |
 
-A year before, from December 2024 on, 37 of 100 were still there after a year, now it is 70. The place is compared among validators of the same size on the same day: half a year later 20 of 100 more were still there in South America than elsewhere (between 10 and 29 with 95% certainty), in Europe 6 less (between 1 and 11). That says what followed, not why: who goes where few others are may be more serious from the beginning, and some stake pools prefer such places.
+A year before, from December 2024 on, 38 of 100 were still there after a year, now it is 70. The place is compared among validators of the same size on the same day: half a year later 20 of 100 more were still there in South America than elsewhere (between 10 and 29 with 95% certainty), in Europe 6 less (between 1 and 11). That says what followed, not why: who goes where few others are may be more serious from the beginning, and some stake pools prefer such places.
 
-Validators whose vote account is closed today are counted as well, by the gaps that they have left in the ranks of the stake. All months, sizes and places are in `epochs/mainnet-beta/survival.json`. The method: [`automation/survival.py`](automation/survival.py).
+It was the same before (`places_by_year`). Of the validators of 2025 so many more or fewer of 100 were still there a year later: South America +23 (10 to 36), Africa +29 (14 to 44), Asia and North America no clear difference, Europe -6 (-10 to -2).
+
+Validators whose vote account is closed today are counted as well: their history stays on the chain, for whoever knows the address, and SONDA has found nearly all of them. All months, sizes and places are in `epochs/mainnet-beta/survival.json`. The method: [`automation/survival.py`](automation/survival.py).
 
 ### What followed
 
@@ -197,13 +199,13 @@ And the stake? For everything of that kind that validators did on mainnet from M
 
 | What the validator did | Cases | Its stake after 90 days | Its peers | Did better than so many of 100 peers |
 |---|---|---|---|---|
-| Moved to South America | 45 | +20% | -3% | 70 (59 to 82) |
-| Moved to Asia | 198 | +4% | -2% | 60 (56 to 64) |
-| Moved within the continent | 1,866 | -2% | -5% | 54 (52 to 55) |
-| Lowered the commission to 0% | 410 | +11% | -4% | 61 (58 to 65) |
-| Raised the commission, to 5% at most | 339 | -24% | -4% | 42 (38 to 46) |
-| Lowered the commission on MEV to 0% | 619 | -7% | -5% | 52 (49 to 56) |
-| Did not vote for 6 to 24 hours | 441 | -17% | -3% | 43 (41 to 46) |
+| Moved to South America | 46 | +21% | -3% | 71 (61 to 82) |
+| Moved to Asia | 205 | +4% | -3% | 60 (56 to 65) |
+| Moved within the continent | 2,006 | -4% | -7% | 53 (52 to 55) |
+| Lowered the commission to 0% | 430 | +11% | -5% | 61 (57 to 65) |
+| Raised the commission, to 5% at most | 340 | -26% | -4% | 42 (38 to 46) |
+| Lowered the commission on MEV to 0% | 639 | -8% | -6% | 53 (49 to 56) |
+| Did not vote for 6 to 24 hours | 491 | -18% | -5% | 44 (42 to 46) |
 
 50 of 100 means no difference; in brackets where the number lies with 95% certainty. This is what followed, not proof of a cause: whoever lowers the commission may do other things as well. After 30 and 180 days, and everything else: `epochs/mainnet-beta/what_followed.json`. The method: [`automation/what_followed.py`](automation/what_followed.py).
 
@@ -725,7 +727,7 @@ data.sonda.network/
 │   │   ├── after_move.json          ~15 KB, mainnet only: what validators earned before and after they moved, and those who stayed
 │   │   ├── after_move_cases.json    ~340 KB, mainnet only: every single move since May 2024
 │   │   ├── what_followed.json       ~10 KB, mainnet only: the stake 30, 90 and 180 days after a move, a change of commission or an outage
-│   │   ├── survival.json            ~15 KB, mainnet only: how many validators are still there after 90, 180 and 365 days, by stake and by place
+│   │   ├── survival.json            ~40 KB, mainnet only: how many validators are still there after 90, 180 and 365 days, by stake and by place
 │   │   ├── week.json                ~20 KB, mainnet only: what has changed in the last seven days
 │   │   ├── weeks/{year}-W{nn}.json  The same for every week from Monday to Monday since 27 April 2026; index.json is the list
 │   │   ├── halts.json               Times when the cluster made no blocks, since April 2026
@@ -754,7 +756,7 @@ data.sonda.network/
 
 The files are written again at the start of every epoch. `epochs` and `dates` are the axis; every list next to them has one value per epoch.
 
-SONDA has snapshots of its own since epoch 961, 24 April 2026. `past.json` and `past_stays.json` have the form of `trends.json` and of `stays` in `moves.json` and end one epoch before, so the lists can be put one after the other. `lines.validators` counts whoever voted in that epoch: `past_voted.json` has them by name, `lines.unnamed` says how many more there were. These have closed their vote account since, so nobody can name them; `lines.covered_stake_pct` says how much of the stake could be found without them, 96.5% in May 2024 and more than 99% from September 2025 on. `meta.unsure` names the epochs in which the Jito client said that it runs BAM whether it did or not; they have only the sum of both. How it was done and how right it is: [`automation/past_from_chain.py`](automation/past_from_chain.py). The location tables of the past are [DB-IP](https://db-ip.com) Lite, CC BY 4.0.
+SONDA has snapshots of its own since epoch 961, 24 April 2026. `past.json` and `past_stays.json` have the form of `trends.json` and of `stays` in `moves.json` and end one epoch before, so the lists can be put one after the other. `lines.validators` counts whoever voted in that epoch: `past_voted.json` has them by name, `lines.unnamed` says how many more there were, at most ten: they have closed their vote account since, and nobody has found their address yet. `lines.covered_stake_pct` says how much of the stake is there without them, never less than 99.3%. `meta.unsure` names the epochs in which the Jito client said that it runs BAM whether it did or not; they have only the sum of both. How it was done and how right it is: [`automation/past_from_chain.py`](automation/past_from_chain.py). The location tables of the past are [DB-IP](https://db-ip.com) Lite, CC BY 4.0.
 
 `lines.centre` is the middle of the stake, `[latitude, longitude]`: the point under which it would balance if every city were a weight on the globe, the way economists find the center of the world economy. `lines.half_km` is the radius of the circle around Frankfurt with half of the stake in it.
 
@@ -860,22 +862,22 @@ The figures in these two examples are made up. "Together" are validators that di
 ```json
 // after_move.json, mainnet only: the change of performance_pct against the middle validator, ten epochs after a move minus ten before
 {
-  "moved": { "cases": 3872, "median": 0.0, "p10": -0.095, "p25": -0.03, "p75": 0.025, "p90": 0.095, "much_worse_pct": 4.1, "much_better_pct": 1.7 },
-  "stayed": { "cases": 16624, "median": 0.0, "p10": -0.095, "p25": -0.02, "p75": 0.005, "p90": 0.035, "much_worse_pct": 3.6, "much_better_pct": 1.0 },
+  "moved": { "cases": 4138, "median": 0.0, "p10": -0.1, "p25": -0.025, "p75": 0.025, "p90": 0.11, "much_worse_pct": 4.0, "much_better_pct": 1.6 },
+  "stayed": { "cases": 17669, "median": 0.0, "p10": -0.1, "p25": -0.02, "p75": 0.005, "p90": 0.035, "much_worse_pct": 3.7, "much_better_pct": 1.0 },
   // the same for left_europe, came_to_europe, inside_europe, to_continent, by_way, to_country, to_city, by_rules
-  "had_a_problem": { "moved": { "cases": 338, "median": 1.355 }, "stayed": { "cases": 693, "median": 0.63 } },
+  "had_a_problem": { "moved": { "cases": 380, "median": 1.33 }, "stayed": { "cases": 771, "median": 0.63 } },
   // how many percent of the changes lie below -1, from -1 to -0.5 and so on
-  "bins": [-1, -0.5, -0.2, -0.1, -0.05, -0.02, 0.02, 0.05, 0.1, 0.2, 0.5, 1], "shape": { "moved": [1.4, 2.7, 2.4, 3.3, 5.3, 12.4, 43.5, 12.0, 7.1, 4.6, 3.7, 0.6, 1.1] },
+  "bins": [-1, -0.5, -0.2, -0.1, -0.05, -0.02, 0.02, 0.05, 0.1, 0.2, 0.5, 1], "shape": { "moved": [1.5, 2.5, 2.5, 3.3, 5.0, 11.2, 44.9, 10.7, 7.8, 5.0, 4.1, 0.6, 1.1] },
   // what the move itself cost, in minutes without votes
-  "minutes": { "moved": { "cases": 3867, "median": 1.1, "p75": 12.7, "p90": 80.6, "under_1_pct": 49.4 }, "by_year": [{ "year": 2026, "cases": 940, "median": 0.3 }] }
+  "minutes": { "moved": { "cases": 4133, "median": 1.1, "p75": 13.1, "p90": 83.7, "under_1_pct": 49.5 }, "by_year": [{ "year": 2026, "cases": 950, "median": 0.4 }] }
 }
 ```
 
 ```json
 // what_followed.json, mainnet only: what became of the stake, next to peers that had as much and did nothing
 { "meta": { "from": "2024-05-09", "to": "2026-12-23", "least_stake_sol": 5000, "peers_within": 1.4 },
-  "rows": [{ "key": "move/SA", "title": "Moved to South America", "validators": 42, "after": {
-    "30d": { "cases": 45, "own_pct": 36, "peers_pct": -1, "better_than_pct": 82, "low": 72, "high": 88, "closed_pct": 0, "peers_closed_pct": 5, "more_stake_pct": 89 } } }] }
+  "rows": [{ "key": "move/SA", "title": "Moved to South America", "validators": 44, "after": {
+    "30d": { "cases": 46, "own_pct": 34, "peers_pct": -1, "better_than_pct": 82, "low": 73, "high": 89, "closed_pct": 0, "peers_closed_pct": 5, "more_stake_pct": 89 } } }] }
 ```
 
 ```json
