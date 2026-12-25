@@ -42,18 +42,18 @@ INFRASTRUCTURE_ROLES = {
 # cards.json: one row per vote account, the largest stake first, instead of 2.7 MB of records
 CARD_FIELDS = ("vote", "identity", "name", "logo_v", "city", "country_code", "provider", "stake_sol", "stake_rank",
                "stake_pct", "delinquent", "commission_pct", "mev_commission_pct", "shared_fate_pct", "online_90d_pct",
-               "missed_votes_pct", "checks_passed", "checks_failed", "ticket_epochs", "metro")
+               "missed_votes_pct", "checks_passed", "checks_failed", "ticket_epochs", "metro", "upgrades_missed")
 
 
 def cards(validators, meta):
     """logo_v: the logo is assets/validators/<vote>.png?v=<logo_v>, null = there is none. metro: the city together
-    with its suburbs, see metros.yaml."""
+    with its suburbs, see metros.yaml. upgrades_missed: for how many of the next activations its software is not ready."""
     rows = []
     for r in validators:
         if not r.get("vote_account"):
             continue
         geo, votes, checks = r.get("geolocation") or {}, r.get("votes") or {}, r.get("checks") or {}
-        last = votes.get("previous") or votes
+        last, up = votes.get("previous") or votes, r.get("upgrades")
         mev, commission = r.get("mev_commission"), r.get("commission")
         whole = lambda x: int(x) if x is not None and x == int(x) else x
         rows.append([
@@ -62,6 +62,7 @@ def cards(validators, meta):
             round(r.get("stake_percentage") or 0, 4), bool(r.get("delinquent")), whole(commission), whole(mev / 100) if mev is not None else None,
             (r.get("shared_fate") or {}).get("pct"), (r.get("uptime") or {}).get("online_90d_pct"),
             last.get("missed_own_pct"), checks.get("passed"), checks.get("failed"), (r.get("ticket") or {}).get("epochs"), geo.get("metro"),
+            len(up["misses"]) if up else None,
         ])
     rows.sort(key=lambda x: (-x[7], x[0]))
     for i, row in enumerate(rows, 1):

@@ -97,6 +97,7 @@ PRUNE_HOUR = 4                  # 04:00 UTC Sunday
 WAL_CHECKPOINT_INTERVAL = 3600  # Every 1 hour
 POOLS_INTERVAL = 1800           # v6.9.3 (SONDA_PATCH_v6_9_3): pools_fetch.py every 30 min
 FACES_INTERVAL = 86400          # v6.11: validator_logos.py once a day; every address is loaded once a week
+UPGRADES_INTERVAL = 3600        # v6.13: upgrades.py, what is about to be switched on and which software knows it
 POOLS_TIMEOUT = 900
 
 BACKUP_RETENTION_DAYS = 7       # How long to keep local backups
@@ -703,6 +704,20 @@ class Maintenance:
                 self._save_state()
             except Exception as e:
                 logger.warning(f"dc_logos failed: {e}")
+
+        # v6.13: the queue of activations and the feature sets of new releases (upgrades.py), first run right after start
+        if time.time() - float(self.state.get("last_upgrades_ts") or 0) >= UPGRADES_INTERVAL:
+            self.state["last_upgrades_ts"] = time.time()
+            self._save_state()
+            try:
+                script = Path((self.config.get("paths") or {})["sonda_scripts"]) / "upgrades.py"
+                if script.exists():
+                    r = subprocess.run([sys.executable, str(script), "--config", self.config["_config_path"]],
+                                       capture_output=True, timeout=600, text=True)
+                    tail = (r.stdout + r.stderr).strip().splitlines()[-1:] or [""]
+                    logger.info(f"⏫ upgrades rc={r.returncode}: {tail[0][:200]}")
+            except Exception as e:
+                logger.warning(f"upgrades failed: {type(e).__name__}")
 
         # v6.9.3: performance pool ranks and on-chain pool stake into
         # sonda_data/pools_cache.json (pools_fetch.py), every POOLS_INTERVAL,

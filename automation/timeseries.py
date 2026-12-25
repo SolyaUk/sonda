@@ -926,6 +926,7 @@ class TimeSeries:
                 "stake_pct": r.get("stake_percentage") or 0,
                 "client": r.get("client_type", ""),
                 "version": r.get("version", ""),
+                "feature_set": r.get("feature_set"),
                 "delinquent": r.get("delinquent", False),
                 "commission": r.get("commission"),
                 "mev_commission": r.get("mev_commission"),

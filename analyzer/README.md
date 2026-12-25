@@ -21,6 +21,14 @@ from Solana clusters and produces JSON snapshots.
   Re-run anytime to fill gaps between historical data and the moment
   regular SONDA collection started — see "Re-running history" below.
 
+- **`upgrades.py`** - what is about to be switched on and whose software is ready for it.
+  `run_sonda.py` runs it once an hour. It reads the queue of activations, the version floor and
+  the release calendar that Anza publishes, and calculates the feature set numbers of every
+  release that validators run from its source code (`upgrades.json` in the data directory).
+  The analyzer compares them with what the nodes announce: `metrics.upgrades`,
+  `record.upgrades`, readiness for post-quantum signatures. A build of a test cluster that is
+  in neither main repository goes to `OTHER_BUILDS`.
+
 - **`endpoints.yaml`** — endpoint definitions per cluster
   (Solana entrypoints, RPC official, Jito BAM/block-engine, Harmonic, etc.)
   used for reachability checks. Add new clusters here when expanding.

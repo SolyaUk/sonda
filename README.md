@@ -129,6 +129,7 @@ Published per validator (`shared_fate`, `uptime`, `commission_record`, `checks`)
 | **Outlook for the Jito pool** | The rules of the steward applied to the same accounts by SONDA, every six hours: who keeps a place at the next scoring if everybody goes on as now, what the last place takes now, took in the past epochs and will take, and for everybody without a place the smallest change that gives one, with the epoch in which it does. The last scoring is repeated every time, and the outlook is published only while at least 98% of its scores come out the same as on chain; a forecast made as many epochs before it is compared with what came |
 | **Validator age** | Epochs with vote credits, counted the way Jito does it (JIP-25) from on-chain ValidatorHistory |
 | **Where validators stood since May 2024** | The ValidatorHistory program of Jito keeps the stake, the address and the client of every validator for 512 epochs. With the routing tables (iptoasn.com) and location tables (DB-IP Lite) of those months SONDA turned the addresses into providers, countries and cities, back to 9 May 2024. For the epochs that we have seen ourselves the provider comes out right for 99.4 to 100% of the stake |
+| **Ready for the next upgrades** | A new feature is switched on by a feature gate, for everybody at once. From then on a validator whose software does not know the gate counts differently from the others and falls off the network. Every node announces a number made of all the gates it knows. SONDA calculates the same numbers from the source code of every release of Agave and Firedancer, so it can tell for each of the next activations how much of the stake is ready, and what a single validator is missing. The order of the activations, the lowest releases for them and the version floor are published by Anza. |
 | **Protocol** | Consensus mode, feature gates, BLS pubkeys, genesis hash, rollback detection, cluster status from every configured RPC |
 
 ### Voting under Alpenglow
@@ -141,7 +142,7 @@ Vote credits are lamports now and only repeat the stake. The number of votes can
 | **Outages** | When a validator stopped voting, for how long, and how many votes it cost |
 | **Share in finalization** | How often a validator's signature is in the certificate that makes a block final. By continent, country, provider and city it is shown next to the share of stake |
 | **Admission tickets** | Under Alpenglow every epoch costs a validator 0.8 SOL from its vote account, and an account without the money is left out. For how many more epochs the balance and the commission pay, and whether anybody tops it up |
-| **Post-quantum signatures** | On clusters with version 2 transactions: the share of ML-DSA-44 signatures and the size of such transactions |
+| **Post-quantum signatures** | On clusters with version 2 transactions: the share of ML-DSA-44 signatures and the size of such transactions. On every cluster: how much of the stake runs software that can read them |
 
 The method and how it was checked: [`automation/vote_watch.py`](automation/vote_watch.py), [`automation/ticket_watch.py`](automation/ticket_watch.py), [`automation/pq_watch.py`](automation/pq_watch.py).
 
@@ -166,6 +167,7 @@ sonda/
 ├── analyzer/                       Core network analysis pipeline
 │   ├── solana_analyzer.py          Real-time snapshot collector
 │   ├── validator_age.py            Validator age (JIP-25) from on-chain data
+│   ├── upgrades.py                 What is about to be switched on, and whose software is ready for it
 │   ├── solana_history.py           Historical geo data collector
 │   ├── endpoints.yaml              Infrastructure endpoint configuration
 │   ├── dc_overrides.yaml           Hosting provider registry (names, sites, status pages)
@@ -456,6 +458,22 @@ Structured JSON with predictable field schemas per node role.
 ```
 
 `genesis_hash`, `features`, `consensus` and the per-validator `bls_pubkey` are populated on every cluster.
+
+What is about to be switched on is in `metrics.upgrades`, on every cluster, and what a validator is missing in `upgrades` of its record:
+
+```json
+{
+  "queue": [{ "id": "3jcLEDNB...", "simds": ["0550"], "title": "Double disinflation rate", "next": "testnet", "waits": false,
+              "min": { "agave": "4.5.0", "firedancer": "26.12.1" }, "ready_stake_pct": 81.55, "ready_validators": 517, "unknown_stake_pct": 0.33 }],
+  "later": [], "opened": [], "identified_stake_pct": 99.54,
+  "floor": { "now": { "agave": "4.4.1", "firedancer": "26.10.6" }, "next": { "agave": null, "firedancer": null }, "below_validators": 1, "below_stake_pct": 0.03 },
+  "calendar": [{ "release": "5.0", "recommended": ["2027-01-25", null], "activations": ["2027-02-01", null] }]
+}
+
+"upgrades": { "ready": 7, "of": 10, "misses": ["CJytyQPp...", "3jcLEDNB...", "646WmqJe..."], "below_floor": false }
+```
+
+`queue` is the official order, the gates that mainnet gets next come first; `next` is the cluster on which a gate is opened next, `waits` = it is on this chain already and opens with the next epoch. `later` has the gates that are in the code and in no queue yet. `calendar` gives the planned day and the day on which it happened.
 
 ### Historical timeline (`solana_history.py`)
 

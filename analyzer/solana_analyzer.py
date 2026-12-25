@@ -1,7 +1,19 @@
 #!/usr/bin/env python3
 """
-Solana Network Decentralization Analyzer v3.20
+Solana Network Decentralization Analyzer v3.21
 ==============================================
+Changes in v3.21.0 (2026-12-25):
+- metrics.upgrades on every cluster, from upgrades.json (upgrades.py, once an
+  hour): the feature gates that are about to be opened, in the official order,
+  each with the share of stake whose software is ready for it; the version floor
+  of the cluster and who is below it; when the next release is due. Whether the
+  software of a node knows a gate is told by its feature set, a number that every
+  node announces and that we calculate from the source code of the releases.
+- record.upgrades {ready, of, misses, below_floor}: the same for one validator.
+- metrics.post_quantum.features.<name>.ready_stake_pct and ready_validators: how
+  much of the stake runs software that knows the gate, 0 while no release has it.
+  A third gate, finality: post-quantum votes in finalization (SIMD-0772).
+
 Changes in v3.20.0 (2026-12-25):
 - jito_pool, on mainnet, a file of its own (jito.json, split_snapshot.py): who
   keeps a place in the pool of Jito at the next scoring if everybody goes on as
@@ -383,6 +395,10 @@ try:
     import validator_age as vage  # v3.13: JIP-25 age helpers, analyzer/validator_age.py next to this script
 except ImportError:
     vage = None
+try:
+    import upgrades               # v3.21: feature gates and who is ready for them, analyzer/upgrades.py
+except ImportError:
+    upgrades = None
 import random
 import signal
 import logging
@@ -465,7 +481,7 @@ DZ_LIST_TIMEOUT = 25
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.20.0"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.21.0"   # published in every snapshot; raise it with every change of the data
 
 CLUSTER_URLS = {
     "mainnet-beta": "https://api.mainnet-beta.solana.com",
@@ -773,6 +789,7 @@ class NodeInfo:
     uptime: Optional[Dict] = None                    # v3.16: time offline (epochs.py)
     commission_record: Optional[Dict] = None         # v3.16: when the commission was raised (epochs.py)
     ticket: Optional[Dict] = None                    # v3.19: what is left for admission tickets (ticket_watch.py)
+    upgrades: Optional[Dict] = None                  # v3.21: for how many of the next activations its software is ready (upgrades.py)
     checks: Optional[Dict] = None                    # v3.16: see CHECK_LIMITS
     testnet_pubkey: Optional[str] = None
     icon_url: Optional[str] = None
@@ -1184,7 +1201,7 @@ SOURCE_FIELDS = {
 
 # v3.18: gates of post-quantum signatures, found in the agave catalog by the SIMD number in their text. The
 # community cluster runs development ids of its own, the same as in FEATURES of automation/pq_watch.py.
-PQ_GATES = {"tx_v2": "simd0759", "tx_8192_bytes": "simd0742"}
+PQ_GATES = {"tx_v2": "simd0759", "tx_8192_bytes": "simd0742", "finality": "simd0772"}
 PQ_GATE_IDS = {"alpenglow-community": {"tx_v2": "TxV2Dev111111111111111111111111111111111111",
                                        "tx_8192_bytes": "8KTXNkRZFexjDHadwxurDbhuchNWptwkzPxVTgVDCMy9"}}
 METRO_KM = 40                            # v3.15: how far a metro reaches, metros.yaml
@@ -2174,6 +2191,9 @@ class SolanaNetworkAnalyzer:
         self.pools_meta = None                   # v3.13 step 3: metrics.pools (mainnet, when the cache exists)
         self.sources = None                      # v3.18: metrics.sources
         self.pq_gates = {}                       # v3.18: gates of post-quantum signatures, see PQ_GATES
+        self.pq_ready = {}                       # v3.21: the same names: how much stake has software for them
+        self.upgrades = self.upgrades_doc = None  # v3.21: what is about to be switched on, and upgrades.json
+        self.gate_epochs = None                  # v3.21: {gate: the epoch in which it was opened, None = it waits}
         self.votes_doc = None                    # v3.13 step 7: vote_watch.py file of this cluster
         self.tickets_doc = None                  # v3.19: ticket_watch.py file of this cluster
         self.jito_check = None                   # v3.20: the rules of the Jito steward applied by us (mainnet)
@@ -2256,6 +2276,7 @@ class SolanaNetworkAnalyzer:
         self._attach_logos()         # v3.17: validator_logos/index.json, non-critical
         self._judge_sources()        # v3.18
         self._fetch_features()
+        self._attach_upgrades()      # v3.21: upgrades.json, non-critical
         self._fetch_chain_vitals()  # v3.11, non-critical
         # v3.10: BLS pubkeys on every cluster (VAT is active on mainnet and
         # testnet as well). Cached per vote account, see _fetch_bls_pubkeys.
@@ -3805,7 +3826,7 @@ class SolanaNetworkAnalyzer:
         doc = self._load_watch("pq")
         hours = (doc or {}).get("hours", [])[-24:]
         if not hours:
-            return {"features": self.pq_gates} if self.pq_gates else None    # v3.18: nothing to count, only the gates
+            return {"features": {k: {**g, **self.pq_ready.get(k, {})} for k, g in self.pq_gates.items()}} if self.pq_gates else None    # v3.18: nothing to count, only the gates
         total = {k: sum(h[k] for h in hours) for k in ("blocks", "txs", "bytes", "pq_txs", "pq_bytes", "unreadable")}
         merged = {k: dict(sum((Counter(h[k]) for h in hours), Counter())) for k in ("versions", "signatures")}
         classic = total["txs"] - total["pq_txs"]
@@ -3817,7 +3838,8 @@ class SolanaNetworkAnalyzer:
                     pq_wallets.add(w)
         seen = sum(wallets.values())
         return {
-            "since": hours[0]["hour"], "updated": doc["updated"], "features": doc["features"],
+            "since": hours[0]["hour"], "updated": doc["updated"],
+            "features": {**self.pq_gates, **doc["features"], **{k: {**(doc["features"].get(k) or self.pq_gates.get(k) or {}), **x} for k, x in self.pq_ready.items()}},
             "blocks": total["blocks"], "txs": total["txs"], "pq_txs": total["pq_txs"], "unreadable": total["unreadable"],
             "pq_share_pct": round(100.0 * total["pq_txs"] / total["txs"], 1) if total["txs"] else None,
             "avg_bytes_pq": round(total["pq_bytes"] / total["pq_txs"]) if total["pq_txs"] else None,
@@ -4361,6 +4383,7 @@ class SolanaNetworkAnalyzer:
             logger.info(f"  📚 agave catalog: {filled}/{len(missing)} missing descriptions filled")
 
         chain_key = self._chain_key()
+        self.upgrades_doc = upgrades.load(self.data_dir) if self.data_dir and upgrades else None
         self._find_pq_gates(features_raw)
         if features_raw is None:
             self.features = None
@@ -4382,6 +4405,7 @@ class SolanaNetworkAnalyzer:
             logger.info(f"🏔  Consensus (from CLI): {self.consensus['mode']} (SIMD-0326 {self.consensus['simd_0326']}, id {self.consensus['feature_id']})")
             return
 
+        self.gate_epochs = {f["id"]: self._epoch_of_slot(f["activation_slot"]) if f["status"] == "active" else None for f in features_raw}
         # Step 4 — categorize and enrich
         active_count = 0
         pending = []
@@ -4549,9 +4573,10 @@ class SolanaNetworkAnalyzer:
         gate, active is null when the gates of the cluster could not be read. epoch: when it became active,
         or, for a gate that waits on chain, when it will: the next one."""
         try:
-            names, state = self._agave_feature_names(), {g["id"]: g for g in gates or []}
+            names, state = {**self._agave_feature_names(), **(self.upgrades_doc or {}).get("texts", {})}, {g["id"]: g for g in gates or []}
             for name, simd in PQ_GATES.items():
                 known = [pk for pk, text in names.items() if re.sub(r"[^a-z0-9]", "", text.lower()).startswith(simd)]
+                known.sort(key=lambda pk: "finali" not in names[pk].lower())     # SIMD-0772 has three gates, the last one starts the votes
                 known += [pk for pk in (PQ_GATE_IDS.get(self.cluster) or {}).get(name, "").split()]
                 pk = next((pk for pk in known if pk in state), known[0] if known else None)
                 g = state.get(pk)
@@ -4565,6 +4590,24 @@ class SolanaNetworkAnalyzer:
         except Exception as e:
             self.pq_gates = {}
             logger.warning(f"⚠️  Post-quantum gates: {type(e).__name__}: {e}")
+
+    def _attach_upgrades(self):
+        """v3.21: metrics.upgrades, record.upgrades and the readiness for post-quantum signatures, see upgrades.py."""
+        if not self.upgrades_doc or self.gate_epochs is None:
+            return
+        try:
+            recs = {r.vote_account: r for r in self.records if r.is_validator and r.vote_account and r.activated_stake_lamports}
+            nodes = [(v, r.activated_stake_lamports, r.client_type, r.version, r.feature_set) for v, r in recs.items()]
+            self.upgrades, mine = upgrades.report(self.upgrades_doc, nodes, self.gate_epochs, self.cluster)
+            for vote, row in mine.items():
+                recs[vote].upgrades = row
+            for name, gate in self.pq_gates.items():
+                pct, n = upgrades.gate_support(self.upgrades_doc, nodes, gate["id"])
+                self.pq_ready[name] = {"ready_stake_pct": pct, "ready_validators": n}
+            q = self.upgrades["queue"]
+            logger.info(f"⏫ Upgrades: {len(q)} gates in the queue, {min((g['ready_stake_pct'] for g in q), default=100)}% of stake ready for all of them, software of {self.upgrades['identified_stake_pct']}% identified")
+        except Exception as e:
+            logger.warning(f"⚠️  Upgrades: {type(e).__name__}: {e}")
 
     def _agave_feature_names(self):
         """v3.13: {feature pubkey: description} from the agave master feature
@@ -5086,6 +5129,7 @@ class SolanaNetworkAnalyzer:
             "sources": self.sources,   # v3.18 (null on clusters without outside sources of their own)
             "votes": self._vote_metrics(all_val),  # v3.13 step 7 (every cluster; null while vote_watch.py is not running)
             "tickets": self._tickets_metrics(all_val),  # v3.19 (every cluster; null while ticket_watch.py is not running)
+            "upgrades": self.upgrades,             # v3.21 (every cluster; null while upgrades.py has not run)
             "post_quantum": self._pq_metrics(),    # v3.13 step 7 (null without version 2 transactions)
             "doublezero": dz_metrics,
             "bam": self._bam_metrics(all_val),
@@ -5602,6 +5646,7 @@ class SolanaNetworkAnalyzer:
                 "uptime": rec.uptime,                                    # v3.16
                 "commission_record": rec.commission_record,              # v3.16
                 "ticket": rec.ticket,                                    # v3.19
+                "upgrades": rec.upgrades,                                # v3.21
                 "checks": rec.checks,                                    # v3.16
                 "mev_commission": rec.mev_commission,
                 "is_sfdp": rec.is_sfdp,
