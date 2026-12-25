@@ -25,7 +25,9 @@ output, uploads to R2, sends Telegram alerts.
 - **`geo_watch.py`** - one thread for all clusters. Proves the location of every
   validator by ping from [Globalping](https://globalping.io/) probes, 230 tests an
   hour, the largest stake first; the first round takes about two days, then every
-  address is measured again once a week. Corrected locations go to the debug bot.
+  address is measured again once a week. When ping proves nothing, it traces the
+  route and reads the names of the last routers (`geo_route.py`), or asks the lists
+  of Amazon and Google (`cloud_regions.py`). Corrected locations go to the debug bot.
 - **`snapshot_watch.py`** - how to join a cluster today: its shred version, and which
   nodes give a snapshot, asked every ten minutes without downloading anything. It
   publishes `current/<cluster>/snapshots.json` itself, and tells the debug bot when

@@ -91,7 +91,13 @@ A location counts as proven when probes of two different networks in one city ge
 
 Published per validator (`geolocation.measured`: the shortest answer, the city it came from, number of networks, date) and per cluster (`metrics.validators.location_check`: proven locations, their share of stake, how many the databases had wrong). Every location is measured again once a week. The method: [`automation/geo_watch.py`](automation/geo_watch.py). Probes: [Globalping](https://globalping.io/).
 
-About one node in fourteen on mainnet does not answer to ping. Then its neighbours speak for it: the internet has no routes smaller than 256 addresses in a row, so such a block stands in one place. On 25 December 2026 there were 446 proven addresses with proven neighbours in the same block, and these named the right city 442 times and a town 55 km away 4 times. After the neighbours comes the list of the provider: when it has data centers in only one city of a country, a database that names another town there shows where the addresses were registered. What a location rests on is in `geolocation.basis`: `ping`, `neighbours`, `only_site` or `databases`, and for the whole cluster in `location_check.basis`. The same rules correct the places of the past, see [`analyzer/proven_places.py`](analyzer/proven_places.py).
+About one node in fourteen on mainnet does not answer to ping. Then its neighbours speak for it: the internet has no routes smaller than 256 addresses in a row, so such a block stands in one place. On 25 December 2026 there were 446 proven addresses with proven neighbours in the same block, and these named the right city 442 times and a town 55 km away 4 times.
+
+Next come the routers. Operators name them after the site where they stand: `et-0-0-5.er201a-qfx-pit1-bb.teraswitch.com` is in Pittsburgh. When the traces of two probes in different networks end at routers that name the same city, no trace names another one, and the node answers within 1 ms of those routers, it is in that city ([`automation/geo_route.py`](automation/geo_route.py)). Tried on 48 nodes of 48 providers whose place was proven by ping: with two traces each the routers named the city of 22 of them, all correctly.
+
+Last comes what the provider says itself. Amazon and Google publish which addresses belong to which region ([`automation/cloud_regions.py`](automation/cloud_regions.py)), and when a provider has data centers in only one city of a country, a database that names another town there shows where the addresses were registered.
+
+What a location rests on is in `geolocation.basis`: `ping`, `neighbours`, `route`, `only_site` (the provider's own word) or `databases`, and for the whole cluster in `location_check.basis`. The same rules correct the places of the past, see [`analyzer/proven_places.py`](analyzer/proven_places.py).
 
 ### Decentralization Metrics
 

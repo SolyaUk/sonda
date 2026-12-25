@@ -24,7 +24,7 @@ What counts as a move:
   * the address must have changed. The same address in another place means that a database
     or a measurement has corrected itself: one validator at one address is one server, and one
     place is used for all of its time, the first of these that is known: proven by ping, proven
-    for its neighbours, the only site of the provider in that country (proven_places.py), the
+    for its neighbours, what its routers say, the only site of the provider in that country (proven_places.py), the
     last word of the databases about this server;
   * at least SETTLED epochs in the new place and in the old one. A validator that is back
     within AWAY epochs was not moved but switched to its spare server.
@@ -187,7 +187,7 @@ def address_at(log, now, first, identity, ts):
 
 
 def proven(names, analyzer, scripts, watched):
-    """proven_places.Places with all that ping has ever proven: geo_watch.py for every cluster, geo_measured.yaml by hand."""
+    """proven_places.Places with all that has ever been proven: geo_watch.py for every cluster, geo_measured.yaml by hand."""
     places = proven_places.Places(names.metros, names.dc)
     try:
         addresses = json.loads(Path(watched).read_text(encoding="utf-8"))["addresses"]
@@ -196,6 +196,10 @@ def proven(names, analyzer, scripts, watched):
     by_hand = [(str(net.network_address), e) for net, e in analyzer.load_measured_locations(Path(scripts) / "geo_measured.yaml")]
     for address, p in [*((a, x["place"]) for a, x in addresses.items() if x.get("place")), *by_hand]:
         places.add(address, p["country_code"], p["city"], p.get("latitude"), p.get("longitude"))
+    for address, x in addresses.items():      # the routers before it or its cloud say so: true for the address itself, not for its neighbours
+        p = (x.get("route") or {}).get("heard") and x["route"]["place"] or (x.get("region") or {}).get("place")
+        if p and not x.get("place") and not places.neighbours(address):
+            places.add(address, p["country_code"], p["city"], p["latitude"], p["longitude"], witness=False)
     return places
 
 

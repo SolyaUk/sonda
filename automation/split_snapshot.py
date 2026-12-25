@@ -81,7 +81,7 @@ JAGPOOL_FIELDS = ("vote", "identity", "name", "logo_v", "group", "rank", "score"
 
 def jagpool(validators, pool, meta):
     """The pool looks for places far from the rest of the stake, so every row says where the node stands and what that rests on.
-    basis: ping, neighbours, only_site or databases, see proven_places.py; rtt_ms, from, checked: the shortest answer to a ping, where
+    basis: ping, neighbours, route, only_site or databases, see proven_places.py; rtt_ms, from, checked: the shortest answer to a ping, where
     it was sent from and when. finality_pct: in how many of the certificates that made blocks final its signature was, in the last
     whole epoch. They are closed as soon as they have enough stake, so a node far from Europe is seldom in them: a second witness
     of the place that does not depend on the address. metro: the city together with its suburbs, as in cards.json."""

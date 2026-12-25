@@ -48,9 +48,10 @@ from Solana clusters and produces JSON snapshots.
   address gets here is written at the top of the file.
 
 - **`proven_places.py`**: a node that does not answer to ping takes the place that
-  is proven for its neighbours in the same /24, or the only site that its provider
-  has in the country (`only_city` in `dc_overrides.yaml`, from the provider's own
-  list). Also used for the past, by `automation/epochs.py`.
+  is proven for its neighbours in the same /24, that the last routers before it name
+  (`automation/geo_route.py`), or that its provider names: the region of a cloud
+  (`automation/cloud_regions.py`) or its only site in the country (`only_city` in
+  `dc_overrides.yaml`). Also used for the past, by `automation/epochs.py`.
 
 - **`metros.yaml`**: large cities with their districts, suburbs and data center
   towns. Everything that is counted by city is counted by metro.

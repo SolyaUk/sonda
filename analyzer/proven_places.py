@@ -7,8 +7,10 @@ which nobody can ping any more. The first step that knows the answer wins, after
   neighbours   the proven addresses among the 256 in a row (a /24) agree on the city. The internet has no smaller
                routes, so one block is announced from one site. Checked on 25 December 2026: 446 proven addresses
                had proven neighbours, which named the right city 442 times and a town 55 km away 4 times
+  route        the last routers before the node name the city and answer as fast as the node does: automation/geo_route.py
   only site    by its own list the provider has data centers in one city of that country only: only_city in
-               dc_overrides.yaml. Databases like to name the town where somebody has registered the addresses
+               dc_overrides.yaml. Databases like to name the town where somebody has registered the addresses. The same
+               goes for a cloud that says in which region it keeps the address: automation/cloud_regions.py
 
 An address or a whole block can move to another data center in the course of time: 64.130.50.125 stood in London in
 April 2026 and in Frankfurt in December. So for a server of the past what ping has proven since counts only within the
@@ -34,13 +36,14 @@ class Places:
         self.metros, self.proven, self.blocks, self.spots = metros, {}, defaultdict(Counter), {}
         self.only = {(p["display_name"], country): city for p in (providers or {}).values() if p.get("only_city") for country, city in p["only_city"].items()}
 
-    def add(self, address, country, city, latitude=None, longitude=None):
-        """A place that is proven by ping."""
+    def add(self, address, country, city, latitude=None, longitude=None, witness=True):
+        """A proven place. witness: proven by ping, so it may speak for its neighbours too."""
         if not country or not city or address in self.proven or not block(address):
             return
         place = country, self.metros.of(city, country, latitude, longitude)
         self.proven[address] = place
-        self.blocks[block(address)][place] += 1
+        if witness:
+            self.blocks[block(address)][place] += 1
         if latitude is not None:
             self.spots.setdefault(place, (latitude, longitude))
 

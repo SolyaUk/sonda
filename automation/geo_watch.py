@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-geo_watch.py - is a node where the databases say it is? Checked by ping (v1.1, 2026-12-24)
+geo_watch.py - is a node where the databases say it is? Checked by ping (v1.2, 2026-12-25)
 
 No answer comes back faster than light travels in fiber: 1 ms means that a node is
 at most 102 km away from the probe. So a short answer proves a place, and an answer
@@ -29,6 +29,8 @@ Verdicts:
   moved       the place is proven, and it is another one
   unclear     the node answers, but no place could be proven: nothing changes
   silent      no answer to ping, nor from the gossip port over TCP
+For the last two, what the routers right before the node say is kept as "route", see geo_route.py, and where a cloud
+says that it keeps the address as "region", see cloud_regions.py.
 
 How exact it is: an answer in t ms leaves a circle of t * 102 km, 200 km at NEAR_MS.
 Real routes are not straight, so in practice it is the city or its surroundings;
@@ -42,7 +44,7 @@ account. The first round over 1,300 addresses takes about two days.
 Run by run_sonda.py, one thread for all clusters. Writes <data_dir>/watch/geo.json,
 read by the analyzer on every cycle.
 
-By hand, for one address (prints the verdict and the shortest answers, writes nothing):
+By hand, for one address (prints the verdict, the shortest answers and the last routers, writes nothing):
   python3 geo_watch.py --ip 64.130.37.11 --at 50.11,8.68 [--port 8001]
 """
 
@@ -59,6 +61,9 @@ from datetime import datetime, timezone
 
 import requests
 
+import geo_route
+from cloud_regions import Regions
+
 logger = logging.getLogger("geo_watch")
 
 FORMAT = 1
@@ -72,6 +77,7 @@ SURE_MS = 0.5          # a new place with a longer answer: the cities around it 
 FEW = 3                # networks in a city where two witnesses may be too much to ask
 MARGIN_KM = 20         # databases give the center of a city, not the building
 PACKETS = 6            # per probe; the shortest answer counts
+TRACES, TRACE_PACKETS = 5, 8   # probes that trace the route when ping proves nothing, and packets to every router
 FIRST, SPREAD = 4, 8   # probes in the first step; cities in every later one
 STEPS = 8
 TESTS_PER_HOUR = 230   # one probe is one test
@@ -178,6 +184,17 @@ def next_probes(world, answers, asked):
         if picks:
             return picks
     return []
+
+
+def trace_probes(world, at, answers):
+    """Who traces the route to a node that ping could not prove: two networks next to the place that SONDA shows, the one with the shortest
+    answer elsewhere, and others from far away: they see the end of the route from another side."""
+    picks = near_probes(world, at, 2)
+    rest = [p for p, _ in sorted(answers.items(), key=lambda x: x[1]) if km(world.cities[p[0]]["at"], at) > NEAR_KM][:1]
+    for p in rest + world.hubs(CONTROL):
+        if len(picks) < TRACES and world.has(p) and p[1] not in {a for _, a in picks} and km(world.cities[p[0]]["at"], at) > NEAR_KM:
+            picks.append(p)
+    return picks
 
 
 def judge(world, at, answers):
@@ -290,7 +307,7 @@ class Stopped(Exception):
 
 
 class Globalping:
-    """Pings from chosen probes, inside the hourly limit."""
+    """Pings and traces from chosen probes, inside the hourly limit."""
 
     def __init__(self, stop, token=None):
         self.stop, self.spent = stop, deque()
@@ -307,9 +324,17 @@ class Globalping:
         return r.json()
 
     def ping(self, ip, picks, port=None):
-        body = {"type": "ping", "target": ip,
-                "locations": [{"country": c, **({"state": s} if s else {}), "city": n, "asn": a, "limit": 1} for (c, s, n), a in picks],
-                "measurementOptions": {"packets": PACKETS, **({"protocol": "TCP", "port": port} if port else {})}}
+        doc = self.measure("ping", ip, picks, {"packets": PACKETS, **({"protocol": "TCP", "port": port} if port else {})})
+        return self.read(doc) if doc else {}
+
+    def trace(self, ip, picks):
+        """[{"at": (lat, lon) of the probe, "network", "ms": answer of the node or None, "hops": [(router name, ms), ...]}] for geo_route.py"""
+        doc = self.measure("mtr", ip, picks, {"packets": TRACE_PACKETS, "protocol": "ICMP"})
+        return self.read_traces(doc, ip) if doc else []
+
+    def measure(self, kind, ip, picks, options):
+        body = {"type": kind, "target": ip, "measurementOptions": options,
+                "locations": [{"country": c, **({"state": s} if s else {}), "city": n, "asn": a, "limit": 1} for (c, s, n), a in picks]}
         while True:
             now = time.time()
             while self.spent and self.spent[0][0] < now - 3600:
@@ -331,7 +356,7 @@ class Globalping:
                 self.wait(10)
                 continue
             if r.status_code in (400, 422):   # an address that may not be asked, or none of these probes is online now
-                return {}
+                return None
             if r.status_code < 400 or not left:
                 break
             limit = r.status_code == 429      # somebody else uses the limit of this address too
@@ -350,8 +375,18 @@ class Globalping:
             if got is None:
                 self.wait(5)
             elif got["status"] != "in-progress":
-                return self.read(got)
+                return got
         raise RuntimeError(f"measurement {doc['id']} did not end")
+
+    @staticmethod
+    def read_traces(doc, ip):
+        out = []
+        for r in doc.get("results") or []:
+            p, hops = r["probe"], [(h.get("resolvedAddress"), h.get("resolvedHostname"), (h.get("stats") or {}).get("min")) for h in r["result"].get("hops") or []]
+            node = [ms for address, _, ms in hops if address == ip and ms is not None]
+            named = [(name, ms) for address, name, ms in hops if address != ip and ms is not None and name and name != address and "." in name]
+            out.append({"at": (p["latitude"], p["longitude"]), "network": p["asn"], "ms": min(node) if node else None, "hops": named})
+        return out
 
     @staticmethod
     def read(doc):
@@ -371,7 +406,7 @@ class Globalping:
 class GeoWatch(threading.Thread):
     """Goes over the addresses of all clusters, one after another. Never raises, never blocks the shutdown."""
 
-    def __init__(self, clusters, data_dir, stop, api=None, report=None):
+    def __init__(self, clusters, data_dir, stop, api=None, report=None, regions=None):
         super().__init__(name="geo", daemon=True)
         self.clusters, self.data_dir, self.stop, self.report = clusters, data_dir, stop, report
         self.api = api or Globalping(stop)
@@ -380,6 +415,7 @@ class GeoWatch(threading.Thread):
         self.addresses, self.distrusted = {}, Counter()     # ip -> what is known, (city, asn) -> impossible answers
         self.close = {}                                     # (provider, city in the databases) -> probes close to a node there, networks that proved it
         self.corrected, self.reported = [], time.time()
+        self.names, self.regions = geo_route.Names(), regions or Regions()
         self.load()
 
     # files
@@ -423,7 +459,7 @@ class GeoWatch(threading.Thread):
                     if at and g.get("city") and g.get("country_code"):
                         known[(g["city"], g.get("region") or "", g["country_code"], *at)] += 1
                     node = {"name": r.get("name") or r.get("identity_pubkey", "")[:8], "cluster": cluster, "at": at, "port": r.get("gossip_port"),
-                            "city": g.get("city"), "country_code": g.get("country_code"), "asn": g.get("asn"),
+                            "city": g.get("city"), "country_code": g.get("country_code"), "asn": g.get("asn"), "provider": g.get("provider"),
                             "order": (kind == "rpc", rank, -(r.get("activated_stake_lamports") or 0))}
                     if ip not in nodes or node["order"] < nodes[ip]["order"]:
                         nodes[ip] = node
@@ -441,6 +477,7 @@ class GeoWatch(threading.Thread):
                 for ip in gone:
                     del self.addresses[ip]
             self.nodes_ts = now
+        self.regions.refresh()
         if self.world is None or now - self.world_ts >= PROBES_S:
             try:
                 self.world = Map(self.api.probes(), {p for p, k in self.distrusted.items() if k >= DISTRUST})
@@ -454,18 +491,27 @@ class GeoWatch(threading.Thread):
     def due(self):
         """Addresses to check now, the most important first: new ones by stake, then those checked longest ago."""
         now, known = time.time(), self.addresses
-        tried = lambda ip: 0 if ip not in known else 1 if "place" in known[ip] and "from" not in known[ip] else known[ip]["tried_ts"]     # 1: proven by v1.0
+        def tried(ip):
+            a = known.get(ip)
+            if a is None or ("place" not in a and "route_ts" not in a):         # not proven by ping before v1.2, which has other ways
+                return 0
+            return 1 if "place" in a and "from" not in a else a["tried_ts"]     # 1: proven by v1.0
         days = lambda ip: RETRY_DAYS if known.get(ip, {}).get("tried_verdict") == "unclear" else RECHECK_DAYS
         return sorted((ip for ip in self.nodes if tried(ip) < now - days(ip) * 86400), key=lambda ip: (tried(ip), self.nodes[ip]["order"]))
 
     def check(self, ip):
-        node, now = self.nodes[ip], time.time()
+        node, now, before = self.nodes[ip], time.time(), self.addresses.get(ip) or {}
+        if before and "place" not in before and "route_ts" not in before and now - before["tried_ts"] < RETRY_DAYS * 86400:
+            self.addresses[ip] = {**before, **self.other_ways(ip, {}, before)}      # ping has just tried, before v1.2
+            return {"verdict": before["tried_verdict"], "city": None}
         check = GeoCheck(self.world, self.api.ping)
         first, networks = self.close.get((node["asn"], node["city"])) or ((), 0)
         res = check.run(ip, node["at"], node["port"], first, searched=networks == 1)
         old, day = self.addresses.get(ip) or {}, iso(now)[:10]
         if res["city"] is None:               # an earlier proof holds for a while
             keep = old if old.get("place") and now - old["ts"] < KEEP_DAYS * 86400 else {}
+            if not keep:
+                keep = self.other_ways(ip, check.answers, old)
             self.addresses[ip] = {**keep, "tried": day, "tried_ts": int(now), "tried_verdict": res["verdict"]}
             return res
         place = name_place(self.world, res["city"], self.known)
@@ -489,13 +535,42 @@ class GeoWatch(threading.Thread):
                 self.world.cities[p[0]]["nets"].pop(p[1], None)
         return res
 
+    def other_ways(self, ip, answers, old):
+        """For an address that ping could not prove: what its cloud says, otherwise the routers before it."""
+        region = self.regions.of(ip)
+        return {"region": region, "route_ts": int(time.time())} if region else self.routers(ip, answers, old)
+
+    def routers(self, ip, answers, old):
+        """{"route", "route_ts"}, see geo_route.py. An earlier answer holds for a while."""
+        node, now = self.nodes[ip], time.time()
+        before = {"route": old["route"]} if old.get("route") and now - old["route"]["ts"] < KEEP_DAYS * 86400 else {}
+        if not node["at"]:
+            return {**before, "route_ts": int(now)}
+        try:
+            traces = self.api.trace(ip, trace_probes(self.world, node["at"], answers))
+            said = geo_route.judge(self.names, traces, (node["country_code"], node["city"], *node["at"]), geo_route.own_words(node["provider"], node["asn"]))
+        except Stopped:
+            raise
+        except Exception as e:                # the pings before it are worth keeping, and the next address must not wait for this one
+            logger.warning(f"route to {ip}: {type(e).__name__}: {str(e)[:200]}")
+            said = None
+        if said:
+            country, city, lat, lon = said["place"]
+            before = {"route": {"place": {"city": city, "country_code": country, "latitude": lat, "longitude": lon}, "heard": said["heard"], "router": said["router"],
+                                "rtt_ms": said["rtt_ms"], "networks": said["networks"], "checked": iso(now)[:10], "ts": int(now)}}
+            if not said["same"]:
+                self.corrected.append(f"{node['name']} ({node['cluster']}, {ip}): {node['city'] or 'unknown'}, {node['country_code'] or '??'} -> {city}, {country}, "
+                                      f"by its router {said['router']}")
+        return {**before, "route_ts": int(now)}
+
     def send_report(self, done):
         if self.report and self.corrected and (done or time.time() - self.reported >= REPORT_S):
             proven = sum(1 for ip in self.nodes if (self.addresses.get(ip) or {}).get("place"))
+            others = sum(1 for ip in self.nodes if {"route", "region"} & set(self.addresses.get(ip) or ()))
             tried = sum(1 for ip in self.nodes if ip in self.addresses)
             more = [f"and {len(self.corrected) - 20} more"] if len(self.corrected) > 20 else []
-            self.report("\n".join([f"Locations corrected by ping: {len(self.corrected)}", *self.corrected[:20], *more,
-                                   f"Proven {proven} of {len(self.nodes)} addresses, checked {tried}"]))
+            self.report("\n".join([f"Locations corrected: {len(self.corrected)}", *self.corrected[:20], *more,
+                                   f"Proven {proven} of {len(self.nodes)} addresses, {others} more by their routers or their cloud, checked {tried}"]))
             self.corrected, self.reported = [], time.time()
 
     def run(self):
@@ -526,12 +601,20 @@ def main():
     ap.add_argument("--at", help="the place to check, lat,lon")
     ap.add_argument("--port", type=int, help="gossip port, asked over TCP when ping gets no answer")
     args = ap.parse_args()
-    api = Globalping(threading.Event())
-    check = GeoCheck(Map(api.probes()), api.ping)
-    res = check.run(args.ip, tuple(float(x) for x in args.at.split(",")) if args.at else None, args.port)
+    api, at = Globalping(threading.Event()), tuple(float(x) for x in args.at.split(",")) if args.at else None
+    world, regions = Map(api.probes()), Regions()
+    check = GeoCheck(world, api.ping)
+    res = check.run(args.ip, at, args.port)
     print(json.dumps(res))
     for (city, asn), ms in sorted(check.answers.items(), key=lambda x: x[1])[:12]:
         print(f"  {ms:8.2f} ms  AS{asn:<7} {', '.join(x for x in reversed(city) if x)}")
+    regions.refresh()
+    print("cloud:", json.dumps(regions.of(args.ip), ensure_ascii=False))
+    if at:
+        names, traces = geo_route.Names(), api.trace(args.ip, trace_probes(world, at, check.answers))
+        print("routers:", json.dumps(geo_route.judge(names, traces), ensure_ascii=False))
+        for t in traces:
+            print(f"  from {t['at']}, node {t['ms']} ms, before it {t['hops'][-3:]}, says {geo_route.says(names, t)}")
 
 
 if __name__ == "__main__":

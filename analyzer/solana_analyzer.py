@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
 """
-Solana Network Decentralization Analyzer v3.24
+Solana Network Decentralization Analyzer v3.25
 ==============================================
+Changes in v3.25.0 (2026-12-25):
+- Two more proofs for nodes that ping cannot reach. geolocation.basis "route":
+  the last routers before the node name the city, and the node answers as fast
+  as they do; geolocation.route says which router (automation/geo_route.py).
+  And "only_site" also when the cloud itself says in which region it keeps the
+  address, geolocation.cloud_region (Amazon and Google, see cloud_regions.py).
+
 Changes in v3.24.0 (2026-12-25):
 - metrics.chain.shred_version and shred_since: the shred version that most of the
   stake runs on, and when it changed last, that is when the cluster was restarted
@@ -520,7 +527,7 @@ DZ_LIST_TIMEOUT = 25
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.24.0"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.25.0"   # published in every snapshot; raise it with every change of the data
 
 CLUSTER_URLS = {
     "mainnet-beta": "https://api.mainnet-beta.solana.com",
@@ -2148,8 +2155,11 @@ def distance_km(a, b):
     x = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
     return 12742 * math.asin(min(1.0, math.sqrt(x)))
 
+LOCATION_BASIS = ("ping", "neighbours", "route", "only_site", "databases")      # the strongest first
+
+
 def basis_of(geo):
-    """v3.23: what a location rests on: ping, neighbours, only_site or databases."""
+    """v3.23: what a location rests on, one of LOCATION_BASIS."""
     return "ping" if geo.sources.get("_measured") else geo.sources.get("_basis", "databases")
 
 
@@ -5075,10 +5085,11 @@ class SolanaNetworkAnalyzer:
             logger.info(f"🗺️  Geo overrides: {', '.join(parts)}")
 
     def _watched_locations(self):
-        """v3.14: {ip: result} of geo_watch.py, {} without the file. A proof stays good for weeks, so its age does not matter."""
+        """v3.14: {ip: result} of geo_watch.py, {} without the file. A proof stays good for weeks, so its age does not matter.
+        A result has "place" when ping proved it, since v3.25 otherwise "route" or "region" when they are known."""
         try:
             with open(os.path.join(self.data_dir or "", WATCH_DIR, GEO_WATCH_FILE)) as f:
-                return {ip: a for ip, a in json.load(f)["addresses"].items() if a.get("place")}
+                return {ip: a for ip, a in json.load(f)["addresses"].items() if a.get("place") or a.get("route") or a.get("region")}
         except FileNotFoundError:
             return {}
         except Exception as e:
@@ -5092,7 +5103,8 @@ class SolanaNetworkAnalyzer:
         a district, so a suburb in the database is not a mistake.
         """
         by_hand = load_measured_locations(os.path.join(os.path.dirname(os.path.abspath(__file__)), GEO_MEASURED_FILE))
-        watched = self._watched_locations()
+        seen = self._watched_locations()
+        watched = {ip: a for ip, a in seen.items() if a.get("place")}
         moved = 0
 
         def correct(geo, source, **to):
@@ -5138,18 +5150,27 @@ class SolanaNetworkAnalyzer:
                 continue
             now = geo.country_code, places.metros.of(geo.city, geo.country_code, geo.latitude, geo.longitude)
             near, only = places.neighbours(ip), places.only.get(((self.dc_overrides.get(geo.asn) or {}).get("display_name"), geo.country_code))
+            route, region = ((seen.get(ip) or {}).get(k) for k in ("route", "region"))          # v3.25: geo_route.py, cloud_regions.py
+            there = lambda x: (x["place"]["country_code"], places.metros.of(x["place"]["city"], x["place"]["country_code"], x["place"]["latitude"], x["place"]["longitude"]))
+            at = None
             if near:
                 to, geo.sources["_basis"], geo.sources["_neighbours"] = near[:2], "neighbours", near[2]
+            elif route and (route["heard"] or there(route) == now):     # a node that never answers is not moved
+                to, geo.sources["_basis"] = there(route), "route"
+                geo.sources["_route"], at = {k: route[k] for k in ("router", "rtt_ms", "networks", "checked")}, (route["place"]["latitude"], route["place"]["longitude"])
+            elif region:
+                to, geo.sources["_basis"], geo.sources["_region"] = there(region), "only_site", f"{region['cloud']} {region['name']}"
+                at = region["place"]["latitude"], region["place"]["longitude"]
             elif only:
                 to, geo.sources["_basis"] = (geo.country_code, only), "only_site"
             else:
                 continue
-            at = places.spot(*to)
+            at = places.spot(*to) or at
             if to != now and at:
                 correct(geo, geo.sources["_basis"], city=to[1], region="", country_code=to[0], latitude=at[0], longitude=at[1])
                 basis[geo.sources["_basis"]] += 1
         if moved or basis:
-            logger.info(f"Locations corrected: {moved} by ping, {basis['neighbours']} by proven neighbours, {basis['only_site']} by the only site of the provider")
+            logger.info(f"Locations corrected: {moved} by ping, " + ", ".join(f"{n} by {k}" for k, n in basis.items()))
 
     def _detect_co_hosted(self):
         c = 0
@@ -5616,7 +5637,7 @@ class SolanaNetworkAnalyzer:
         for r in online:
             if self.geo_data.get(r.ip_address):
                 rests[basis_of(self.geo_data[r.ip_address])].append(r)
-        m["location_check"]["basis"] = {k: {"validators": len(rests[k]), "stake_pct": share(rests[k])} for k in ("ping", "neighbours", "only_site", "databases")}
+        m["location_check"]["basis"] = {k: {"validators": len(rests[k]), "stake_pct": share(rests[k])} for k in LOCATION_BASIS}
 
         # v3.16
         judged = [r for r in all_val if r.checks]
@@ -5837,6 +5858,10 @@ class SolanaNetworkAnalyzer:
             d["geolocation"]["basis"] = basis_of(geo)                     # v3.23
             if geo.sources.get("_neighbours"):
                 d["geolocation"]["neighbours"] = geo.sources["_neighbours"]
+            if geo.sources.get("_route"):
+                d["geolocation"]["route"] = geo.sources["_route"]         # v3.25
+            if geo.sources.get("_region"):
+                d["geolocation"]["cloud_region"] = geo.sources["_region"]
         else:
             d["geolocation"] = None
 
