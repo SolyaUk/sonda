@@ -53,6 +53,11 @@ from Solana clusters and produces JSON snapshots.
   (`automation/cloud_regions.py`) or its only site in the country (`only_city` in
   `dc_overrides.yaml`). Also used for the past, by `automation/epochs.py`.
 
+- **`stake_sources.py`**: how much of the stake of a validator comes from the Foundation
+  and from pools, from the labels that Trillium gives to stake accounts. Names and groups are at the top of the file: when a
+  new pool shows up as "Unnamed" or with an ugly name, add it to `NAMES`. Also reads the
+  past, for `automation/source_watch.py`.
+
 - **`metros.yaml`**: large cities with their districts, suburbs and data center
   towns. Everything that is counted by city is counted by metro.
 

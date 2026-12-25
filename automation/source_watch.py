@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""
+source_watch.py - how much of the stake of mainnet the Foundation and the pools gave, epoch by epoch (v1.0, 2026-12-25)
+
+Trillium keeps for every finished epoch since May 2024 how much of the stake of each validator came from the Solana
+Foundation and from the stake pools (see analyzer/stake_sources.py for how this is read). One file per epoch is kept in
+<data_dir>/stake_sources/<epoch>.json.gz with the labels as they came, so that better names can also be given to the past.
+
+The analyzer writes the file of the epoch that has just ended, from the list that it reads anyway. This watch asks for
+what is missing: every epoch since DENSE_FROM, every EVERY-th one before, one request every four minutes, the latest
+first; then it has nothing more to ask. Whenever a file has come it writes and publishes, at most once an hour,
+
+  epochs/mainnet-beta/stake_sources.json      stake of the Foundation, of all pools together and of all others, epoch by epoch
+  epochs/mainnet-beta/after_foundation.json   what became of the validators to which the Foundation stopped delegating
+
+A thread of run_sonda.py; `source_watch: false` at the top level of the config turns it off. By hand:
+  python3 source_watch.py --config config.yaml [--epochs 613,617] [--no-upload]
+"""
+
+import argparse
+import gzip
+import json
+import logging
+import os
+import sys
+import threading
+import time
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+import requests
+import yaml
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "analyzer"))
+import stake_sources                                                      # noqa: E402
+
+logger = logging.getLogger("source_watch")
+
+URL = "https://api.trillium.so/validator_rewards"
+AGENT = "SONDA (https://sonda.network)"
+POLL_S = 240
+PUBLISH_S = 3600
+FIRST, EVERY = 613, 4            # 9 May 2024, the first epoch of our own history of the past as well (past_from_chain.py)
+DENSE_FROM = 1080                # November 2026: the Foundation has new rules and takes stake back every week
+TRIES = 3
+CLUSTER = "mainnet-beta"
+
+
+class SourceWatch(threading.Thread):
+
+    def __init__(self, data_dir, stop, publish=None, poll_s=POLL_S):
+        super().__init__(name="stake-sources", daemon=True)
+        self.data, self.folder = Path(data_dir), Path(data_dir) / "stake_sources"
+        self.stop, self.publish, self.poll_s = stop, publish, poll_s
+        self.refused, self.published, self.sent = {}, 0, None
+
+    def have(self):
+        return stake_sources.kept(self.folder)
+
+    def missing(self, have):
+        """The epochs to ask for, the latest first; None: we do not even know which epoch is the last one."""
+        if not have:
+            return None
+        known = set(have)
+        return [e for e in range(have[-1] - 1, FIRST - 1, -1)
+                if (e >= DENSE_FROM or (e - FIRST) % EVERY == 0) and e not in known and self.refused.get(e, 0) < TRIES]
+
+    def ask(self, epoch=None):
+        """Get one epoch and keep it. True when there is a new file."""
+        r = requests.get(URL + (f"/{epoch}" if epoch else ""), timeout=60, headers={"User-Agent": AGENT})
+        if r.status_code == 404 and epoch:
+            self.refused[epoch] = TRIES                      # it will not come later either
+            return False
+        r.raise_for_status()
+        rows = r.json()
+        rows = list(rows.values()) if isinstance(rows, dict) else rows
+        found = {str(x.get("epoch")) for x in rows}
+        if len(found) != 1 or not next(iter(found)).isdigit() or epoch and found != {str(epoch)}:
+            raise ValueError("the answer is not one epoch")
+        return stake_sources.save(self.folder, found.pop(), rows)
+
+    def files(self, past, own):
+        """The same file twice: of the years before our own snapshots, and of our own time (epochs.py)."""
+        for path in (HERE / "past" / past, self.data / "epochs" / CLUSTER / own):
+            try:
+                yield json.loads(gzip.decompress(path.read_bytes()) if path.suffix == ".gz" else path.read_text())
+            except (OSError, ValueError) as e:
+                logger.warning(f"{path.name}: {type(e).__name__}")
+
+    def days(self):
+        """{epoch: date}"""
+        return {e: d for doc in self.files("trends.json.gz", "trends.json") for e, d in zip(doc["epochs"], doc["dates"])}
+
+    def homes(self):
+        """{vote: [(first epoch, last epoch, (provider, country code)), ...]}"""
+        out = {}
+        for doc in self.files("stays.json.gz", "moves.json"):
+            places = [(p["provider"], p["country_code"]) for p in doc["places"]]
+            for vote, stays in doc["stays"].items():                       # the last one has no end: it lasts as long as the file
+                out.setdefault(vote, []).extend((a, b or doc["epochs"][-1], places[k]) for a, b, k in stays)
+        return out
+
+    def build(self, have):
+        """Both documents, or None when the epochs have no dates yet."""
+        days, homes, past = self.days(), self.homes(), stake_sources.Past()
+        for e, rows in stake_sources.read(self.folder, [e for e in have if e in days]):
+            past.add(e, days[e], rows, {vote: place for vote, stays in homes.items() for a, b, place in stays if a <= e <= b})
+        if len(past.epochs) <= stake_sources.SETTLED:
+            return None
+        meta = {"cluster": CLUSTER, "source": "Trillium", "updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "from_epoch": past.epochs[0], "to_epoch": past.epochs[-1], "still_missing": len(self.missing(have) or [])}
+        day = {e: date.fromisoformat(d[:10]).toordinal() for e, d in days.items()}
+        return {"stake_sources": {"meta": meta, **past.history()}, "after_foundation": {"meta": meta, **past.left_alone(day.get)}}
+
+    def tell(self, have):
+        docs = self.build(have)
+        if not docs:
+            return False
+        done = True
+        for name, doc in docs.items():
+            path = self.data / "epochs" / CLUSTER / f"{name}.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(doc, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, path)
+            done = (not self.publish or bool(self.publish(path, f"epochs/{CLUSTER}/{name}.json"))) and done
+        return done
+
+    def step(self):
+        have = self.have()
+        todo = self.missing(have)
+        if todo is None or todo:
+            epoch = todo[0] if todo else None
+            try:
+                if not self.ask(epoch) and epoch:
+                    self.refused[epoch] = self.refused.get(epoch, 0) + 1
+            except Exception:
+                if epoch:
+                    self.refused[epoch] = self.refused.get(epoch, 0) + 1
+                raise
+            finally:
+                have = self.have()
+                todo = self.missing(have)
+        files = [(e, (self.folder / f"{e}.json.gz").stat().st_mtime_ns) for e in have]
+        if files and files != self.sent and (not todo or time.time() - self.published >= PUBLISH_S):
+            if self.tell(have):
+                self.sent = files
+            self.published = time.time()
+            logger.info(f"stake sources: {len(have)} epochs from {have[0]} to {have[-1]}, {len(todo or [])} to ask for")
+
+    def run(self):
+        logger.info(f"stake sources watch started, a request every {self.poll_s} s while epochs are missing")
+        failures = 0
+        while not self.stop.is_set():
+            try:
+                self.step()
+                failures = 0
+            except Exception as e:
+                failures += 1
+                if failures in (1, 5) or failures % 100 == 0:
+                    logger.warning(f"stake sources: {failures} failures in a row: {type(e).__name__}")
+            self.stop.wait(self.poll_s * min(1 + failures, 15))
+
+
+def main():
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--config", required=True)
+    ap.add_argument("--epochs", help="ask for these now, with a pause of ten seconds")
+    ap.add_argument("--no-upload", action="store_true")
+    args = ap.parse_args()
+    config = yaml.safe_load(Path(args.config).read_text())
+    publish = None
+    if not args.no_upload:
+        import r2_upload
+        s3, bucket = r2_upload.make_s3_client(config), config["r2"]["bucket"]
+        publish = lambda path, key: r2_upload.upload_file(s3, bucket, Path(path), key)
+    w = SourceWatch(config["paths"]["data_dir"], threading.Event(), publish)
+    for e in [int(x) for x in (args.epochs or "").split(",") if x]:
+        print(e, "ok" if w.ask(e) else "nothing")
+        time.sleep(10)
+    print("written" if w.tell(w.have()) else "nothing to write yet")
+
+
+if __name__ == "__main__":
+    main()

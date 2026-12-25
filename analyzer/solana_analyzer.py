@@ -1,7 +1,15 @@
 #!/usr/bin/env python3
 """
-Solana Network Decentralization Analyzer v3.25
+Solana Network Decentralization Analyzer v3.26
 ==============================================
+Changes in v3.26.0 (2026-12-25):
+- record.stake_sources and metrics.stake_sources, on mainnet: how much of the
+  stake comes from the Solana Foundation, from all stake pools together and from
+  everybody else, for the last finished epoch, from the accounts that Trillium
+  sorts by their authorities; how large the largest source of a validator is;
+  what the stake of the Foundation does to the shared fate of the network (see
+  stake_sources.py).
+
 Changes in v3.25.0 (2026-12-25):
 - Two more proofs for nodes that ping cannot reach. geolocation.basis "route":
   the last routers before the node name the city, and the node answers as fast
@@ -434,6 +442,8 @@ import subprocess
 import argparse
 import re
 import proven_places              # v3.23: neighbours of proven addresses, analyzer/proven_places.py
+import stake_sources              # v3.26: on how few decisions the stake hangs, analyzer/stake_sources.py
+from shared_fate import shared_fate  # v3.16, a file of its own since v3.26
 try:
     import validator_age as vage  # v3.13: JIP-25 age helpers, analyzer/validator_age.py next to this script
 except ImportError:
@@ -527,7 +537,7 @@ DZ_LIST_TIMEOUT = 25
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.25.0"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.26.0"   # published in every snapshot; raise it with every change of the data
 
 CLUSTER_URLS = {
     "mainnet-beta": "https://api.mainnet-beta.solana.com",
@@ -837,6 +847,7 @@ class NodeInfo:
     ticket: Optional[Dict] = None                    # v3.19: what is left for admission tickets (ticket_watch.py)
     rewards: Optional[Dict] = None                   # v3.23: what of the inflation rewards reaches the stakers (validator_series.py)
     upgrades: Optional[Dict] = None                  # v3.21: for how many of the next activations its software is ready (upgrades.py)
+    stake_sources: Optional[Dict] = None             # v3.26: on how few decisions its stake hangs (stake_sources.py), mainnet only
     checks: Optional[Dict] = None                    # v3.16: see CHECK_LIMITS
     testnet_pubkey: Optional[str] = None
     icon_url: Optional[str] = None
@@ -1246,7 +1257,7 @@ SOURCE_MAX_DAYS = {"trillium": 3, "bam": 3, "rakurai": 14, "doublezero": 3, "dou
 # of Rakurai may well stand still for weeks, so these are only marked.
 SOURCE_FIELDS = {
     "ibrl": ("ibrl",),
-    "trillium": ("slot_duration_median", "mean_vote_latency", "median_vote_latency", "is_sfdp", "sfdp_state"),
+    "trillium": ("slot_duration_median", "mean_vote_latency", "median_vote_latency", "is_sfdp", "sfdp_state", "stake_sources"),
     "bam": ("bam_node", "bam_region"),
 }
 
@@ -1484,19 +1495,6 @@ def middle_of(weights):
         lat, lon = math.radians(lat), math.radians(lon)
         x += w * math.cos(lat) * math.cos(lon); y += w * math.cos(lat) * math.sin(lon); z += w * math.sin(lat)
     return (math.degrees(math.atan2(z, math.hypot(x, y))), math.degrees(math.atan2(y, x))) if max(map(abs, (x, y, z))) > 1e-9 else None
-
-def shared_fate(rows):
-    """v3.16: [(stake, provider, country)] -> for every row the share of stake at the same provider or in the same country, and
-    the average of these shares over stake. Stake given to a row below the average lowers it, given to one above it raises it."""
-    provider, country, both = Counter(), Counter(), Counter()
-    for s, p, c in rows:
-        provider[p] += s; country[c] += s; both[p, c] += s
-    total = sum(country.values())
-    if not total:
-        return [], None
-    each = [(provider[p] + country[c] - both[p, c]) / total for _, p, c in rows]
-    return each, sum(s * x for (s, _, _), x in zip(rows, each)) / total
-
 
 def calc_gini(values):
     if not values: return 0.0
@@ -2284,6 +2282,7 @@ class SolanaNetworkAnalyzer:
         self.votes_doc = None                    # v3.13 step 7: vote_watch.py file of this cluster
         self.tickets_doc = None                  # v3.19: ticket_watch.py file of this cluster
         self.rewards_doc = None                  # v3.23: series/rewards.json, mainnet
+        self.stake_sources = self.stake_sources_file = None   # v3.26: metrics.stake_sources and stake_sources.json, mainnet
         self.jito_check = None                   # v3.20: the rules of the Jito steward applied by us (mainnet)
         self.records: List[NodeInfo] = []
         self.all_ips: Set[str] = set()
@@ -2380,6 +2379,7 @@ class SolanaNetworkAnalyzer:
         self._canonicalize_asn_names()  # v3.11: one name per ASN, provider level
         self._detect_co_hosted(); self._determine_version_status(); self._calculate_superminority()
         self._judge_validators()     # v3.16
+        self._attach_stake_sources()  # v3.26, needs the places; non-critical
         return True
 
     def _pick_rpc(self):
@@ -3941,6 +3941,36 @@ class SolanaNetworkAnalyzer:
             }
             r.checks = {**checks, "passed": sum(v is True for v in checks.values()), "failed": sum(v is False for v in checks.values())}
 
+    def _attach_stake_sources(self):
+        """v3.26: record.stake_sources, metrics.stake_sources and the file stake_sources.json, see stake_sources.py."""
+        self.stake_sources = self.stake_sources_file = None
+        if self.cluster != "mainnet-beta" or ((self.sources or {}).get("trillium") or {}).get("stale"):
+            return
+        try:
+            table = {v.get("vote_account_pubkey"): v for v in self.trillium_data.values()}
+            if self.data_dir and len({v.get("epoch") for v in table.values()}) == 1:         # for source_watch.py
+                stake_sources.save(os.path.join(self.data_dir, "stake_sources"), next(iter(table.values()))["epoch"], table.values())
+            rows, epochs = [], set()
+            for r in self.records:
+                if not (r.is_validator and r.vote_account and r.stake_percentage):
+                    continue
+                row = table.get(r.vote_account) or {}
+                known, g = stake_sources.of_row(row), self.geo_data.get(r.ip_address) if r.ip_address else None
+                if known:
+                    r.stake_sources = stake_sources.short(int(row["epoch"]), *known)
+                    epochs.add(int(row["epoch"]))
+                rows.append({"stake": (r.activated_stake_lamports or 0) / LAMPORTS_PER_SOL, "parts": known[1] if known else {},
+                             "participant": r.sfdp_state == "Approved", "top": r.is_superminority,
+                             "place": (g.provider or g.asn_name, g.country_code, g.city_key, g.continent_code or continent_from_code(g.country_code))
+                             if g and g.country_code and g.country_code != "??" else None})
+            if not epochs:
+                return
+            summary, doc = stake_sources.network(rows)
+            self.stake_sources, self.stake_sources_file = {"epoch": max(epochs), **summary}, {"epoch": max(epochs), **summary, **doc}
+            logger.info(f"✅ Stake sources: epoch {max(epochs)}, the Foundation {summary['foundation']['stake_pct']}%, pools {summary['pools']['stake_pct']}%")
+        except Exception as e:                    # the snapshot does not wait for it
+            logger.warning(f"⚠️  Stake sources: {type(e).__name__}: {e}")
+
     def _vote_metrics(self, all_val):
         """v3.13 step 7: metrics.votes. Who misses votes, and whose signatures finalize the chain."""
         if not self.votes_doc:
@@ -5367,6 +5397,7 @@ class SolanaNetworkAnalyzer:
             "votes": self._vote_metrics(all_val),  # v3.13 step 7 (every cluster; null while vote_watch.py is not running)
             "tickets": self._tickets_metrics(all_val),  # v3.19 (every cluster; null while ticket_watch.py is not running)
             "rewards": self._rewards_metrics(all_val),  # v3.23 (mainnet, null elsewhere)
+            "stake_sources": self.stake_sources,   # v3.26 (mainnet, null elsewhere)
             "upgrades": self.upgrades,             # v3.21 (every cluster; null while upgrades.py has not run)
             "post_quantum": self._pq_metrics(),    # v3.13 step 7 (null without version 2 transactions)
             "doublezero": dz_metrics,
@@ -5898,6 +5929,7 @@ class SolanaNetworkAnalyzer:
                 "commission_record": rec.commission_record,              # v3.16
                 "ticket": rec.ticket,                                    # v3.19
                 "rewards": rec.rewards,                                  # v3.23
+                "stake_sources": rec.stake_sources,                      # v3.26 (mainnet)
                 "upgrades": rec.upgrades,                                # v3.21
                 "checks": rec.checks,                                    # v3.16
                 "mev_commission": rec.mev_commission,
@@ -6035,6 +6067,8 @@ class SolanaNetworkAnalyzer:
                 full["jito_pool"] = self._jito_pool()
             except Exception as e:                       # a page of its own, the snapshot goes out without it
                 logger.warning(f"⚠️  Jito pool: {type(e).__name__}: {e}")
+        if self.stake_sources_file:
+            full["stake_sources"] = {"meta": {"cluster": self.cluster, "timestamp": self.run_timestamp}, **self.stake_sources_file}   # v3.26: a file of its own as well
         out = json.dumps(full, indent=2, ensure_ascii=False)
         if output_file:
             with open(output_file, "w") as f: f.write(out)

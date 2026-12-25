@@ -871,8 +871,10 @@ def _start_watchers(config: dict, notifier, shutdown: threading.Event) -> list:
     the analyzer reads the files; whatever happens to them, the workers go on.
     snapshot_watch.py (v6.15) asks every ten minutes who gives a snapshot and publishes
     the answer itself.
+    source_watch.py (v6.16) fetches how much the Foundation and the pools gave in the epochs
+    that we have missed, and publishes it epoch by epoch.
     `watch: false` in a cluster's config turns all but geo_watch.py off for it,
-    `geo_watch: false` and `snapshot_watch: false` at the top level these two.
+    `geo_watch: false`, `snapshot_watch: false` and `source_watch: false` at the top level these three.
     """
     out, watched, chains = [], [], {}
     clusters_cfg, paths = config.get("clusters") or {}, config.get("paths") or {}
@@ -898,6 +900,8 @@ def _start_watchers(config: dict, notifier, shutdown: threading.Event) -> list:
             out.append(GeoWatch(watched, paths["data_dir"], shutdown, api=Globalping(shutdown, token), report=notifier.send_note))
         if config.get("snapshot_watch", True):
             out += _snapshot_watchers(config, chains, notifier, shutdown)
+        if "mainnet-beta" in watched and config.get("source_watch", True):
+            out += _source_watchers(config, shutdown)
         for w in out:
             w.start()
     except Exception as e:
@@ -919,6 +923,18 @@ def _snapshot_watchers(config: dict, chains: dict, notifier, shutdown: threading
                 for cluster, urls in chains.items()]
     except Exception as e:
         logger.warning(f"snapshot watch not started: {type(e).__name__}")
+        return []
+
+
+def _source_watchers(config: dict, shutdown: threading.Event) -> list:
+    """v6.16: how much of the stake the Foundation and the pools gave, epoch by epoch. The same rule: a mistake here stops nobody else."""
+    try:
+        import r2_upload
+        from source_watch import SourceWatch
+        s3, bucket = r2_upload.make_s3_client(config), config["r2"]["bucket"]
+        return [SourceWatch(config["paths"]["data_dir"], shutdown, publish=lambda path, key: r2_upload.upload_file(s3, bucket, Path(path), key))]
+    except Exception as e:
+        logger.warning(f"stake sources watch not started: {type(e).__name__}")
         return []
 
 

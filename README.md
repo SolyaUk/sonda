@@ -127,6 +127,18 @@ A list sorted by stake or by a performance score puts exchanges and private node
 
 Published per validator (`shared_fate`, `uptime`, `commission_record`, `checks`), per cluster (`metrics.validators.decentralization.shared_fate`, `metrics.validators.checks`) and per epoch since April 2026 (`trends.json`), where every change of shared fate is split into three parts: validators that moved, stake that was delegated somewhere else, validators that came and left.
 
+### Who delegates the stake
+
+What one decision has given to a validator, one decision can take away. And a validator does not choose who stands next to it, but whoever delegates to it does. [Trillium](https://trillium.so) sorts the stake accounts of mainnet by their authorities and says how much of the stake of a validator comes from the Solana Foundation, how much from stake pools, and how much from owners that nobody has a name for. SONDA asks what that means for the network:
+
+| Metric | What it is |
+|---|---|
+| **Dependence** | The shares of the Foundation, of all pools together and of everybody else in the stake of a validator, and how large its largest source is. The larger it is, the more depends on a single decision |
+| **The Foundation on the map** | For the average SOL that the Foundation delegates: how much of all stake stands at the same provider or in the same country. Lower than the number of the network: it goes where others are not. And its effect: the shared fate of the network minus what it would be without this stake |
+| **After the Foundation** | What became of the validators to which the Foundation stopped delegating since May 2024: how many still vote after 30, 90 and 365 days, by the stake that they had from others |
+
+Per validator `stake_sources`, for the network `metrics.stake_sources`, epoch by epoch since May 2024 `epochs/mainnet-beta/stake_sources.json` and `after_foundation.json`. The method: [`analyzer/stake_sources.py`](analyzer/stake_sources.py), [`automation/source_watch.py`](automation/source_watch.py).
+
 ### Infrastructure Intelligence
 
 | Source | Data |
@@ -134,7 +146,7 @@ Published per validator (`shared_fate`, `uptime`, `commission_record`, `checks`)
 | **DoubleZero** | Device locations, validator connections, multicast groups |
 | **BAM** | Node topology, validator mapping, stake %; IBRL: how long every validator holds its leader slots |
 | **Rakurai** | MEV-optimized validator detection, geo distribution |
-| **Trillium** | Client types, vote latency, slot duration, SFDP status |
+| **Trillium** | Client types, vote latency, slot duration, SFDP status, stake accounts sorted by who delegates them |
 | **Endpoints** | 90+ infrastructure endpoints with per-service reachability checks |
 | **Stake pools** | Ranks and stake in Jito, xSHIN, SOL Strategies, JPool and JagPool, the pool's own reasons, number of funded places. Scores and shares of Jito come from the account of its steward program on chain |
 | **Outlook for the Jito pool** | The rules of the steward applied to the same accounts by SONDA, every six hours: who keeps a place at the next scoring if everybody goes on as now, what the last place takes now, took in the past epochs and will take, and for everybody without a place the smallest change that gives one, with the epoch in which it does. The last scoring is repeated every time, and the outlook is published only while at least 98% of its scores come out the same as on chain; a forecast made as many epochs before it is compared with what came |
@@ -201,6 +213,8 @@ sonda/
 │   ├── geo_overrides.yaml          DZ-verified location overrides
 │   ├── geo_measured.yaml           Locations measured by ping and checked by hand
 │   ├── proven_places.py            Where a node stands that does not answer to ping
+│   ├── stake_sources.py            On how few decisions the stake hangs: the Foundation, pools, all others
+│   ├── shared_fate.py              How much of the stake would go dark together
 │   └── README.md                   Detailed usage and reference
 │
 ├── automation/                     Orchestration and pipeline glue
@@ -230,6 +244,7 @@ sonda/
 │   ├── geo_route.py                Where ping does not reach: what the names of the last routers say
 │   ├── cloud_regions.py            In which region Amazon and Google keep an address, by their own lists
 │   ├── snapshot_watch.py           How to join a cluster today: shred version, who gives a snapshot
+│   ├── source_watch.py             How much of the stake the Foundation and the pools gave since May 2024
 │   ├── pools_fetch.py              Stake pool ranks and on-chain pool stake
 │   ├── validator_series.py         Stake and performance of every validator, epoch by epoch, from the chain
 │   ├── series_upload.py            Many small files to R2, only those that have changed
@@ -598,9 +613,11 @@ data.sonda.network/
 │   │   ├── releases.json            ~30 KB, mainnet only: how fast every release was taken, readiness for every feature gate
 │   │   ├── outages.json             ~50 KB, common outages of a provider, steadiness of every place
 │   │   ├── past_outages.json        ~60 KB, the same from December 2024 to May 2026, from vote credits (mainnet)
+│   │   ├── stake_sources.json       ~20 KB, mainnet only: stake of the Foundation, of all pools together and of all others since May 2024
+│   │   ├── after_foundation.json    ~60 KB, mainnet only: what became of the validators that the Foundation has left
 │   │   ├── halts.json               Times when the cluster made no blocks, since April 2026
 │   │   ├── endpoints.json           ~35 KB, availability of public endpoints by day, and their outages
-│   │   ├── series/{vote}.json       ~8 KB, stake, performance, commissions and places of a validator since May 2024
+│   │   ├── series/{vote}.json       ~10 KB, stake, performance, commissions and places of a validator since May 2024
 │   │   ├── providers/{slug}.json    ~10 KB, stake, validators, arrivals and time offline of a hosting provider since May 2024
 │   │   ├── index.json               List of the archived snapshots
 │   │   └── 5eykt4Us/epoch-N.json.gz Last full snapshot of epoch N
@@ -694,6 +711,25 @@ SONDA has snapshots of its own since epoch 961, 24 April 2026. `past.json` and `
                   "outages_90d": 1, "days": [100, 100], "outages": [[1783125525, 3669], [1793972291, 95]] }]
 }
 ```
+
+```json
+// stake_sources.json, mainnet only: how much of the stake the Foundation and all pools together gave, and where that of the Foundation stood
+{
+  "epochs": [1119, 1123], "dates": ["2026-12-18", "2026-12-23"], "stake_sol": [415980000, 416236728], "validators": [643, 642], "shared_fate_pct": [29.2, 29.3],
+  "foundation": { "stake_sol": [25900000, 25851766], "validators": [338, 337], "shared_fate_pct": [20.6, 20.5], "effect": [-1.19, -1.2],
+                  "more_than_half_of": [137, 136], "under_50k_without_it": [104, 105] },
+  "pools": { "stake_sol": [82100000, 82196489] }, "others": { "stake_sol": [307980000, 308188473] }
+}
+
+// after_foundation.json: the validators that the Foundation has left, and how many of them went on
+{
+  "fields": ["vote", "epoch", "own_sol", "foundation_sol", "stake_now_sol", "last_epoch"], "rows": [["<vote account>", 1101, 70000, 81000, 71500, 1123]],
+  "left": 900, "together": 300, "stayed": 600, "vote_now": 250, "median_stake_now_sol": 90000, "all": { "90d": { "of": 590, "vote_pct": 60.5 } },
+  "by_own_stake": [{ "own_from_sol": 50000, "own_to_sol": 100000, "validators": 120, "vote_now": 80, "365d": { "of": 90, "vote_pct": 71.1 } }]
+}
+```
+
+The figures in these two examples are made up. "Together" are validators that did not vote any more by the next record after the Foundation had left: which of the two came first cannot be told, so they are not part of the shares.
 
 Every endpoint is asked once a minute from one server: a TCP connection, an HTTPS request, or, for the BAM nodes of mainnet, the list that BAM publishes. An outage is at least two failed checks in a row, given as start and minutes. Checks in which half of all endpoints fail at once say something about our server and do not count. Services on UDP do not answer such questions and are not listed. The method: [`automation/endpoint_history.py`](automation/endpoint_history.py).
 

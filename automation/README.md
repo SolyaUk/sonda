@@ -33,10 +33,15 @@ output, uploads to R2, sends Telegram alerts.
   publishes `current/<cluster>/snapshots.json` itself, and tells the debug bot when
   the shred version changes, that is when the cluster was restarted.
 
+- **`source_watch.py`** - how much of the stake of mainnet the Foundation and the pools gave. The analyzer
+  keeps the figures of Trillium for every epoch that ends, in `sonda_data/stake_sources/`; this
+  thread fetches the epochs that are missing, one request every four minutes, about eleven hours
+  the first time, and publishes `stake_sources.json` and `after_foundation.json` in `epochs/mainnet-beta/`.
+
 They write to `sonda_data/watch/`; the analyzer adds the numbers to the snapshot.
 A failure there never stops the workers. `watch: false` in a cluster's config
-turns all but `geo_watch.py` off for it, `geo_watch: false` and `snapshot_watch: false`
-at the top level these two. Each file can be run by hand and then writes nothing:
+turns all but `geo_watch.py` off for it, `geo_watch: false`, `snapshot_watch: false` and
+`source_watch: false` at the top level these three. The first ones can be run by hand and then write nothing:
 
 ```bash
 python3 vote_watch.py --config config.yaml --cluster testnet --minutes 3

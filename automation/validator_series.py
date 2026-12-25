@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-validator_series.py - what the chain remembers about every validator, epoch by epoch (v1.2, 2026-12-25)
+validator_series.py - what the chain remembers about every validator, epoch by epoch (v1.3, 2026-12-25)
 
 Mainnet only, used by pools_fetch.py, which reads these accounts once an epoch anyway. Results:
   epochs/mainnet-beta/series/<vote>.json   stake, performance and commissions of one validator, and where it stood
@@ -208,6 +208,7 @@ def publish(raws, cluster, migration, epoch, config):
     if rewards:
         (path.parent / "rewards.json").write_text(json.dumps(rewards, separators=(",", ":")))
     stays = stays_before()
-    sent, failed = series_upload.send({**{vote: {**doc, "stays": stays.get(vote, [])} for vote, doc in docs.items()}, "axis": axis}, PREFIX, path, config)
+    sent, failed = series_upload.send({**{vote: {**doc, "stays": stays.get(vote, [])} for vote, doc in docs.items()}, "axis": axis},
+                                      PREFIX, path, config)
     logger.info(f"series: {sent} of {len(docs) + 1} files, epochs {axis['from_epoch']}..{axis['to_epoch']}"
                 + (f", {len(failed)} not uploaded ({failed[0]})" if failed else ""))
