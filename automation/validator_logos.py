@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-validator_logos.py - our own copies of the logos that validators publish (v1.0, 2026-12-25)
+validator_logos.py - our own copies of the logos that validators publish (v1.1, 2026-12-25)
 
 Operators put the address of a logo into their on-chain validator-info. Almost 500 different
 addresses on 275 hosts: a page that loads them directly shows every one of these hosts who is
@@ -10,6 +10,7 @@ server loads each logo once a week, turns it into a 96x96 PNG and puts it next t
   assets/validators/<vote account>.png     on R2
   assets/validators/index.json             what came from where, and why a logo could not be loaded
   <data_dir>/validator_logos/index.json    the same with our marks; the analyzer reads it (record.logo)
+  <data_dir>/validator_logos/large/        copies of up to 304x304 for the pictures that link_cards.py draws
 
 The addresses are written by strangers, so nothing in them is trusted:
   * http and https on their usual ports only, five redirects at most;
@@ -54,6 +55,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(
 logger = logging.getLogger("validator_logos")
 
 SIZE = 96                    # shown at 48 and 56 points, twice that on a sharp screen
+LARGE = 304                  # stays on this server
 SECONDS, BYTES, REDIRECTS = 20, 8 * 1024 * 1024, 5
 PIXELS = 50_000_000          # a small file can unpack into gigabytes
 FORMATS = {"PNG", "JPEG", "MPO", "WEBP", "GIF", "ICO", "BMP", "AVIF"}
@@ -150,7 +152,7 @@ def fetch(url):
 
 
 def face(data):
-    """The middle square of a picture as a 96x96 PNG, the way the site shows it."""
+    """The middle square of a picture, the way the site shows it: (96x96 PNG, a large one)."""
     head = data[:512].lstrip().lower()
     if head.startswith((b"<svg", b"<?xml")) or b"<svg" in head:
         raise Refused("SVG")
@@ -165,7 +167,7 @@ def face(data):
         if im.format == "JPEG":
             im.draft("RGB", (SIZE * 4, SIZE * 4))          # decode a large photo at a fraction of its size
         im = ImageOps.exif_transpose(im)
-        if im.mode.startswith("I;16"):                     # 16 bits of grey: Pillow would cut them off, not scale them
+        if im.mode.startswith("I"):                        # 16 bits of grey (older Pillow: I, newer: I;16) would be cut off, not scaled
             im = im.convert("I").point(lambda v: v * (1 / 256)).convert("L")
         im = im.convert("RGBA")
     except Refused:
@@ -176,18 +178,22 @@ def face(data):
     if side < 8:
         raise Refused("smaller than 8 pixels")
     x, y = (im.size[0] - side) // 2, (im.size[1] - side) // 2
-    im = im.crop((x, y, x + side, y + side)).resize((SIZE, SIZE), Image.LANCZOS)
-    if im.getchannel("A").getextrema()[1] < 16:
-        raise Refused("empty picture")
-    if im.getchannel("A").getextrema()[0] == 255:
-        im = im.convert("RGB")
-    out = io.BytesIO()
-    im.save(out, format="PNG", optimize=True)
-    return on_tile(out.getvalue())
+    square = im.crop((x, y, x + side, y + side))
+
+    def png(size):
+        im = square.resize((size, size), Image.LANCZOS)
+        if im.getchannel("A").getextrema()[1] < 16:
+            raise Refused("empty picture")
+        if im.getchannel("A").getextrema()[0] == 255:
+            im = im.convert("RGB")
+        out = io.BytesIO()
+        im.save(out, format="PNG", optimize=True)
+        return on_tile(out.getvalue())
+    return png(SIZE), png(min(LARGE, max(SIZE, side)))
 
 
 def load(url):
-    """(PNG, None) or (None, why not)."""
+    """((PNG, large PNG), None) or (None, why not)."""
     try:
         return face(fetch(url)), None
     except Refused as e:
@@ -237,16 +243,19 @@ def run(want, home, upload, now, force=False):
     except (FileNotFoundError, ValueError):
         index = {}
     urls, votes = index.get("urls") or {}, index.get("votes") or {}
-    todo = [u for u in dict.fromkeys(want.values()) if force or due(urls.get(u), now)]
+    # since version 1.1 there are large copies too: an address without one is loaded again
+    small = lambda u: (urls.get(u) or {}).get("sha256")
+    todo = [u for u in dict.fromkeys(want.values()) if force or due(urls.get(u), now) or small(u) and not (home / "large" / f"{small(u)}.png").exists()]
     good = 0
     with ThreadPoolExecutor(WORKERS) as pool:
-        for url, (png, why) in zip(todo, pool.map(load, todo)):
+        for url, (pictures, why) in zip(todo, pool.map(load, todo)):
             row = urls.setdefault(url, {"sha256": None, "failed": 0})
             row["checked"] = round(now)
-            if png:
-                row.update(sha256=hashlib.sha256(png).hexdigest(), failed=0, why=None); good += 1
-                (home / "png").mkdir(parents=True, exist_ok=True)
-                (home / "png" / f"{row['sha256']}.png").write_bytes(png)
+            if pictures:
+                row.update(sha256=hashlib.sha256(pictures[0]).hexdigest(), failed=0, why=None); good += 1
+                for folder, png in zip(("png", "large"), pictures):
+                    (home / folder).mkdir(parents=True, exist_ok=True)
+                    (home / folder / f"{row['sha256']}.png").write_bytes(png)
             else:
                 row.update(failed=row["failed"] + 1, why=why)
                 if row["failed"] >= KEEP_FAILURES:
