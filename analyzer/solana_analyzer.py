@@ -759,6 +759,12 @@ COUNTRY_INFO = {
     "VN": ("Vietnam", "AS"), "VU": ("Vanuatu", "OC"), "WS": ("Samoa", "OC"),
     "YE": ("Yemen", "AS"), "YT": ("Mayotte", "AF"), "ZA": ("South Africa", "AF"),
     "ZM": ("Zambia", "AF"), "ZW": ("Zimbabwe", "AF"),
+    # small places that an address table can name as well
+    "AI": ("Anguilla", "NA"), "AS": ("American Samoa", "OC"), "AW": ("Aruba", "NA"), "AX": ("Aland Islands", "EU"),
+    "BI": ("Burundi", "AF"), "BL": ("Saint Barthelemy", "NA"), "BQ": ("Caribbean Netherlands", "NA"), "CK": ("Cook Islands", "OC"),
+    "CW": ("Curacao", "NA"), "MF": ("Saint Martin", "NA"), "MP": ("Northern Mariana Islands", "OC"), "MS": ("Montserrat", "NA"),
+    "NR": ("Nauru", "OC"), "PM": ("Saint Pierre and Miquelon", "NA"), "SH": ("Saint Helena", "AF"), "ST": ("Sao Tome and Principe", "AF"),
+    "SX": ("Sint Maarten", "NA"), "TV": ("Tuvalu", "OC"), "WF": ("Wallis and Futuna", "OC"), "XK": ("Kosovo", "EU"),
 }
 
 def country_name_from_code(cc):
