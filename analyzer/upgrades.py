@@ -136,9 +136,10 @@ def split_title(text):
     """(["0437"], "Set lamports per byte to 1322") of "SIMD-0437-4: Set lamports per byte to 1322"."""
     one = r"(?:SIMD[- ]?)?\d{2,4}(?:-\d+)?"
     m = re.match(rf"(?=SIMD)({one}(?:\s*(?:/|,|and|&)\s*{one})*)(?: Amendment)?[:\s]\s*(.*)", text or "", re.S)
+    clean = lambda title: re.sub(r"\s*Feature Gate:?\s*$", "", title).strip()        # one text ends like the next one begins
     if not m:
-        return [], (text or "").strip()
-    return [x.zfill(4) for x in re.findall(r"(?<![\d-])(?:SIMD[- ]?)?(\d{2,4})", re.sub(r"(\d{2,4})-\d+", r"\1", m[1]))], m[2].strip()
+        return [], clean(text or "")
+    return [x.zfill(4) for x in re.findall(r"(?<![\d-])(?:SIMD[- ]?)?(\d{2,4})", re.sub(r"(\d{2,4})-\d+", r"\1", m[1]))], clean(m[2])
 
 
 def placeholder(gate):

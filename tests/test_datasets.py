@@ -1,0 +1,84 @@
+"""The same numbers as tables: every row adds up, every column is explained, and a name is never a formula."""
+
+import csv
+import io
+
+import datasets
+
+
+
+def trends(first, n, providers, located=100.0, **more):
+    """A small document in the form of trends.json. providers: {name: share}, the same in all epochs"""
+    line = lambda x: [x] * n
+    group = lambda names: {name: {"stake_pct": line(x), "validators": line(3)} for name, x in names.items()}
+    return {"meta": more.get("meta", {}), "epochs": list(range(first, first + n)), "dates": [f"2026-01-{k + 1:02d}" for k in range(n)],
+            "lines": {"validators": line(700), "located_stake_pct": line(located), "centre": line([50.1, 8.6]), "shared_fate": line(18.5)},
+            "by": {"provider": group(providers), "country": group({"DE": 60.0, "SG": 39.0}), "city": group({"Frankfurt am Main, DE": 60.0}), "client": group({"Agave": 70.0, "Jito": 30.0})}}
+
+
+def rows(text):
+    return list(csv.DictReader(io.StringIO(text)))
+
+
+def world(**more):
+    a, b, c = trends(180, 2, {"Amazon": 60.0, "Hetzner": 30.0}, 99.0), trends(613, 2, {"Hetzner": 100.0}), trends(961, 2, {"TeraSwitch": 90.0})
+    place = lambda *towns: [{"provider": p, "country_code": cc, "city": city, "lat": 1.0, "lon": 2.0} for p, cc, city in towns]
+    here, there = ("Hetzner", "DE", "Falkenstein"), ("TeraSwitch", "NL", "Amsterdam")
+    docs = {"records": a, "chain": b, "trends": c,
+            "stays": {"epochs": b["epochs"], "dates": b["dates"], "places": place(here, there), "stays": {"stayed": [[613, None, 1]], "moved": [[613, None, 0]], "gone": [[613, 613, 0]]}},
+            "moves": {"epochs": c["epochs"], "dates": c["dates"], "places": place(there), "stays": {"stayed": [[961, None, 0]], "moved": [[961, None, 0]], "new": [[962, None, 0]]}},
+            "record": {"validators": {"moved": {"commission": [[962, 5, 0]], "mev_commission": []}}}, "past_outages": {"events": []},
+            "outages": {"events": [{"start": 1767225600, "minutes": 3, "provider": "TeraSwitch", "validators": 7, "of": 90, "stake_pct": 2.9, "announced": None,
+                                    "cities": [{"city": "Amsterdam", "country_code": "NL"}, {"city": "Tokyo", "country_code": "JP"}]}]},
+            "halts": {"testnet": {"halts": [{"start": 1767225600, "end": 1767229200, "minutes": 60, "epoch": 900}]}}, "opened": None,
+            "cards": {"fields": ["vote", "name", "stake_sol", "delinquent"], "rows": [["a", "=HYPERLINK(1)", 5, False], ["b", None, 4, True]]},
+            "validators": [{"vote_account": "a", "client_type": "Agave", "version": "4.5.1"}]}
+    return {**docs, **more}
+
+
+def test_every_column_is_explained_and_every_row_is_complete():
+    files, index = datasets.build(world())
+    assert {d["name"] for d in index["datasets"]} == set(files) == set(datasets.TABLES) - {"feature_gates"}      # what is missing gives no table
+    for entry in index["datasets"]:
+        table = rows(files[entry["name"]])
+        assert len(table) == entry["rows"] and entry["bytes"] == len(files[entry["name"]].encode())
+        assert files[entry["name"]].split("\n")[0].split(",") == [c["name"] for c in entry["columns"]] and all(c["description"] for c in entry["columns"])
+
+
+def test_the_shares_of_an_epoch_add_up():
+    files, _ = datasets.build(world())
+    for name, whole in (("providers", {"180": 99.0, "613": 100.0, "961": 100.0}), ("countries", {"180": 99.0, "961": 100.0}), ("clients", {"613": 100.0})):
+        table = rows(files[name])
+        for epoch, total in whole.items():
+            assert abs(sum(float(r["stake_pct"]) for r in table if r["epoch"] == epoch) - total) < 0.01, (name, epoch)
+    first = [r for r in rows(files["providers"]) if r["epoch"] == "180"]
+    assert [r["provider"] for r in first] == ["Amazon", "Hetzner", "(others)"] and first[0]["source"] == "records"
+    assert {r["country"] for r in rows(files["countries"])} == {"Germany", "Singapore", "(others)"}
+
+
+def test_two_clients_that_cannot_be_told_apart_are_one_row():
+    chain = trends(613, 2, {"Hetzner": 100.0}, meta={"unsure": {"from_epoch": 614, "to_epoch": 614, "clients": ["Jito", "JitoBAM"], "together_pct": [30.0]}})
+    chain["by"]["client"]["Jito"]["stake_pct"][1] = None
+    table = [r for r in rows(datasets.build(world(chain=chain))[0]["clients"]) if r["epoch"] == "614"]
+    assert [(r["client"], float(r["stake_pct"])) for r in table] == [("Agave", 70.0), ("Jito or JitoBAM", 30.0)]
+
+
+def test_a_stay_goes_on_when_our_own_snapshots_begin():
+    table = {(r["vote_account"], r["from_epoch"]): r for r in rows(datasets.build(world())[0]["validator_places"])}
+    assert table["stayed", "613"]["to_epoch"] == "" and table["stayed", "613"]["known_before"] == "true"          # one row, still there
+    assert table["moved", "613"]["to_epoch"] == "614" and table["moved", "961"]["provider"] == "TeraSwitch"
+    assert table["gone", "613"]["to_epoch"] == "613" and table["new", "962"]["known_before"] == "false" and len(table) == 5
+
+
+def test_a_name_is_never_a_formula():
+    table = rows(datasets.build(world())[0]["validators"])
+    assert table[0]["name"] == "'=HYPERLINK(1)" and table[1]["name"] == "" and [r["delinquent"] for r in table] == ["false", "true"]
+    assert (table[0]["client"], table[0]["version"], table[1]["client"]) == ("Agave", "4.5.1", "")
+    assert datasets.cell("two\nlines") == "two lines" and datasets.cell(-1.5) == -1.5
+
+
+def test_events():
+    files, _ = datasets.build(world())
+    assert rows(files["outages"]) == [{"begin": "2026-01-01T00:00+00:00", "end": "2026-01-01T00:03+00:00", "provider": "TeraSwitch", "cities": "Amsterdam, NL; Tokyo, JP", "validators": "7", "of": "90",
+                                       "stake_pct": "2.9", "minutes": "3", "seen_by": "minute", "announced": "", "announced_url": ""}]
+    assert rows(files["halts"])[0]["cluster"] == "testnet" and rows(files["commissions"]) == [{"vote_account": "moved", "epoch": "962", "date": "2026-01-02", "commission": "inflation", "from_pct": "5", "to_pct": "0"}]

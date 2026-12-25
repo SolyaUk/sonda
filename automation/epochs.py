@@ -100,6 +100,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "analyzer"))
 import after_move
+import datasets
 import endpoint_history
 import proven_places
 import provider_series
@@ -1017,6 +1018,19 @@ def main():
                 logger.info(f"{args.cluster}: timelines of {len(stories)} validators, {sent} files and {more} feeds" + (f", {len(failed + bad)} not uploaded ({(failed + bad)[0]})" if failed + bad else ""))
         except Exception as e:
             logger.warning(f"{args.cluster}: no timelines: {type(e).__name__}: {e}")
+        try:
+            tables = datasets.documents(paths["data_dir"], past, spots, trends, moves, record, outages)
+            if args.no_upload:
+                files, index = datasets.build(tables)
+                (out / "datasets").mkdir(exist_ok=True)
+                for name, text in files.items():
+                    (out / "datasets" / f"{name}.csv").write_text(text, encoding="utf-8")
+                save(out / "datasets" / "index.json", index)
+            else:
+                sent, failed = datasets.publish(tables, config, out / "datasets_uploaded.json")
+                logger.info(f"{args.cluster}: tables for everybody, {sent} files" + (f", {len(failed)} not uploaded ({failed[0]})" if failed else ""))
+        except Exception as e:
+            logger.warning(f"{args.cluster}: no tables: {type(e).__name__}: {e}")
 
     # last, because the first run takes minutes on mainnet; without it everything else is still published
     try:

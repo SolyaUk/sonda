@@ -14,10 +14,11 @@
 - **Events as they happen:** [SONDA Network Events](https://t.me/sonda_network_events) in Telegram, and the same as a feed for readers, Slack and Discord: [Atom](https://data.sonda.network/events.xml), [JSON Feed](https://data.sonda.network/events.json)
 - **Follow one validator:** a feed for each of them, `https://data.sonda.network/feeds/{vote account}.xml`: moves, commissions, outages, software, whether the Foundation delegates to it, and warnings for its operator. No account, no bot
 - **What comes next, in your calendar:** [calendar.ics](https://data.sonda.network/calendar.ics) for Google Calendar, Apple Calendar or Outlook: when testnet, devnet and mainnet move to the next release, when its new rules begin to open, which rule opens with the next epoch, when the Jito pool counts its scores. One cluster only: `calendar/testnet.ics`, `calendar/devnet.ics`, `calendar/mainnet-beta.ics`; the next epochs of mainnet: `calendar/epochs.ics`.
+- **The whole history as tables:** eleven CSV files for spreadsheets and notebooks: the network, its providers, countries, cities and clients epoch by epoch since 2021, where every validator stood, commissions, outages. [How to read them](#tables-for-spreadsheets-and-notebooks)
 - **Project Twitter:** [@SondaNetwork](https://x.com/SondaNetwork)
 
 > [!NOTE]
-> SONDA is built and maintained by [Solya Validator](https://solya.studio) as a public good. The pipeline runs continuously on production, updating every 60 seconds for mainnet and alpenglow-community, every 5 minutes for testnet and devnet. The first version shipped as part of [Colosseum Frontier 2026](https://colosseum.org/frontier); since then the lists and pages of validators and hosting providers, the history of the network since May 2024 and the methodology have gone live.
+> SONDA is built and maintained by [Solya Validator](https://solya.studio) as a public good. The pipeline runs continuously on production, updating every 60 seconds for mainnet and alpenglow-community, every 5 minutes for testnet and devnet. The first version shipped as part of [Colosseum Frontier 2026](https://colosseum.org/frontier); since then the lists and pages of validators and hosting providers, the history of the network since May 2021 and the methodology have gone live.
 
 Cited in [The State of Solana: Network Health and Resilience](https://www.fcatalyst.com/trends-and-signals/the-state-of-solana-network-health-and-resilience) by the Fidelity Center for Applied Technology, October 2026.
 
@@ -326,6 +327,7 @@ sonda/
 │   ├── link_cards_files/           Its fonts, flags and map, with their licenses
 │   ├── index_now.py                Tells search engines which pages of the site have changed, once an epoch
 │   ├── calendar_feed.py            What comes next on Solana, as a calendar to subscribe to
+│   ├── datasets.py                 The whole history as tables, for spreadsheets and notebooks
 │   ├── cities.json                 Where every city of moves.json is on the map
 │   ├── vote_watch.py               Missed votes and share in finalization, every 20 s
 │   ├── ticket_watch.py             Who can pay the admission ticket of the next epochs
@@ -760,6 +762,7 @@ data.sonda.network/
 │   └── alpenglow-community/
 ├── events.xml, events.json          The last 100 messages of the public channel, as Atom and as JSON Feed
 ├── feeds/{vote}.xml                 The last 30 events of a validator of mainnet as Atom
+├── datasets/*.csv                   The whole history as tables; index.json explains every column
 ├── calendar.ics, calendar.json      What comes next: releases, new rules, the scores of the Jito pool; also calendar/{cluster}.ics and calendar/epochs.ics
 ├── assets/
 │   ├── dc/AS<n>.png                 Logos of hosting providers
@@ -769,6 +772,33 @@ data.sonda.network/
 └── backups/
     └── daily/timeseries-YYYY-MM-DD.db.gz  Nightly SQLite backups
 ```
+
+### Tables for spreadsheets and notebooks
+
+Written once an epoch, one row for one fact, UTF-8. [`datasets/index.json`](https://data.sonda.network/datasets/index.json) has the title, the number of rows, the time span and the meaning of every column of every table.
+
+| Table | One row is | Since |
+|---|---|---|
+| [`network.csv`](https://data.sonda.network/datasets/network.csv) | an epoch: validators, stake, Nakamoto coefficients, shared fate, the centre of the stake | May 2021 |
+| [`providers.csv`](https://data.sonda.network/datasets/providers.csv) | a hosting provider in an epoch | May 2021 |
+| [`countries.csv`](https://data.sonda.network/datasets/countries.csv) | a country in an epoch | May 2021 |
+| [`cities.csv`](https://data.sonda.network/datasets/cities.csv) | a city in an epoch | May 2024 |
+| [`clients.csv`](https://data.sonda.network/datasets/clients.csv) | a validator client in an epoch | May 2024 |
+| [`validators.csv`](https://data.sonda.network/datasets/validators.csv) | a validator today: place, proof of the place, stake, commissions, votes, income | today |
+| [`validator_places.csv`](https://data.sonda.network/datasets/validator_places.csv) | a stay of a validator in one place | May 2024 |
+| [`commissions.csv`](https://data.sonda.network/datasets/commissions.csv) | a change of a commission | May 2024 |
+| [`outages.csv`](https://data.sonda.network/datasets/outages.csv) | validators at one provider that went dark together | December 2024 |
+| [`halts.csv`](https://data.sonda.network/datasets/halts.csv) | a time when a cluster made no blocks | April 2026 |
+| [`feature_gates.csv`](https://data.sonda.network/datasets/feature_gates.csv) | a new rule of the network, and how much of the stake was ready | May 2024 |
+
+```python
+import pandas as pd
+url = "https://data.sonda.network/datasets/providers.csv"
+providers = pd.read_csv(url, storage_options={"User-Agent": "pandas"})      # without a name the server answers 403
+providers.pivot(index="date", columns="provider", values="stake_pct")[["Amazon", "Hetzner", "TeraSwitch"]].plot()
+```
+
+In a spreadsheet: `=IMPORTDATA("https://data.sonda.network/datasets/network.csv")` in Google Sheets, or Data, From Web in Excel. Please name SONDA (https://sonda.network) as the source. The places contain [DB-IP](https://db-ip.com) Lite data, CC BY 4.0.
 
 ### Epochs: trends, moves, records, outages, endpoints and series
 
@@ -1000,7 +1030,7 @@ The same steps as on [sonda.network](https://sonda.network/#roadmap).
 
 **History, since December 2026. In progress.** Where the stake was since [May 2024](https://sonda.network/history), moves of validators, [outages](https://sonda.network/outages) of places since December 2024, [availability of endpoints](https://sonda.network/endpoints), [where to run a node](https://sonda.network/where), every provider epoch by epoch, the [next upgrades](https://sonda.network/upgrades/) of the network and who is ready for them. Next: a page on how to join a cluster; its data is public already (`snapshots.json`). Further: the years from 2021 to May 2024, as far as a source for them can be found.
 
-**Open data, since December 2026. In progress.** Everything the pipeline counts is public as files, every page with numbers can be taken as [Markdown](https://sonda.network/datacenters.md), JSON or CSV, and there is a [card](https://sonda.network/embed) for other sites. Next: a public API, credits for tools built on SONDA.
+**Open data, since December 2026. In progress.** Everything the pipeline counts is public as files, the whole history also as [tables](#tables-for-spreadsheets-and-notebooks), every page with numbers can be taken as [Markdown](https://sonda.network/datacenters.md), JSON or CSV, and there is a [card](https://sonda.network/embed) for other sites. Next: a public API, credits for tools built on SONDA.
 
 **Validator Score and Datacenter Score. Vision.** One score for a validator and one for a datacenter, with public weights, so that anyone can repeat the count. Then ratings, a stake pool that delegates by the score, alerts, more languages.
 
