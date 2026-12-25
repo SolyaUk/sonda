@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-validator_series.py - what the chain remembers about every validator, epoch by epoch (v1.0, 2026-12-25)
+validator_series.py - what the chain remembers about every validator, epoch by epoch (v1.1, 2026-12-25)
 
 Mainnet only, used by pools_fetch.py, which reads these accounts once an epoch anyway. Results:
   epochs/mainnet-beta/series/<vote>.json   stake, performance and commissions of one validator
@@ -16,22 +16,23 @@ performance_pct, 100 = everything that could be earned by voting:
   steward_rules.votes_ratios.
 """
 
-import hashlib
 import json
 import logging
 import statistics
 import struct
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
+import series_upload
 import steward_rules as chain
+import validator_age
 
 logger = logging.getLogger("pools_fetch")
 
 PREFIX = "epochs/mainnet-beta/series/"
 FORMAT = 1
-WORKERS = 8
+METHOD = 2                                # with another number everything is made again at once, not at the next epoch
+FIRST_SNAPSHOT = 961                      # the first epoch of our own snapshots, see provider_series.py
 STAKE = struct.Struct("<QH118x")          # the first number of an entry, active stake, and its epoch
 
 
@@ -40,9 +41,18 @@ def number(x, digits=2):
     return int(x) if x == int(x) else x
 
 
-def without_blanks(line):
-    """Zero for one epoch between two equal numbers is an epoch without the usual settings, not a decision: null."""
-    return [None if x == 0 and 0 < i < len(line) - 1 and line[i - 1] == line[i + 1] and line[i - 1] else x for i, x in enumerate(line)]
+def save_commissions(raws, config):
+    """commissions.json for epochs.py (record.json) and the analyzer (record.mev_commission)."""
+    path = Path(config["paths"]["data_dir"]) / "epochs" / "mainnet-beta" / "commissions.json"
+    try:
+        known = json.loads(path.read_text())
+    except (FileNotFoundError, ValueError):
+        known = {}
+        path.parent.mkdir(parents=True, exist_ok=True)
+    known.update({vote: validator_age.commission_rows(raw) for vote, raw in raws.items()})
+    part = path.with_suffix(".part")
+    part.write_text(json.dumps(known, separators=(",", ":")))
+    part.replace(path)
 
 
 def epoch_starts(cluster):
@@ -85,7 +95,7 @@ def build(raws, cluster, migration, epoch):
             "stake_sol": [round(stakes[vote][e]) if e in stakes[vote] else None for e in epochs],
             "performance_pct": [performance(e) for e in epochs],
             "commission_pct": [rows[e][3] if e in rows and rows[e][3] <= 100 else None for e in epochs],
-            "mev_commission_pct": without_blanks([number(rows[e][1] / 100) if e in rows and rows[e][1] <= 10000 else None for e in epochs]),
+            "mev_commission_pct": [number(rows[e][1] / 100) if e in rows and rows[e][1] <= 10000 else None for e in epochs],
         }
     first = min(d["from_epoch"] for d in docs.values())
     at = lambda key, e: [d[key][e - d["from_epoch"]] for d in docs.values() if e >= d["from_epoch"] and (d["stake_sol"][e - d["from_epoch"]] or 0) > 0]
@@ -103,37 +113,24 @@ def memory(config):
     return Path(config["paths"]["data_dir"]) / "series" / "uploaded.json"
 
 
-def publish(raws, cluster, migration, epoch, config):
-    """Uploads what has changed since the last time."""
-    path = memory(config)
+def settled(config):
+    """False before the first run and after a change of METHOD."""
     try:
-        seen = json.loads(path.read_text())
+        return json.loads(memory(config).read_text()).get("method") == METHOD
     except Exception:
-        seen = {}
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("{}")                 # also when the rest fails: one try per epoch is enough
-    import r2_upload
+        return False
+
+
+def publish(raws, cluster, migration, epoch, config):
+    """Uploads what has changed since the last time and leaves two files for epochs.py."""
+    save_commissions(raws, config)
+    path = memory(config)
+    seen = series_upload.remembered(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({**seen, "method": METHOD}))      # also when the rest fails: one try per epoch is enough
     docs, axis = build(raws, cluster, migration, epoch)
-    bodies = {name: json.dumps(doc, separators=(",", ":")).encode() for name, doc in docs.items()}
-    marks = {name: hashlib.sha256(body).hexdigest()[:16] for name, body in bodies.items()}
-    todo = [name for name in bodies if seen.get(name) != marks[name]]
-    s3, bucket = r2_upload.make_s3_client(config), config["r2"]["bucket"]
-
-    def put(name, body):
-        s3.put_object(Bucket=bucket, Key=f"{PREFIX}{name}.json", Body=body, ContentType="application/json", CacheControl="public, max-age=3600")
-
-    def one(name):
-        try:
-            put(name, bodies[name])
-            return name
-        except Exception as e:
-            return type(e).__name__, name
-
-    with ThreadPoolExecutor(WORKERS) as pool:
-        results = list(pool.map(one, todo))
-    failed = [r for r in results if isinstance(r, tuple)]
-    seen.update({r: marks[r] for r in results if isinstance(r, str)})
-    put("axis", json.dumps(axis, separators=(",", ":")).encode())
-    path.write_text(json.dumps(seen))
-    logger.info(f"series: {len(todo) - len(failed)} of {len(docs)} files, epochs {axis['from_epoch']}..{axis['to_epoch']}"
-                + (f", {len(failed)} not uploaded ({failed[0][0]})" if failed else ""))
+    earned = {vote: [max(FIRST_SNAPSHOT, d["from_epoch"]), d["performance_pct"][max(0, FIRST_SNAPSHOT - d["from_epoch"]):]] for vote, d in docs.items()}
+    (path.parent / "performance.json").write_text(json.dumps(earned, separators=(",", ":")))
+    sent, failed = series_upload.send({**docs, "axis": axis}, PREFIX, path, config)
+    logger.info(f"series: {sent} of {len(docs) + 1} files, epochs {axis['from_epoch']}..{axis['to_epoch']}"
+                + (f", {len(failed)} not uploaded ({failed[0]})" if failed else ""))

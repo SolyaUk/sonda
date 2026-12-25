@@ -836,7 +836,7 @@ def main():
         write()                               # the check reads 45 MB and may take minutes: the rest does not wait for it
     if "check" in only and epoch is not None and "listed_later" in (pools.get("jito") or {}):
         try:
-            force = args.force or not validator_series.memory(cfg).exists()      # the first time the files do not wait for an epoch
+            force = args.force or not validator_series.settled(cfg)      # new files and a new method do not wait for an epoch
             pools["jito"]["check"] = fetch_check(pools["jito"], force, rpc, epoch, known_validators(data_dir), kept)
         except Exception as e:                # the last one stays; the analyzer looks at its epoch
             logger.warning(f"check: {clean(e)}")

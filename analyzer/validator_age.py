@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-validator_age.py - validator age for SONDA (v1.2, 2026-10-09)
+validator_age.py - validator age for SONDA (v1.3, 2026-12-25)
 
 Age = number of epochs in which a vote account earned non-zero vote credits.
 This is the Jito JIP-25 definition, and on mainnet the number itself is read
@@ -13,7 +13,9 @@ from the Jito ValidatorHistory program account of the vote account:
    312  u8   history.is_empty
    320  [512 x 128 bytes] history.arr      ring buffer of ValidatorHistoryEntry
          +8   u16 epoch          (65535 = empty slot)
+         +10  u16 mev_commission (basis points, 65535 = not set)
          +12  u32 epoch_credits  (4294967295 = not set)
+         +16  u8  commission     (percent, 255 = not set)
 
   Layout verified against stakenet programs/validator-history/src/state.rs
   (const_assert size_of::<ValidatorHistory>() == 65848, entry == 128) and
@@ -35,6 +37,9 @@ Sources, in the order the analyzer uses them:
   A vote account that exists but has never earned credits (empty
   epochCredits) is an age of 0 with method "lower_bound", not "no data";
   only a missing account is "no data" (v1.2).
+
+The same accounts tell what the commissions were (v1.3): commission_rows() makes a
+short list of an account, stretches() and without_slips() read such a list.
 
 No external dependencies except `requests` for the fetch helpers and the CLI.
 Base58, sha256 PDA derivation and the ed25519 on-curve test are implemented
@@ -417,6 +422,49 @@ def fetch_vh_headers(url, votes, timeout=60):
         data = acc.get("data")
         b64 = data[0] if isinstance(data, list) else data
         out[vote] = parse_vh_header(base64.b64decode(b64 or ""))
+    return out
+
+
+def commission_rows(raw):
+    """[[epoch, commission, MEV commission in basis points]] of a ValidatorHistory account: the first epoch of every
+    value and the last epoch of all. None = not set yet. The program copies the MEV commission from the tip distribution
+    account of the epoch, so a zero is a zero, in the running epoch as well."""
+    rows = []
+    for at in range(VH_OFF_RING, min(len(raw), VH_OFF_RING + VH_ENTRY_SIZE * VH_MAX_ITEMS), VH_ENTRY_SIZE):
+        entry = raw[at:at + VH_ENTRY_SIZE]
+        epoch, mev, own = int.from_bytes(entry[8:10], "little"), int.from_bytes(entry[10:12], "little"), entry[16]
+        if epoch != U16_MAX:
+            rows.append([epoch, None if own > 100 else own, None if mev > 10000 else mev])
+    rows.sort()
+    return [r for k, r in enumerate(rows) if k in (0, len(rows) - 1) or r[1:] != rows[k - 1][1:]]
+
+
+def stretches(rows):
+    """[[first epoch, last epoch, value]] from [(epoch, value)]. A value holds until the next row; None = not known."""
+    out = []
+    for k, (epoch, value) in enumerate(rows):
+        last = max(epoch, rows[k + 1][0] - 1) if k + 1 < len(rows) else epoch
+        if value is None:
+            continue
+        if out and out[-1][2] == value:
+            out[-1][1] = last
+        else:
+            out.append([epoch, last, value])
+    return out
+
+
+def without_slips(spans):
+    """Stretches of the MEV commission without zeros that lasted for one epoch between two equal numbers. They are real,
+    but it is an epoch on a server with other settings, not a decision to cut the commission and to raise it again."""
+    out = []
+    for k, (first, last, value) in enumerate(spans):
+        after = spans[k + 1] if k + 1 < len(spans) else None
+        if value == 0 and first == last and out and after and after[2] == out[-1][2] and after[0] == last + 1:
+            continue
+        if out and out[-1][2] == value:
+            out[-1][1] = last
+        else:
+            out.append([first, last, value])
     return out
 
 

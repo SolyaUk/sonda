@@ -573,33 +573,20 @@ def common_outages(cluster, up):
             "not_seen": [[round(a), round((b - a) / 60)] for a, b in up.pauses], "events": events, "places": places}
 
 
-# Commission. Mainnet: ValidatorHistory accounts of Jito keep one value per epoch for up to 512 epochs. They are read once
-# for every validator; the epochs after that, and all other clusters, come from our own snapshots.
-
-ENTRY, RING, ENTRIES = 128, 320, 512
-
-
-def chain_commissions(raw):
-    """[[epoch, commission, MEV commission in basis points]] from a ValidatorHistory account: the first epoch of every value and
-    the last epoch of all. Values that were never set are None."""
-    out = []
-    for o in range(RING, min(len(raw), RING + ENTRY * ENTRIES), ENTRY):
-        e = raw[o:o + ENTRY]
-        epoch, mev, own = int.from_bytes(e[8:10], "little"), int.from_bytes(e[10:12], "little"), e[16]
-        if epoch != 65535:
-            out.append([epoch, None if own == 255 else own, None if mev == 65535 else mev])
-    out.sort()
-    return [r for k, r in enumerate(out) if k in (0, len(out) - 1) or r[1:] != out[k - 1][1:]]
-
+# Commission. Mainnet: ValidatorHistory accounts of Jito keep one value per epoch for up to 512 epochs. pools_fetch.py reads
+# them once an epoch and keeps the changes in commissions.json; here only those of new validators are read. The epochs
+# after that, and all other clusters, come from our own snapshots.
 
 def read_chain(path, votes, urls, age):
-    """{vote: [[epoch, commission, MEV commission]]}, kept in a file; only accounts that are not in it are read."""
+    """{vote: age.commission_rows()}, kept in a file; only accounts that are not in it are read."""
     try:
         with open(path) as f:
             known = json.load(f)
     except (FileNotFoundError, ValueError):
         known = {}
     left = [v for v in votes if v not in known]
+    if not left:
+        return known
     for url in sorted(filter(None, urls), key=lambda u: "key" in u.lower()):          # nodes without an API key are asked first
         refused, i = 0, 0
         while i < len(left) and refused < 4:
@@ -610,7 +597,7 @@ def read_chain(path, votes, urls, age):
                 logger.warning(f"commission history: {type(e).__name__}, {len(left) - i} accounts left")
                 time.sleep(3 * refused)
                 continue
-            known.update({v: chain_commissions(raw) for v, raw in got.items() if raw})
+            known.update({v: age.commission_rows(raw) for v, raw in got.items() if raw})
             refused, i = 0, i + 10
             time.sleep(0.3)
         left = left[i:]
@@ -622,29 +609,28 @@ def read_chain(path, votes, urls, age):
 
 def commissions(chain, own):
     """What the commission was and when it changed. chain: rows of read_chain(), own: [(epoch, Row)] of our snapshots."""
-    series = {"commission": [], "mev_commission": []}
-    # the epoch in which the accounts were read was not over: its MEV commission can still be an empty zero, so our own snapshots take over there
+    # the epoch in which the accounts were read was not over, from there on our own snapshots count
     last = chain[-1][0] - 1 if chain else -1
-    for epoch, value, mev in chain or []:
-        if epoch > last:
-            break
-        series["commission"].append((epoch, value)); series["mev_commission"].append((epoch, None if mev is None else mev / 100))
-    for epoch, r in own:
-        if epoch > last:
-            series["commission"].append((epoch, r.commission)); series["mev_commission"].append((epoch, None if r.mev is None else r.mev / 100))
+    known = [r for r in chain or [] if r[0] <= last]
+    known += [[last] + known[-1][1:]] if known else []
+    whole = lambda x: None if x is None else int(x) if x == int(x) else x
+    percent = lambda x: None if x is None else whole(x / 100)
+    series = {"commission": [(e, v) for e, v, _ in known] + [(e, whole(r.commission)) for e, r in own if e > last],
+              "mev_commission": [(e, percent(m)) for e, _, m in known] + [(e, percent(r.mev)) for e, r in own if e > last]}
     out, short = {}, {"from_epoch": None}
     for name, rows in series.items():
-        rows = [(e, int(v) if v == int(v) else v) for e, v in rows if v is not None]
-        if name == "mev_commission":          # zero for one epoch and the same number again: an epoch without the usual settings, nobody has raised anything
-            rows = [r for k, r in enumerate(rows) if r[1] or not 0 < k < len(rows) - 1 or rows[k - 1][1] != rows[k + 1][1] or rows[k + 1][0] - r[0] > 1]
+        spans = validator_age.stretches(rows)
+        top = max((v for _, _, v in spans), default=None)
+        if name == "mev_commission":
+            spans = validator_age.without_slips(spans)
         # the chain keeps whole percents, so 2 there and 2.5 in the first snapshot after it is not a change
-        changes = [[e, a, b] for (e0, a), (e, b) in zip(rows, rows[1:]) if a != b and not (e0 <= last < e and abs(a - b) < 1)]
+        changes = [[e, a, b] for (_, e0, a), (e, _, b) in zip(spans, spans[1:]) if not (e0 <= last < e and abs(a - b) < 1)]
         raised = [c for c in changes if c[2] > c[1]]
         out[name] = changes
         prefix = "mev_" if name.startswith("mev") else ""
         if not prefix:
-            short.update(from_epoch=rows[0][0] if rows else None, changes=len(changes))
-        short.update({f"{prefix}max": max((v for _, v in rows), default=None), f"{prefix}last_raise": raised[-1] if raised else None})
+            short.update(from_epoch=spans[0][0] if spans else None, changes=len(changes))
+        short.update({f"{prefix}max": top, f"{prefix}last_raise": raised[-1] if raised else None})
     return {"commission_record": short if short["from_epoch"] is not None else None, **out}
 
 
@@ -717,9 +703,8 @@ def main():
     trends, moves = cluster.trends(analyzer), cluster.moves()
     chain = {}
     if args.cluster == "mainnet-beta":
-        import validator_age
         mine = (config.get("clusters") or {}).get(args.cluster) or {}
-        chain = read_chain(out / "commission_chain.json", list(cluster.rows[-1]), mine.get("rpc_urls") or [mine.get("rpc_url")], validator_age)
+        chain = read_chain(out / "commissions.json", list(cluster.rows[-1]), mine.get("rpc_urls") or [mine.get("rpc_url")], validator_age)
     up = Uptime(conn, cluster)
     record, outages = cluster.record(up, chain), common_outages(cluster, up)
     docs = {"trends.json": trends, "moves.json": moves, "record.json": record, "outages.json": outages,

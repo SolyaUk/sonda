@@ -1141,7 +1141,7 @@ SOURCE_MAX_DAYS = {"trillium": 3, "bam": 3, "rakurai": 14, "doublezero": 3, "dou
 # of Rakurai may well stand still for weeks, so these are only marked.
 SOURCE_FIELDS = {
     "ibrl": ("ibrl",),
-    "trillium": ("slot_duration_median", "mean_vote_latency", "median_vote_latency", "mev_commission", "is_sfdp", "sfdp_state"),
+    "trillium": ("slot_duration_median", "mean_vote_latency", "median_vote_latency", "is_sfdp", "sfdp_state"),
     "bam": ("bam_node", "bam_region"),
 }
 
@@ -1449,6 +1449,37 @@ def _dz_is_cli_format(items):
         if isinstance(it, dict):
             return "user_type" in it or ("account" in it and "pk" not in it)
     return False
+
+
+def ticket_of(vote, doc):
+    """record.ticket (v3.19): can this vote account pay for the next epochs? doc: watch/<cluster>_tickets.json, in lamports.
+    The ticket is taken in the first block of an epoch, the commission on inflation comes right after it, and the rent
+    reserve has to stay. epochs = how many more tickets that pays for when nobody adds money, None = the commission alone
+    covers them. topped_up = in how many of the last `of` finished epochs money came from outside."""
+    price, reserve = doc["price"], doc["reserve"]
+    epochs = sorted(int(e) for e in doc["epochs"])
+    rows = [doc["epochs"][str(e)]["accounts"].get(vote) for e in epochs]
+    paid, seen = rows[-1], doc["balances"]
+    balance = seen["lamports"].get(vote) if seen["ts"] > doc["epochs"][str(epochs[-1])]["ts"] else None
+    if balance is None:
+        if not paid:
+            return None
+        balance = sum(paid)
+    income = paid[1] if paid else 0
+    left = 0 if balance < price + reserve else None if income >= price else 1 + (balance - price - reserve) // (price - income)
+    added = [b[0] + price - sum(a) for e, f, a, b in zip(epochs, epochs[1:], rows, rows[1:]) if f == e + 1 and a and b]
+    return {"paid": bool(paid), "balance_sol": round(balance / 1e9, 3), "epochs": left, "income_sol": round(income / 1e9, 3),
+            "topped_up": sum(x >= TOP_UP for x in added), "of": len(added), "topped_up_now": bool(paid) and balance - sum(paid) >= TOP_UP}
+
+
+def mev_commission_now(value, epoch, rows, current):
+    """MEV commission in basis points (v3.19). value and epoch: what Trillium says and for which epoch, always a finished
+    one, so a change showed up a day or two late. rows: validator_age.commission_rows() from the chain, which knows the
+    running epoch as well. The later one counts; None when both are too old."""
+    spans = vage.stretches([(e, mev) for e, _, mev in rows or []])
+    if spans and (value is None or epoch is None or spans[-1][1] >= epoch):
+        _, epoch, value = spans[-1]
+    return value if epoch is not None and current - epoch <= SOURCE_MAX_EPOCHS["trillium"] else None
 
 
 def _dz_normalize_users(users):
@@ -2181,6 +2212,7 @@ class SolanaNetworkAnalyzer:
         self._attach_pool_ranks()    # v3.13 step 3: pools_cache.json, non-critical
         self._attach_votes()         # v3.13 step 7: watch/<cluster>_votes.json, non-critical
         self._attach_record()        # v3.16: epochs/<cluster>/record.json, non-critical
+        self._settle_mev_commission()  # v3.19: epochs/mainnet-beta/commissions.json, non-critical
         self._attach_logos()         # v3.17: validator_logos/index.json, non-critical
         self._judge_sources()        # v3.18
         self._fetch_features()
@@ -3569,6 +3601,31 @@ class SolanaNetworkAnalyzer:
             return
         except Exception as e:
             logger.warning(f"⚠️  Record: {path} is unreadable ({type(e).__name__}: {e})")
+
+    def _settle_mev_commission(self):
+        """v3.19: record.mev_commission from the chain (commissions.json, read once an epoch) or from Trillium,
+        whichever knows the later epoch, see mev_commission_now()."""
+        if self.cluster != "mainnet-beta" or not self.data_dir or not self.current_epoch or vage is None:
+            return
+        path = os.path.join(self.data_dir, "epochs", self.cluster, "commissions.json")
+        try:
+            with open(path) as f:
+                chain = json.load(f)
+        except FileNotFoundError:
+            return
+        except Exception as e:
+            logger.warning(f"⚠️  MEV commission: {path} is unreadable ({type(e).__name__})")
+            return
+        changed = 0
+        for r in self.records:
+            if not r.is_validator or not r.vote_account:
+                continue
+            row = self.trillium_data.get(r.identity_pubkey) or {}
+            epoch = int(row["epoch"]) if str(row.get("epoch") or "").isdigit() else None
+            now = mev_commission_now(r.mev_commission, epoch, chain.get(r.vote_account), self.current_epoch)
+            changed += now != r.mev_commission
+            r.mev_commission = now
+        logger.info(f"✅ MEV commission: {changed} validators differ from the last epoch of Trillium")
 
     def _attach_logos(self):
         """v3.17: record.logo, as long as the copy is of the address that the operator publishes now."""
