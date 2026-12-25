@@ -8,6 +8,8 @@ Changes in v3.24.0 (2026-12-25):
   (automation/snapshot_watch.py; null while it is not running or saw no change).
 - rpc_port was always null, because the CLI calls the field rpcHost. Now it is
   the port that the node announces in gossip.
+- metrics.providers.<name>.in_registry: false for a network that nobody has added
+  to dc_overrides.yaml yet. The debug bot tells about it once.
 
 Changes in v3.23.0 (2026-12-25):
 - A node that does not answer to ping takes the place that is proven for its
@@ -4306,8 +4308,9 @@ class SolanaNetworkAnalyzer:
         out, logos = {}, self._dc_logos()
         for asn, name in sorted(self.asn_names.items()):
             dc = self.dc_overrides.get(asn) or {}
-            p = out.setdefault(name, {"asns": [], "tags": [], "website": None, "incidents": None, "logo": None})
+            p = out.setdefault(name, {"asns": [], "tags": [], "website": None, "incidents": None, "logo": None, "in_registry": True})
             p["asns"].append(asn)
+            p["in_registry"] = p["in_registry"] and bool(dc)              # v3.24
             for t in (dc.get("tags") or []):
                 if t not in p["tags"]:
                     p["tags"].append(t)

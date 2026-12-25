@@ -23,6 +23,7 @@ Bot structure:
     - Errors: after 3+ consecutive failures per cluster
     - Data quality warnings: when we know we lost/degraded data
     - Feature gates: when one is on the chain and opens with the next epoch
+    - Networks: when validators appear in one that the registry does not know
     - Daily summary: 9:00 UTC, aggregate health per cluster
     - Tweet draft: after each epoch change, ready to copy-paste
 
@@ -496,6 +497,21 @@ class Notifier:
         self.state["waiting_gates"][cluster] = sorted(waiting)
         self._save_state()
 
+    def _note_networks(self, cluster: str, snapshot: dict):
+        """One message for every network with validators that is not in dc_overrides.yaml (metrics.providers, v3.24):
+        its name is what the internet registry says, and its site and tags are missing. Debug bot only."""
+        metrics = snapshot.get("metrics") or {}
+        count = (metrics.get("validators") or {}).get("asn_distribution") or {}
+        told = self.state.setdefault("told_networks", [])
+        new = [(asn, name) for name, p in (metrics.get("providers") or {}).items() if p.get("in_registry") is False
+               for asn in p.get("asns") or [] if count.get(asn) and asn not in told]
+        if not new:
+            return
+        rows = "\n".join(f"{asn} {name}: {count[asn]} validator{'s' if count[asn] > 1 else ''}" for asn, name in sorted(new))
+        self.send_note(f"{_cluster_tag(cluster)}: networks that are not in dc_overrides.yaml yet\n{rows}")
+        told += sorted({asn for asn, _ in new})
+        self._save_state()
+
     # -- main dispatch per snapshot -----------------------------------------
 
     def process_snapshot(self, cluster: str, snapshot: dict) -> dict:
@@ -522,6 +538,7 @@ class Notifier:
         is_public = cluster in self.public_clusters
         self._note_sources(cluster, (snapshot.get("metrics") or {}).get("sources") or {})
         self._note_gates(cluster, snapshot)
+        self._note_networks(cluster, snapshot)
 
         # Clear error counter — we got a successful snapshot
         # (Success of record_snapshot is implicit here; stage errors are
