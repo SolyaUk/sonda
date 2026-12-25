@@ -193,6 +193,10 @@ sonda/
 │   ├── announced.json              What providers said about outages on their status pages, by hand
 │   ├── endpoint_history.py         When block engines, BAM nodes and entrypoints did not answer
 │   ├── validator_logos.py          Our own copies of the logos that validators publish
+│   ├── link_cards.py               The picture that a link to a validator or a provider shows in a messenger
+│   ├── link_cards_files/           Its fonts, flags and map, with their licenses
+│   ├── index_now.py                Tells search engines which pages of the site have changed, once an epoch
+│   ├── cities.json                 Where every city of moves.json is on the map
 │   ├── vote_watch.py               Missed votes and share in finalization, every 20 s
 │   ├── ticket_watch.py             Who can pay the admission ticket of the next epochs
 │   ├── pq_watch.py                 Post-quantum signatures in recent blocks
@@ -312,7 +316,7 @@ For a single one-off scan of any cluster:
 ```bash
 git clone https://github.com/SolyaUk/sonda.git
 cd sonda
-pip install requests pyyaml boto3
+pip install requests pyyaml boto3 pillow
 
 # Mainnet scan
 python3 analyzer/solana_analyzer.py \
@@ -553,7 +557,7 @@ data.sonda.network/
 │   │   ├── past_outages.json        ~60 KB, the same from December 2024 to May 2026, from vote credits (mainnet)
 │   │   ├── halts.json               Times when the cluster made no blocks, since April 2026
 │   │   ├── endpoints.json           ~35 KB, availability of public endpoints by day, and their outages
-│   │   ├── series/{vote}.json       ~8 KB, stake, performance and commissions of a validator since May 2024
+│   │   ├── series/{vote}.json       ~8 KB, stake, performance, commissions and places of a validator since May 2024
 │   │   ├── providers/{slug}.json    ~10 KB, stake, validators, arrivals and time offline of a hosting provider since May 2024
 │   │   ├── index.json               List of the archived snapshots
 │   │   └── 5eykt4Us/epoch-N.json.gz Last full snapshot of epoch N
@@ -563,6 +567,8 @@ data.sonda.network/
 ├── assets/
 │   ├── dc/AS<n>.png                 Logos of hosting providers
 │   └── validators/<vote>.png        Logos of validators, 96x96; index.json says what could not be loaded and why
+├── og/
+│   └── <cluster>/<vote>.jpg         The picture of a link to a validator, 1200x630; of a provider: providers/<slug>.jpg
 └── backups/
     └── daily/timeseries-YYYY-MM-DD.db.gz  Nightly SQLite backups
 ```
@@ -594,7 +600,8 @@ SONDA has snapshots of its own since epoch 961, 24 April 2026. `past.json` and `
 
 // moves.json
 {
-  "places": [{ "provider": "Edgevana", "country_code": "SG", "city": "Singapore" }, { "provider": "Amarutu", "country_code": "HK", "city": "Hong Kong" }],
+  "places": [{ "provider": "Edgevana", "country_code": "SG", "city": "Singapore", "lat": 1.3, "lon": 103.82 },
+             { "provider": "Amarutu", "country_code": "HK", "city": "Hong Kong", "lat": 22.37, "lon": 114.11 }],
   "moves": [{ "epoch": 1045, "vote": "HwcVgFSg...", "identity": "...", "from": 0, "to": 1, "stake_pct": 0.032, "returns": false }],
   "stays": { "HwcVgFSg...": [[977, 1044, 0], [1045, null, 1]] }
 }
@@ -646,7 +653,9 @@ Every endpoint is asked once a minute from one server: a TCP connection, an HTTP
 ```json
 // series/{vote}.json, mainnet only: what the chain remembers, one value per epoch
 { "vote": "HwcVgFSg...", "from_epoch": 612, "to_epoch": 1123, "stake_sol": [33184, 33252], "performance_pct": [95.75, 95.85],
-  "commission_pct": [7, 7], "mev_commission_pct": [100, 100] }
+  "commission_pct": [7, 7], "mev_commission_pct": [100, 100],
+  // where it stood before our own snapshots, first and last epoch; null = still there when they began, moves.json goes on
+  "stays": [[802, 804, "Edgevana", "DE", "Frankfurt am Main"], [805, null, "Edgevana", "BR", "São Paulo"]] }
 
 // series/axis.json: when every epoch began, and the validator in the middle to compare with
 { "from_epoch": 612, "to_epoch": 1123, "alpenglow_from_epoch": 1064, "starts": [1715085038, 1715282153], "validators": [300, 301],

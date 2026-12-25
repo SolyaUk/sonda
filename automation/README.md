@@ -52,7 +52,8 @@ python3 geo_watch.py --ip 64.130.37.11 --at 50.11,8.68
 - **`epochs.py`** - after a start and at the beginning of every epoch. Writes
   `trends.json` (stake by country, provider, city and client, concentration,
   adoption, shared fate), `moves.json` (where every validator was, when it moved,
-  with how much stake), `outages.json` (validators of one provider that went dark
+  with how much stake; the coordinates of the places come from **`cities.json`**, a new
+  city takes them from the validators that stand there), `outages.json` (validators of one provider that went dark
   together, steadiness of every place) and `record.json` (time offline, changes of commission;
   the analyzer puts the short form on every validator) from the database, archives
   the last full snapshot of the finished epoch, uploads all of it to
@@ -74,7 +75,14 @@ python3 geo_watch.py --ip 64.130.37.11 --at 50.11,8.68
   their validator-info, turns them into 96x96 PNG and uploads them to
   `assets/validators/`, so that a visitor's browser does not have to ask 275
   hosts of strangers. Private addresses, unusual ports, large and slow answers
-  are refused.
+  are refused. A copy of up to 304x304 stays on the server for the next step.
+- **`link_cards.py`** - every hour. Draws the picture that a messenger shows with a link
+  to a validator or a provider, from the published files and our copies of the logos, and
+  uploads it to `og/<cluster>/`. Only what has changed is drawn again: about 1500 pictures
+  and two minutes the first time, a few seconds after that. Needs Pillow 8.2 or newer.
+- **`index_now.py`** - every hour, speaks once an epoch. One request to
+  [IndexNow](https://www.indexnow.org) with the pages of the site that have changed,
+  so that search engines come to look. The key is public: it lies in the root of the site.
 - **`telegram.py`** — sends events to debug (private) and public Telegram
   channels based on `config.yaml` settings.
 
