@@ -806,7 +806,7 @@ def on_map(places, spots):
 
 
 def past(name):
-    """A result of past_from_chain.py or past_outages.py: mainnet before our own first snapshot.
+    """A result of past_from_chain.py or past_outages.py, mainnet before our own first snapshot, or of what_followed.py.
     addresses: {vote: [[first epoch, last epoch, address], ...]} until we wrote them down ourselves, 25 May 2026."""
     with gzip.open(Path(__file__).with_name("past") / f"{name}.json.gz", "rt") as f:
         return json.load(f)
@@ -890,7 +890,7 @@ def main():
         try:
             stays = past("stays")
             on_map(stays["places"], spots)
-            sent, failed = series_upload.send({"past": past("trends"), "past_stays": stays, "past_outages": past("outages")}, "epochs/mainnet-beta/",
+            sent, failed = series_upload.send({"past": past("trends"), "past_stays": stays, "past_outages": past("outages"), "what_followed": past("what_followed")}, "epochs/mainnet-beta/",
                                               out / "past_uploaded.json", config)
             logger.info(f"{args.cluster}: the years before, {sent} files" + (f", {len(failed)} not uploaded ({failed[0]})" if failed else ""))
         except Exception as e:

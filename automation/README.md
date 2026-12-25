@@ -81,6 +81,8 @@ python3 snapshot_watch.py --config config.yaml --cluster testnet
 - **`after_move.py`** - used by `validator_series.py` once an epoch, mainnet. What every validator earned
   by voting before and after each of its moves, and those that stayed for comparison, into `after_move.json`
   and `after_move_cases.json` in `epochs/mainnet-beta/`. The moves until 13 December 2026 (epoch 1113) are in `past/`.
+- **`what_followed.py`** - by hand, now and then. What became of the stake after a move, a change of commission or
+  an outage, next to peers that did nothing. The result is kept in `past/` and published by `epochs.py`.
 - **`pools_fetch.py`** - every 30 minutes, mainnet. Ranks, funded places and stake of
   Jito, xSHIN, SOL Strategies, JPool and JagPool into `pools_cache.json`. What a pool keeps
   on chain is read from the chain: the scores and shares of Jito come from the

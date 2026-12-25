@@ -156,6 +156,22 @@ So for the votes the place makes no difference. Validators that did badly before
 
 The summary is `epochs/mainnet-beta/after_move.json`, also by the way they went, by country, by city and by the rules of voting that were in force; all moves are in `after_move_cases.json`, and those of one validator in `after_moves` of its file in `series/`. The method: [`automation/after_move.py`](automation/after_move.py).
 
+### What followed
+
+And the stake? For everything of that kind that validators did on mainnet from May 2024 to December 2026 SONDA compares their stake 90 days later with peers that had about the same stake in the same epoch and did nothing.
+
+| What the validator did | Cases | Its stake after 90 days | Its peers | Did better than so many of 100 peers |
+|---|---|---|---|---|
+| Moved to South America | 45 | +20% | -3% | 70 (59 to 82) |
+| Moved to Asia | 198 | +4% | -2% | 60 (56 to 64) |
+| Moved within the continent | 1,866 | -2% | -5% | 54 (52 to 55) |
+| Lowered the commission to 0% | 410 | +11% | -4% | 61 (58 to 65) |
+| Raised the commission, to 5% at most | 339 | -24% | -4% | 42 (38 to 46) |
+| Lowered the commission on MEV to 0% | 619 | -7% | -5% | 52 (49 to 56) |
+| Did not vote for 6 to 24 hours | 441 | -17% | -3% | 43 (41 to 46) |
+
+50 of 100 means no difference; in brackets where the number lies with 95% certainty. This is what followed, not proof of a cause: whoever lowers the commission may do other things as well. After 30 and 180 days, and everything else: `epochs/mainnet-beta/what_followed.json`. The method: [`automation/what_followed.py`](automation/what_followed.py).
+
 ### Infrastructure Intelligence
 
 | Source | Data |
@@ -246,7 +262,7 @@ sonda/
 │   ├── release_history.py          How fast the stake moves to a new release, how ready it was for every feature
 │   ├── past_from_chain.py          Where validators stood from May 2024 to April 2026, rebuilt once from the chain
 │   ├── past_outages.py             When a whole place lost votes together before SONDA watched, from vote credits
-│   ├── past/                       The results of these two, and the moves of that time (after_move.py)
+│   ├── past/                       The results of these two, of after_move.py and of what_followed.py
 │   ├── announced.json              What providers said about outages on their status pages, by hand
 │   ├── endpoint_history.py         When block engines, BAM nodes and entrypoints did not answer
 │   ├── validator_logos.py          Our own copies of the logos that validators publish
@@ -265,6 +281,7 @@ sonda/
 │   ├── pools_fetch.py              Stake pool ranks and on-chain pool stake
 │   ├── validator_series.py         Stake and performance of every validator, epoch by epoch, from the chain
 │   ├── after_move.py               What validators earned before and after every move since May 2024
+│   ├── what_followed.py            What became of the stake after a move, a new commission or an outage
 │   ├── series_upload.py            Many small files to R2, only those that have changed
 │   ├── steward_rules.py            Rules of the Jito stake pool, repeated from the chain
 │   ├── outage_from_credits.py      An outage counted from vote credits, for the time before SONDA saw it
@@ -639,6 +656,7 @@ data.sonda.network/
 │   │   ├── after_foundation.json    ~60 KB, mainnet only: what became of the validators that the Foundation has left
 │   │   ├── after_move.json          ~15 KB, mainnet only: what validators earned before and after they moved, and those who stayed
 │   │   ├── after_move_cases.json    ~340 KB, mainnet only: every single move since May 2024
+│   │   ├── what_followed.json       ~10 KB, mainnet only: the stake 30, 90 and 180 days after a move, a change of commission or an outage
 │   │   ├── halts.json               Times when the cluster made no blocks, since April 2026
 │   │   ├── endpoints.json           ~35 KB, availability of public endpoints by day, and their outages
 │   │   ├── series/{vote}.json       ~10 KB, stake, performance, commissions and places of a validator since May 2024
@@ -768,6 +786,13 @@ The figures in these two examples are made up. "Together" are validators that di
   // what the move itself cost, in minutes without votes
   "minutes": { "moved": { "cases": 3867, "median": 1.1, "p75": 12.7, "p90": 80.6, "under_1_pct": 49.4 }, "by_year": [{ "year": 2026, "cases": 940, "median": 0.3 }] }
 }
+```
+
+```json
+// what_followed.json, mainnet only: what became of the stake, next to peers that had as much and did nothing
+{ "meta": { "from": "2024-05-09", "to": "2026-12-23", "least_stake_sol": 5000, "peers_within": 1.4 },
+  "rows": [{ "key": "move/SA", "title": "Moved to South America", "validators": 42, "after": {
+    "30d": { "cases": 45, "own_pct": 36, "peers_pct": -1, "better_than_pct": 82, "low": 72, "high": 88, "closed_pct": 0, "peers_closed_pct": 5, "more_stake_pct": 89 } } }] }
 ```
 
 Every endpoint is asked once a minute from one server: a TCP connection, an HTTPS request, or, for the BAM nodes of mainnet, the list that BAM publishes. An outage is at least two failed checks in a row, given as start and minutes. Checks in which half of all endpoints fail at once say something about our server and do not count. Services on UDP do not answer such questions and are not listed. The method: [`automation/endpoint_history.py`](automation/endpoint_history.py).
