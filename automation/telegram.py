@@ -22,6 +22,7 @@ Bot structure:
     - Startup (pinned): version, host uptime, clusters, intervals
     - Errors: after 3+ consecutive failures per cluster
     - Data quality warnings: when we know we lost/degraded data
+    - Feature gates: when one is on the chain and opens with the next epoch
     - Daily summary: 9:00 UTC, aggregate health per cluster
     - Tweet draft: after each epoch change, ready to copy-paste
 
@@ -471,6 +472,30 @@ class Notifier:
         self.state["stale_sources"][cluster] = stale
         self._save_state()
 
+    def _note_gates(self, cluster: str, snapshot: dict):
+        """metrics.upgrades of the analyzer (v3.21): one message when a feature gate is on the chain and opens with the next
+        epoch. These are the last hours for everybody whose software does not know it. Debug bot only."""
+        metrics = snapshot.get("metrics") or {}
+        up = metrics.get("upgrades")
+        if not up:
+            return
+        waiting = {g["id"]: g for g in [*(up.get("queue") or []), *(up.get("later") or [])] if g.get("waits")}
+        known = self.state.setdefault("waiting_gates", {}).get(cluster) or []
+        if sorted(waiting) == known:
+            return
+        slot, done, epoch = (metrics.get("chain") or {}).get("slot_time_ms_typical"), snapshot.get("epoch_completed_percent"), snapshot.get("epoch")
+        left = f", in about {max(1, round((100 - done) / 100 * 432000 * slot / 3.6e6))} h" if slot and done is not None else ""
+        total = ((metrics.get("validators") or {}).get("location_check") or {}).get("online")
+        for g in (g for i, g in waiting.items() if i not in known):
+            name = " ".join([*(f"SIMD-{n}" for n in g.get("simds") or []), g.get("title") or g["id"]])
+            needs = " or ".join(f"{side.capitalize()} {v}" for side, v in (g.get("min") or {}).items() if v)
+            behind = f" ({total - g['ready_validators']} validators are not)" if total and g.get("ready_validators") is not None else ""
+            ready = f" Ready: {g['ready_stake_pct']}% of stake{behind}." if g.get("ready_stake_pct") is not None else ""
+            self.send_note(f"{_cluster_tag(cluster)}: {name} opens with {f'epoch {epoch + 1}' if epoch is not None else 'the next epoch'}{left}."
+                           f"{ready}" + (f" It needs {needs}." if needs else ""))
+        self.state["waiting_gates"][cluster] = sorted(waiting)
+        self._save_state()
+
     # -- main dispatch per snapshot -----------------------------------------
 
     def process_snapshot(self, cluster: str, snapshot: dict) -> dict:
@@ -496,6 +521,7 @@ class Notifier:
 
         is_public = cluster in self.public_clusters
         self._note_sources(cluster, (snapshot.get("metrics") or {}).get("sources") or {})
+        self._note_gates(cluster, snapshot)
 
         # Clear error counter — we got a successful snapshot
         # (Success of record_snapshot is implicit here; stage errors are
