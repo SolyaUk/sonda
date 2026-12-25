@@ -197,6 +197,7 @@ sonda/
 │   ├── dc_logos.py                 Hosting provider logos
 │   ├── logo_tile.py                A tile for logos that the dark or the light theme would swallow
 │   ├── telegram.py                 Public and debug bot notifications
+│   ├── heartbeat.py                Signal for an outside watch that notices when SONDA is silent
 │   ├── update.sh                   One-command server update with rehearsal and rollback
 │   ├── config.example.yaml         Configuration template
 │   └── README.md                   Configuration and operation guide

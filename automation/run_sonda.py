@@ -60,6 +60,8 @@ from pathlib import Path
 
 import yaml
 
+import heartbeat
+
 # Module logger — formatters are set in main() based on config
 logger = logging.getLogger("run_sonda")
 
@@ -499,6 +501,8 @@ class ClusterWorker:
             try:
                 self._stage_publish(snapshot_path)
                 self.notifier.clear_error(self.cluster, "publish")
+                if self.cluster == "mainnet-beta":        # v6.12: an outside service notices when this stops
+                    heartbeat.beat((self.global_cfg.get("paths") or {}).get("data_dir"))
             except Exception as e:
                 # Soft failure: we keep going, local data is fine and R2
                 # will catch up next cycle.

@@ -73,6 +73,13 @@ python3 geo_watch.py --ip 64.130.37.11 --at 50.11,8.68
 - **`telegram.py`** — sends events to debug (private) and public Telegram
   channels based on `config.yaml` settings.
 
+### Outside watch
+- **`heartbeat.py`** - a server that is down cannot say so. After every publication of
+  mainnet it calls an address at [healthchecks.io](https://healthchecks.io); when the
+  calls stop, that service writes to Telegram, WhatsApp or by mail. Set it with
+  `~/sonda-update --watch https://hc-ping.com/<uuid>`, look with `~/sonda-update --watch`,
+  stop with `~/sonda-update --watch off`. The address stays on the server.
+
 ### Updating
 - **`update.sh`** - updates a running deployment from GitHub with one command,
   see [Updating the server](#updating-the-server).

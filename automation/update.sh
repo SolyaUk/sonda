@@ -5,6 +5,7 @@
 #   after that    ~/sonda-update              (the first run puts this shortcut in place)
 #   go back       ~/sonda-update --back       (to the version before the last update)
 #   last log      ~/sonda-update --log
+#   outside watch ~/sonda-update --watch ADDRESS   (see heartbeat.py)
 #
 # Steps. Nothing live changes before step 3:
 #   1. See what is new on GitHub, and that no local change is in its way.
@@ -285,8 +286,11 @@ main() {
     "")       start forward ;;
     --back)   start back ;;
     --log)    cat "$LOG" ;;
+    --watch)  shift
+              [ -f "$REPO/automation/heartbeat.py" ] || die "update first: ~/sonda-update"
+              exec "$PY" "$REPO/automation/heartbeat.py" --config "$CONFIG" "$@" ;;
     --worker) shift; worker "$@" ;;
-    *)        say "options: --back  go to the version before the last update,  --log  show the last run" ;;
+    *)        say "options: --back  go to the version before the last update,  --log  show the last run,  --watch  the outside watch" ;;
   esac
 }
 main "$@"; exit $?   # one line, so that bash never reads the file again after this point
