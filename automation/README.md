@@ -38,7 +38,9 @@ output, uploads to R2, sends Telegram alerts.
   what the blocks of every validator brought; this
   thread fetches the epochs that are missing, one request every four minutes, about eleven hours
   the first time, and publishes `stake_sources.json`, `after_foundation.json` and, by **`block_income.py`**,
-  `block_income.json` (what a leader slot brings, by place and by software) in `epochs/mainnet-beta/`.
+  `block_income.json` (what a leader slot brings, by place and by software) in `epochs/mainnet-beta/`. So does
+  **`earnings.py`** with `earnings.json`: does a validator pay for its admission ticket. What the chain says about that is
+  kept by `validator_series.py` in `sonda_data/series/paid.json`.
 
 They write to `sonda_data/watch/`; the analyzer adds the numbers to the snapshot.
 A failure there never stops the workers. `watch: false` in a cluster's config

@@ -32,6 +32,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import after_move
+import earnings
 import series_upload
 import steward_rules as chain
 import validator_age
@@ -40,7 +41,7 @@ logger = logging.getLogger("pools_fetch")
 
 PREFIX = "epochs/mainnet-beta/series/"
 FORMAT = 1
-METHOD = 3                                # with another number everything is made again at once, not at the next epoch
+METHOD = 4                                # with another number everything is made again at once, not at the next epoch
 REWARDS_EPOCHS, REWARDS_MIN = 30, 3       # about a month; fewer than three epochs say nothing
 FIRST_SNAPSHOT = 961                      # the first epoch of our own snapshots, see provider_series.py
 STAKE = struct.Struct("<QH118x")          # the first number of an entry, active stake, and its epoch
@@ -218,6 +219,9 @@ def publish(raws, cluster, migration, epoch, config):
     rewards = staker_rewards(docs, cluster, migration)
     if rewards:
         (path.parent / "rewards.json").write_text(json.dumps(rewards, separators=(",", ":")))
+    part = path.with_name("paid.part")                               # for earnings.py, read by another process
+    part.write_text(json.dumps(earnings.paid({vote: chain.read_history(raw)[2] for vote, raw in raws.items()}, epoch), separators=(",", ":")))
+    part.replace(path.with_name("paid.json"))
     stays, moved = stays_before(), moves({**kept["docs"], **docs}, axis, migration, config)
     more = lambda vote: {"stays": stays.get(vote, []), "after_moves": moved.get(vote, [])}
     sent, failed = series_upload.send({**{vote: {**doc, **more(vote)} for vote, doc in docs.items()}, "axis": axis}, PREFIX, path, config)

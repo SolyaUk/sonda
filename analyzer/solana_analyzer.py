@@ -17,6 +17,10 @@ Changes in v3.26.0 (2026-12-25):
   chain when the epoch before began, so whoever delegates can see a raise at
   least one full epoch before it costs anything. metrics.commission_ahead: how
   many raise and cut, and with how much stake.
+- record.earnings and metrics.earnings, on mainnet: what an epoch brings to the
+  operator (commission, blocks, other payments, tips) next to the price of the
+  admission ticket, and how much stake it takes to pay for it
+  (automation/earnings.py).
 
 Changes in v3.25.0 (2026-12-25):
 - Two more proofs for nodes that ping cannot reach. geolocation.basis "route":
@@ -857,6 +861,7 @@ class NodeInfo:
     upgrades: Optional[Dict] = None                  # v3.21: for how many of the next activations its software is ready (upgrades.py)
     stake_sources: Optional[Dict] = None             # v3.26: on how few decisions its stake hangs (stake_sources.py), mainnet only
     commission_ahead: Optional[Dict] = None          # v3.26: a change of the commission that does not count yet, mainnet only
+    earnings: Optional[Dict] = None                  # v3.26: does it pay for itself (earnings.py), mainnet only
     checks: Optional[Dict] = None                    # v3.16: see CHECK_LIMITS
     testnet_pubkey: Optional[str] = None
     icon_url: Optional[str] = None
@@ -2294,6 +2299,7 @@ class SolanaNetworkAnalyzer:
         self.stake_sources = self.stake_sources_file = None   # v3.26: metrics.stake_sources and stake_sources.json, mainnet
         self.since = {}                          # v3.26: {vote account: (date, exact)}, geolocation.since
         self.commission_ahead = None             # v3.26: metrics.commission_ahead, mainnet
+        self.earnings = None                     # v3.26: metrics.earnings, mainnet
         self.jito_check = None                   # v3.20: the rules of the Jito steward applied by us (mainnet)
         self.records: List[NodeInfo] = []
         self.all_ips: Set[str] = set()
@@ -2370,6 +2376,7 @@ class SolanaNetworkAnalyzer:
         self._attach_votes()         # v3.13 step 7: watch/<cluster>_votes.json, non-critical
         self._attach_tickets()       # v3.19: watch/<cluster>_tickets.json, non-critical
         self._attach_rewards()       # v3.23: series/rewards.json, non-critical
+        self._attach_earnings()      # v3.26: epochs/mainnet-beta/earnings.json, non-critical
         self._attach_record()        # v3.16: epochs/<cluster>/record.json, non-critical
         self._settle_mev_commission()  # v3.19: epochs/mainnet-beta/commissions.json, non-critical
         self._attach_logos()         # v3.17: validator_logos/index.json, non-critical
@@ -3801,6 +3808,26 @@ class SolanaNetworkAnalyzer:
                 r.ticket = ticket_of(r.vote_account, doc)
                 n += r.ticket is not None
         logger.info(f"✅ Tickets: {n} validators, {doc['price'] / 1e9:g} SOL in epoch {max(map(int, doc['epochs']))}")
+
+    def _attach_earnings(self):
+        """v3.26: record.earnings, averages of an epoch in SOL, and metrics.earnings from earnings.json (source_watch.py)."""
+        if self.cluster != "mainnet-beta" or not self.data_dir or not self.current_epoch:
+            return
+        path = os.path.join(self.data_dir, "epochs", self.cluster, "earnings.json")
+        try:
+            with open(path) as f:
+                doc = json.load(f)
+            if self.current_epoch - doc["meta"]["to_epoch"] > REWARDS_MAX_EPOCHS:
+                logger.warning(f"⚠️  Earnings: {path} ends in epoch {doc['meta']['to_epoch']}, not published"); return
+            rows = {row[0]: dict(zip(doc["fields"], row)) for row in doc["rows"]}
+            for r in self.records:
+                row = rows.get(r.vote_account) if r.is_validator else None
+                r.earnings = {k: row[k] for k in ("epochs", "slots", "commission_sol", "blocks_sol", "others_sol", "tips_sol", "net_sol")} if row else None
+            self.earnings = {**{k: doc["meta"][k] for k in ("from_epoch", "to_epoch", "epochs", "ticket_sol")}, **{k: x for k, x in doc.items() if k not in ("meta", "fields", "rows")}}
+        except FileNotFoundError:
+            return
+        except Exception as e:
+            logger.warning(f"⚠️  Earnings: {path} is unreadable ({type(e).__name__})")
 
     def _attach_rewards(self):
         """v3.23: record.rewards {kept_pct, earned_pct, apy_pct, epochs} from series/rewards.json, see staker_rewards() in
@@ -5480,6 +5507,7 @@ class SolanaNetworkAnalyzer:
             "rewards": self._rewards_metrics(all_val),  # v3.23 (mainnet, null elsewhere)
             "stake_sources": self.stake_sources,   # v3.26 (mainnet, null elsewhere)
             "commission_ahead": self.commission_ahead,  # v3.26 (mainnet, null elsewhere)
+            "earnings": self.earnings,             # v3.26 (mainnet, null elsewhere)
             "upgrades": self.upgrades,             # v3.21 (every cluster; null while upgrades.py has not run)
             "post_quantum": self._pq_metrics(),    # v3.13 step 7 (null without version 2 transactions)
             "doublezero": dz_metrics,
@@ -6015,6 +6043,7 @@ class SolanaNetworkAnalyzer:
                 "rewards": rec.rewards,                                  # v3.23
                 "stake_sources": rec.stake_sources,                      # v3.26 (mainnet)
                 "commission_ahead": rec.commission_ahead,                # v3.26 (mainnet)
+                "earnings": rec.earnings,                                # v3.26 (mainnet)
                 "upgrades": rec.upgrades,                                # v3.21
                 "checks": rec.checks,                                    # v3.16
                 "mev_commission": rec.mev_commission,

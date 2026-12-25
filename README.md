@@ -166,6 +166,14 @@ From 14 to 23 December 2026 a slot led from Asia brought 6% less (between 1 and 
 
 The result is `epochs/mainnet-beta/block_income.json`, by continent, country, city and software, together with what a slot has brought on average in every epoch. The figures of the blocks are those of [Trillium](https://trillium.so). The method: [`automation/block_income.py`](automation/block_income.py).
 
+### Does a validator pay for itself
+
+Since Alpenglow every epoch costs a validator the admission ticket, 0.8 SOL in December 2026, however small its stake is. SONDA adds up what an epoch brings to the operator: the commission on inflation, as the chain has paid it, the fees of the blocks, what is paid beside the blocks, and the commission on Jito tips.
+
+In the ten epochs until 23 December 2026 nine of ten validators earned more than the ticket costs; by commission alone it would be fewer than half of them, the others live on their blocks. It takes about 62,000 SOL of stake to pay for the ticket without any commission, and about 39,000 with a commission of 5%. What a server costs is not in these numbers.
+
+Per validator `earnings`, for the network `metrics.earnings`, and all of it in `epochs/mainnet-beta/earnings.json`. The method: [`automation/earnings.py`](automation/earnings.py).
+
 ### What followed
 
 And the stake? For everything of that kind that validators did on mainnet from May 2024 to December 2026 SONDA compares their stake 90 days later with peers that had about the same stake in the same epoch and did nothing.
@@ -294,6 +302,7 @@ sonda/
 │   ├── validator_series.py         Stake and performance of every validator, epoch by epoch, from the chain
 │   ├── after_move.py               What validators earned before and after every move since May 2024
 │   ├── block_income.py             What a leader slot brings, by place and by software
+│   ├── earnings.py                 Does a validator pay for its admission ticket, and out of what
 │   ├── what_followed.py            What became of the stake after a move, a new commission or an outage
 │   ├── series_upload.py            Many small files to R2, only those that have changed
 │   ├── steward_rules.py            Rules of the Jito stake pool, repeated from the chain
@@ -588,6 +597,17 @@ What reaches the people who stake is in `rewards` of every validator and in `met
 
 `earned_pct` is the share of the inflation rewards that the stake of the validator could have earned in the last 30 epochs, `kept_pct` what the commission of each epoch left of it, `apy_pct` what that gives in a year, added to the stake every epoch. Inflation only: MEV gave the stakers less than 0.1% a year in December 2026. All of it is read from the chain, and what the validators got adds up to 99.9% of what the network paid. Validators with a commission of 100% are private or pay their customers themselves, so they are counted apart in `keep_everything`. The method: `staker_rewards()` in [`automation/validator_series.py`](automation/validator_series.py).
 
+What an epoch brings to the operator is in `earnings` of the validator (averages in SOL) and in `metrics.earnings` (mainnet):
+
+```json
+"earnings": { "epochs": 10, "slots": 154.8, "commission_sol": 0.0, "blocks_sol": 1.858, "others_sol": 0.059, "tips_sol": 0.0, "net_sol": 1.117 }
+
+{ "from_epoch": 1114, "to_epoch": 1123, "epochs": 10, "ticket_sol": 0.8, "validators": 646, "covered": 581, "covered_by_commission_alone": 291,
+  "not_covered": { "validators": 65, "stake_pct": 0.47 }, "per_100k_sol": { "blocks_sol": 1.242, "others_sol": 0.05, "tips_sol": 0.36, "inflation_sol": 14.78 },
+  "needed": [{ "commission_pct": 0, "stake_sol": 61900 }, { "commission_pct": 5, "stake_sol": 39400 }, { "commission_pct": 10, "stake_sol": 28900 }],
+  "by_stake": [{ "from_sol": 0, "to_sol": 25000, "validators": 47, "covered": 11, "median_income_sol": 0.13, "median_net_sol": -0.67 }] }
+```
+
 A change of the commission that does not count yet is in `commission_ahead` of the validator and in `metrics.commission_ahead` (mainnet):
 
 ```json
@@ -678,6 +698,7 @@ data.sonda.network/
 │   │   ├── stake_sources.json       ~20 KB, mainnet only: stake of the Foundation, of all pools together and of all others since May 2024
 │   │   ├── after_foundation.json    ~60 KB, mainnet only: what became of the validators that the Foundation has left
 │   │   ├── block_income.json        ~40 KB, mainnet only: what a leader slot brings, by place and by software
+│   │   ├── earnings.json            ~65 KB, mainnet only: what an epoch brings to every validator, next to the price of its ticket
 │   │   ├── after_move.json          ~15 KB, mainnet only: what validators earned before and after they moved, and those who stayed
 │   │   ├── after_move_cases.json    ~340 KB, mainnet only: every single move since May 2024
 │   │   ├── what_followed.json       ~10 KB, mainnet only: the stake 30, 90 and 180 days after a move, a change of commission or an outage

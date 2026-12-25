@@ -14,6 +14,7 @@ first; then it has nothing more to ask. Whenever a file has come it writes and p
   epochs/mainnet-beta/stake_sources.json      stake of the Foundation, of all pools together and of all others, epoch by epoch
   epochs/mainnet-beta/after_foundation.json   what became of the validators to which the Foundation stopped delegating
   epochs/mainnet-beta/block_income.json       what a leader slot brings, by place and by software, see block_income.py
+  epochs/mainnet-beta/earnings.json           does a validator pay for itself, see earnings.py
 
 A thread of run_sonda.py; `source_watch: false` at the top level of the config turns it off. By hand:
   python3 source_watch.py --config config.yaml [--epochs 613,617] [--no-upload]
@@ -36,6 +37,7 @@ import yaml
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "analyzer"))
 import block_income                                                       # noqa: E402
+import earnings                                                           # noqa: E402
 import stake_sources                                                      # noqa: E402
 from solana_analyzer import continent_from_code                           # noqa: E402
 
@@ -116,12 +118,15 @@ class SourceWatch(threading.Thread):
                 "from_epoch": past.epochs[0], "to_epoch": past.epochs[-1], "still_missing": len(self.missing(have) or [])}
         day = {e: date.fromisoformat(d[:10]).toordinal() for e, d in days.items()}
         out = {"stake_sources": {"meta": meta, **past.history()}, "after_foundation": {"meta": meta, **past.left_alone(day.get)}}
-        try:
-            income = self.income([e for e in have if e in days], days, homes)
-        except Exception as e:                                             # the other two do not depend on it
-            logger.warning(f"block income: {type(e).__name__}: {e}")
-            income = None
-        return {**out, "block_income": income} if income else out
+        for name, make in (("block_income", lambda: self.income([e for e in have if e in days], days, homes)), ("earnings", lambda: self.earned(have))):
+            try:
+                doc = make()
+                out.update({name: doc} if doc else {})
+            except FileNotFoundError as e:                                 # epochs.py or validator_series.py has not been there yet
+                logger.info(f"{name}: waits for {Path(e.filename).name}")
+            except Exception as e:                                         # the others do not depend on it
+                logger.warning(f"{name}: {type(e).__name__}: {e}")
+        return out
 
     def income(self, epochs, days, homes):
         """What the blocks have brought, see block_income.py. software.json is written by epochs.py."""
@@ -130,6 +135,15 @@ class SourceWatch(threading.Thread):
         stays = {vote: [(a, b, ran["names"][k]) for a, b, k in spans if ran["names"][k] != "Unknown"] for vote, spans in ran["stays"].items()}
         named = lambda vote, epoch: within(stays.get(vote), epoch)
         return block_income.build(block_income.figures(self.folder, set(epochs)), lambda vote, epoch: within(homes.get(vote), epoch), named, days, continent_from_code)
+
+    def earned(self, have):
+        """What came in and what the ticket has cost, see earnings.py. paid.json is written by validator_series.py."""
+        paid = json.loads((self.data / "series" / "paid.json").read_text())
+        try:
+            price = json.loads((self.data / "watch" / f"{CLUSTER}_tickets.json").read_text())["price"] / 1e9
+        except (OSError, ValueError, KeyError, TypeError):
+            price = earnings.PRICE
+        return earnings.build(paid, list(block_income.figures(self.folder, set(have[-earnings.KEEP:]))), price or earnings.PRICE)
 
     def tell(self, have):
         docs = self.build(have)
@@ -160,8 +174,9 @@ class SourceWatch(threading.Thread):
             finally:
                 have = self.have()
                 todo = self.missing(have)
-        files = [(e, (self.folder / f"{e}.json.gz").stat().st_mtime_ns) for e in have]
-        if files and files != self.sent and (not todo or time.time() - self.published >= PUBLISH_S):
+        others = [p.stat().st_mtime_ns for p in (self.data / "epochs" / CLUSTER / "software.json", self.data / "series" / "paid.json") if p.exists()]
+        files = [(e, (self.folder / f"{e}.json.gz").stat().st_mtime_ns) for e in have] + others
+        if have and files != self.sent and (not todo or time.time() - self.published >= PUBLISH_S):
             if self.tell(have):
                 self.sent = files
             self.published = time.time()
