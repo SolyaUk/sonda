@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-survival.py - which validators are still there some months later (v1.0, 2026-12-25)
+survival.py - which validators are still there some months later (v1.1, 2026-12-25)
 
-In May 2024 mainnet had 1735 validators, in December 2026 it has 650. Who has stopped, and does it depend on the stake or on
+In May 2024 mainnet had 1727 validators, in December 2026 it has 650. Who has stopped, and does it depend on the stake or on
 the place? For the first epoch of every month this takes everybody who voted in it with at least 1000 SOL and looks who still
 votes 90, 180 and 365 days later. epochs.py writes the result, epochs/mainnet-beta/survival.json:
 
@@ -13,14 +13,16 @@ votes 90, 180 and 365 days later. epochs.py writes the result, epochs/mainnet-be
              sample are the validators, however many months each of them was in it. When low and high are on one side of zero
              the difference is real, otherwise it can be chance. It says what followed, not why: who goes where few others are
              may be more serious from the beginning, and some stake pools prefer such places
+  places_by_year   the same for those who voted in a month of 2024 (from May on) or 2025, after 180 and 365 days: does it hold?
 
 Still there: it voted in one of the epochs around that day, from one before to two after, so a bad day is no end. Stake that
 stays with somebody who has stopped does not count.
 
-Until April 2026 the months come from the chain (past/survival.json.gz, made once by hand, see main). Also those are counted
-whose vote account is closed today, so that nobody can name them: the program that kept the history wrote down the rank of
-everybody by stake, the ranks that nobody has are theirs, and they had about as much stake as their neighbours in this list.
-From epoch 961 on the months come from our own snapshots, in which nobody is missing; only these are used for the places.
+Until April 2026 the months come from the chain (past/survival.json.gz, made once by hand, see main), with those whose vote
+account is closed by now. A few of these are not found, at most ten in an epoch, all in 2025; they are counted, but not in the
+comparison of the places: the program that kept the history wrote down the rank of everybody by stake, the ranks that nobody
+has are theirs, and they had about as much stake as their neighbours in this list. From epoch 961 on the months come from our
+own snapshots, in which nobody is missing.
 
   survival.py --histories histories.pkl       the file of past_from_chain.py with the accounts
 """
@@ -175,7 +177,7 @@ def build(voted, dates, place_of, continent, store=None, stake_then=None):
                                         for i, (a, b) in enumerate(zip(SIZES, (*SIZES[1:], None)))]}
     mine = [e for e in starts if e >= own]
     return {"days": list(DAYS), "sizes": list(SIZES), "own_from_epoch": own, "months": {"epochs": starts, "dates": [dates[e][:10] for e in starts], "validators": line, "still_there": there},
-            "latest": latest, "places": {str(d): x for d in DAYS if (x := places(voted, mine, d, dates, place_of, continent))}}
+            "latest": latest, "places": {str(d): x for d in DAYS if (x := places(voted, mine, d, dates, place_of, continent))}, "places_by_year": store.get("places_by_year", {})}
 
 
 def from_docs(docs):
@@ -194,8 +196,10 @@ def main():
     ap.add_argument("--out", type=Path, default=HERE / "past" / "survival.json.gz")
     args = ap.parse_args()
     sys.path.insert(0, str(HERE))
+    sys.path.insert(0, str(HERE.parent / "analyzer"))
     import past_from_chain
     import validator_series
+    from solana_analyzer import continent_from_code
     with open(args.histories, "rb") as f:
         kept = pickle.load(f)
     begin = validator_series.epoch_starts(kept["cluster"])
@@ -213,6 +217,11 @@ def main():
     for days in DAYS:
         ends = [end_of(dates, e, days) for e in starts]
         doc["still_there"][str(days)] = [counted(voted[e][v] for v in still(voted, end) if v in voted[e]) if end and end + AFTER <= last else None for e, end in zip(starts, ends)]
+    stood = json.loads(gzip.decompress((HERE / "past" / "stays.json.gz").read_bytes()))
+    homes = [(p["provider"], p["country_code"], p["city"]) for p in stood["places"]]
+    place_of = lambda vote, epoch: next((homes[k] for a, b, k in stood["stays"].get(vote, ()) if a <= epoch and (b is None or epoch <= b)), None)
+    doc["places_by_year"] = {year: {str(days): places(voted, [e for e in starts if dates[e][:4] == year and (end := end_of(dates, e, days)) and end + AFTER <= last],
+                                                     days, dates, place_of, continent_from_code) for days in DAYS[1:]} for year in ("2024", "2025")}
     args.out.write_bytes(gzip.compress(json.dumps(doc, separators=(",", ":")).encode(), 9, mtime=0))
     print(f"{len(starts)} months, {sum(doc['validators'][0])} validators in {dates[starts[0]]}, {sum(doc['validators'][-1])} in {dates[starts[-1]]}")
 
