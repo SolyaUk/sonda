@@ -418,11 +418,18 @@ BAM_API_RETRIES = 2
 RAKURAI_API_BASE = "https://api.rakurai.io/api/v1"
 RAKURAI_API_TIMEOUT = 10
 
-MALBEC_API_BASE = "https://data.malbeclabs.com/api/dz"
+MALBEC_API_BASE = "https://data.doublezero.xyz/api/dz"   # v3.19: data.malbeclabs.com only redirects there now
 MALBEC_API_TIMEOUT = 20
 MALBEC_API_RETRIES = 3
 MALBEC_RETRY_DELAYS = [0, 1, 3]  # seconds between attempts
-MALBEC_PAGE_SIZE = 100   # max items per page for paginated endpoints
+MALBEC_PAGE_SIZE = 1000  # the most that the API puts on one page (v3.19, was 100)
+DZ_PAUSE_S = 600         # v3.19: after a failed request nothing is asked for this long, the last good answers stay
+# v3.19: who publishes into a multicast group. One such request takes the API ten seconds or more, whatever the size of
+# the group. Groups with validators are asked every DZ_LIST_S, all others once in DZ_OTHER_LIST_S; not more than
+# DZ_LISTS_AT_ONCE in one run, all at the same time, one attempt each. Lists older than DZ_LIST_KEPT_S are not used.
+DZ_LIST_S, DZ_OTHER_LIST_S, DZ_LIST_KEPT_S = 900, 86400, 3 * 86400
+DZ_LISTS_AT_ONCE = 8
+DZ_LIST_TIMEOUT = 25
 
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
@@ -885,35 +892,36 @@ def parse_ip_port(value):
     return value, None
 
 
-def _fetch_malbec_paginated(path, params=None, max_pages=200):
-    """Fetch all pages from Malbec API (data.malbeclabs.com) with per-page retries.
-    Returns list of items or None on failure. v3.13e1: 200 pages of
-    MALBEC_PAGE_SIZE (20 000 items); the old cap of 20 pages truncated the
-    mainnet user list once it passed 2000 users."""
+def _fetch_malbec_paginated(path, params=None, max_pages=200, timeout=MALBEC_API_TIMEOUT, delays=None):
+    """Fetch all pages from the DoubleZero data API with per-page retries.
+    Returns list of items or None on failure. v3.19: the next page starts
+    after the items that have really come, so a lower cap on the side of the
+    API cannot leave holes."""
     all_items = []
     offset = 0
     for page in range(max_pages):
         page_ok = False
         last_error = None
-        for attempt, delay in enumerate(MALBEC_RETRY_DELAYS):
+        for attempt, delay in enumerate(delays or MALBEC_RETRY_DELAYS):
             if delay:
                 time.sleep(delay)
             try:
                 p = {"limit": MALBEC_PAGE_SIZE, "offset": offset}
                 if params:
                     p.update(params)
-                r = requests.get(f"{MALBEC_API_BASE}/{path}", params=p, timeout=MALBEC_API_TIMEOUT)
+                r = requests.get(f"{MALBEC_API_BASE}/{path}", params=p, timeout=timeout)
                 if r.status_code == 403:
                     logger.warning(f"  ⚠️  Malbec API blocked (403) for {path}")
                     return None
                 if r.status_code == 200:
                     data = r.json()
-                    items = data.get("items", data if isinstance(data, list) else [])
+                    if isinstance(data, list):       # some answers have no pages
+                        return data
+                    items = data.get("items") or []
                     all_items.extend(items)
-                    total = data.get("total", len(items))
-                    if offset + MALBEC_PAGE_SIZE >= total:
+                    offset += len(items)
+                    if not items or offset >= (data.get("total") or 0):
                         return all_items
-                    offset += MALBEC_PAGE_SIZE
                     page_ok = True
                     break
                 last_error = f"HTTP {r.status_code}"
@@ -923,7 +931,7 @@ def _fetch_malbec_paginated(path, params=None, max_pages=200):
                 logger.warning(f"  ⚠️  Malbec API parse error for {path}: {e}")
                 return None
         if not page_ok:
-            logger.warning(f"  ⚠️  Malbec API error for {path} page {page} (after {MALBEC_API_RETRIES} retries): {last_error}")
+            logger.warning(f"  ⚠️  Malbec API error for {path} page {page}: {last_error}")
             return None
     logger.warning(f"  ⚠️  Malbec API: {path} has more than {max_pages * MALBEC_PAGE_SIZE} items, list truncated")  # v3.13e1
     return all_items
@@ -1128,7 +1136,7 @@ IBRL_MAX_AGE = 3                         # epochs; older scores are not publishe
 # v3.18: the age at which figures of an outside source are too old. In epochs where the source names its
 # epoch, in days without a single changed value where it does not.
 SOURCE_MAX_EPOCHS = {"ibrl": IBRL_MAX_AGE, "trillium": 3, "shinobi": 2, "solstrategies": 2, "jpool_perf": 2}
-SOURCE_MAX_DAYS = {"trillium": 3, "bam": 3, "rakurai": 14, "doublezero": 3, "jagpool": 7}
+SOURCE_MAX_DAYS = {"trillium": 3, "bam": 3, "rakurai": 14, "doublezero": 3, "doublezero_multicast": 3, "jagpool": 7}
 # What disappears from the records with it. The pools and DoubleZero show their own date, and the list
 # of Rakurai may well stand still for weeks, so these are only marked.
 SOURCE_FIELDS = {
@@ -1155,6 +1163,7 @@ DZ_CLUSTER_ENV = {"mainnet-beta": "mainnet-beta", "testnet": "testnet", "alpengl
 # v3.13e: alpenglow nodes get their DZ access pass from the DZ Foundation under
 # this tenant; a user of this tenant never belongs to a mainnet validator.
 DZ_ALPENGLOW_TENANT = "alpenglow-test"
+NO_ACCOUNT = "1" * 32                 # the address of nobody: "no tenant" in the rows of the API
 DZ_TENANT_MAP_TTL_S = 3600          # `doublezero user list --json` map (tenant, owner per user account)
 # v3.13e: typical slot time = median of our own slot_time_ms samples
 CHAIN_TYPICAL_WINDOW_S = 24 * 3600
@@ -1457,6 +1466,8 @@ def _dz_normalize_users(users):
             t = u.get("tenant") or u.get("tenant_code") or u.get("tenant_name")
             if t:
                 v["tenant"] = t
+            elif u.get("tenant_pk") == NO_ACCOUNT:   # v3.19: the row says that there is none
+                v["tenant"] = None
             elif "tenant" in v and not v["tenant"]:
                 del v["tenant"]  # empty = unknown, the CLI map may fill it
             own = u.get("owner_pubkey") or u.get("owner")
@@ -1609,8 +1620,8 @@ API_TTL = {
     "trillium": 1800,          # 30 min
     "dz_devices": 300,         # 5 min (v3.13 step 4: three clusters share Malbec now)
     "dz_users": 300,           # 5 min
-    "dz_multicast": 300,       # 5 min
-    "dz_publishers": 120,      # 2 min — multicast publisher lists
+    "dz_metros": 3600,         # 1 hour (v3.19, was asked in every run)
+    "dz_groups": 300,          # 5 min; the lists of publishers have limits of their own, DZ_LIST_S
     "dz_health_devices": 300,  # 5 min — matches DZ update frequency
     "dz_health_links": 300,    # 5 min — matches DZ update frequency
     "dz_contributors": 3600,   # 1 hour — infrastructure changes slowly
@@ -2421,6 +2432,18 @@ class SolanaNetworkAnalyzer:
             age = int(time.time() - fetched_at)
             self.dz_source_age_s = max(getattr(self, "dz_source_age_s", 0) or 0, age)
 
+    def _dz_ask(self, path, dz_env, params=None):
+        """v3.19: a request to the DoubleZero API, None when it has failed. After a failure nothing is asked for
+        DZ_PAUSE_S: an API that hangs would cost every run a minute or more for every list."""
+        if self.api_cache.get("dz_pause", dz_env, DZ_PAUSE_S) is not None:
+            return None
+        data = _fetch_malbec_paginated(path, params)
+        if data is None:
+            self.api_cache.set("dz_pause", dz_env, path)
+        else:
+            self.dz_malbec_available = True
+        return data
+
     def _dz_cached_or_fetch(self, slot, dz_env, path, params, cli_args, label):
         """v3.13 step 4: Malbec first (fresh cache, then API), then the last good
         Malbec answer of any age, then the CLI. CLI answers never land in the
@@ -2428,11 +2451,11 @@ class SolanaNetworkAnalyzer:
         data = self.api_cache.get(slot, dz_env, API_TTL[slot])
         if data is not None:
             logger.info(f"  📦 DZ {label} from cache")
+            self.dz_malbec_available = True      # only answers of the API get into this cache
             self._dz_source_mark("malbec")
             return data
-        data = _fetch_malbec_paginated(path, params)
-        if data is not None:
-            self.dz_malbec_available = True
+        data = self._dz_ask(path, dz_env, params)
+        if data:
             self.api_cache.set(slot, dz_env, data)
             self._dz_source_mark("malbec")
             return data
@@ -2462,18 +2485,17 @@ class SolanaNetworkAnalyzer:
         logger.info("🔌 Fetching DoubleZero...")
         dz_env = DZ_CLUSTER_ENV.get(self.cluster, "mainnet-beta")
         malbec_params = {"env": dz_env} if dz_env != "mainnet-beta" else None
-        env_q = f"&env={dz_env}" if dz_env != "mainnet-beta" else ""
         self.dz_source = None; self.dz_source_age_s = None
         self.dz_match_stats = None  # v3.13e: metrics.doublezero.matching
 
         # === METROS (map metro_code → metro_name, needed for devices API) ===
-        metro_names = {}  # code -> name
-        metros_resp = _fetch_malbec_single("metros?limit=100&offset=0" + env_q)
-        if metros_resp:
-            items = metros_resp.get("items", metros_resp) if isinstance(metros_resp, dict) else metros_resp
-            for m in (items if isinstance(items, list) else []):
-                metro_names[m.get("code", "")] = m.get("name", "")
-            if metro_names: self.dz_malbec_available = True
+        metros = self.api_cache.get("dz_metros", dz_env, API_TTL["dz_metros"])
+        if metros is None:
+            metros = self._dz_ask("metros", dz_env, malbec_params)
+            if metros:
+                self.api_cache.set("dz_metros", dz_env, metros)
+        metros = metros or self.api_cache.get("dz_metros", dz_env, 10**9) or []
+        metro_names = {m.get("code", ""): m.get("name", "") for m in metros}
 
         # === DEVICES (Malbec API primary, CLI fallback) ===
         devices = self._dz_cached_or_fetch("dz_devices", dz_env, "devices", malbec_params,
@@ -2606,7 +2628,7 @@ class SolanaNetworkAnalyzer:
             tenant = u.get("tenant") or None
             if self.cluster == "mainnet-beta" and tenant == DZ_ALPENGLOW_TENANT:
                 stats["excluded_tenant"] += 1; continue
-            if tenant is None:
+            if "tenant" not in u:                # v3.19: a row that says "none" is not unknown
                 stats["tenant_unknown"] += 1
             cip = u.get("client_ip")
             if cip:
@@ -2663,7 +2685,7 @@ class SolanaNetworkAnalyzer:
             if not cands:
                 continue
             rec.dz_connected = True
-            kinds = {u.get("kind") for u in cands if u.get("kind")}
+            kinds = {"ibrl" if u["kind"].startswith("ibrl") else u["kind"] for u in cands if u.get("kind")}   # v3.19: ibrl_with_allocated_ip
             if "ibrl" in kinds and "multicast" in kinds:
                 rec.dz_connection_type = "ibrl+multicast"
             elif "multicast" in kinds:
@@ -2686,111 +2708,85 @@ class SolanaNetworkAnalyzer:
                     f"{stats['excluded_tenant']} excluded as {DZ_ALPENGLOW_TENANT}, {stats['tenant_unknown']} unknown)")
 
     def _fetch_dz_multicast(self):
-        """Fetch DZ multicast groups and publisher lists via Malbec API."""
+        """Multicast groups of DoubleZero and the validators that publish into them."""
         logger.info("📡 Fetching DZ multicast...")
         if self.cluster not in DZ_CLUSTER_ENV:
             logger.info("  ⏭️  DZ multicast skipped (no DZ environment for this cluster)")
             return
-        dz_env = DZ_CLUSTER_ENV.get(self.cluster, "mainnet-beta")
-        env_q = f"?env={dz_env}" if dz_env != "mainnet-beta" else ""
+        dz_env = DZ_CLUSTER_ENV[self.cluster]
+        params = {"env": dz_env} if dz_env != "mainnet-beta" else None
         try:
-            # === GROUPS ===
-            groups = self.api_cache.get("dz_multicast", dz_env, API_TTL["dz_multicast"])
+            groups = self.api_cache.get("dz_groups", dz_env, API_TTL["dz_groups"])
             if groups is not None:
                 logger.info("  📦 DZ multicast from cache")
             else:
-                # Try Malbec API first
-                api_groups = _fetch_malbec_single("multicast-groups" + env_q, timeout=MALBEC_API_TIMEOUT)
-                if api_groups and isinstance(api_groups, list):
-                    groups = api_groups
-                    self.dz_malbec_available = True
-                elif self.api_cache.get("dz_multicast", dz_env, 10**9) is not None:
-                    groups = self.api_cache.get("dz_multicast", dz_env, 10**9)  # v3.13 step 4: last good answer
-                    logger.warning("  ♻️  Malbec down, using the last good multicast groups answer")
-                    self._dz_source_mark("malbec-stale", self.api_cache.fetched_at("dz_multicast", dz_env))
-                else:
-                    # CLI fallback
-                    try:
-                        r = subprocess.run(["doublezero","--env",dz_env,"multicast","group","list","--json"],
-                                           capture_output=True, text=True, timeout=30)
-                        if r.returncode == 0:
-                            try: groups = json.loads(r.stdout)
-                            except: groups = self._parse_dz_multicast_table(r.stdout)
-                        else: groups = []
-                    except FileNotFoundError: groups = []
-                    except Exception as e: logger.warning(f"  ⚠️  DZ multicast CLI: {e}"); groups = []
-                self.api_cache.set("dz_multicast", dz_env, groups)
-
-            self.dz_multicast_groups = groups or []
+                groups = self._dz_ask("multicast-groups", dz_env, params)
+                if groups:
+                    self.api_cache.set("dz_groups", dz_env, groups)
+                else:                            # the last good answer keeps its own time (until v3.19 it got a new one with every failure)
+                    groups = self.api_cache.get("dz_groups", dz_env, 10**9)
+                    if groups:
+                        logger.warning("  ♻️  Malbec down, using the last good multicast groups answer")
+                        self._dz_source_mark("malbec-stale", self.api_cache.fetched_at("dz_groups", dz_env))
+                    else:
+                        groups = self._dz_groups_from_cli(dz_env)
+            self.dz_multicast_groups = sorted(groups or [], key=lambda g: g.get("code") or "")
             logger.info(f"✅ {len(self.dz_multicast_groups)} DZ multicast groups")
-
-            # === PUBLISHERS per active group ===
-            active_groups = [g for g in self.dz_multicast_groups
-                            if (g.get("publisher_count") or g.get("publishers", 0)) > 0]
-            if active_groups or self.dz_publishers_by_ip or self.dz_publishers_by_pubkey:  # v3.13d1/e: map publishers in every mode
-                self._fetch_dz_multicast_publishers(active_groups)
-
+            self._map_dz_publishers(self._dz_publisher_lists(dz_env, params))
         except Exception as e:
             logger.warning(f"⚠️  DZ multicast: {e}"); self.dz_multicast_groups = []
 
-    def _fetch_dz_multicast_publishers(self, active_groups):
-        """Fetch publisher lists for active multicast groups and map to validators."""
-        all_publishers_cache_key = "dz_publishers"
-        dz_env = DZ_CLUSTER_ENV.get(self.cluster, self.cluster)  # v3.13d1: alpenglow shares mainnet lists
-        cached = self.api_cache.get(all_publishers_cache_key, dz_env, API_TTL["dz_publishers"])
-        if cached is not None:
-            logger.info("  📦 DZ publishers from cache")
-            publishers_data = cached
-        elif not self.dz_malbec_available:
-            # v3.13d1: Malbec is down this run; do not knock on it per group,
-            # take the last good lists of any age (may be empty) and rely on
-            # the CLI-derived map built in _fetch_doublezero
-            publishers_data = self.api_cache.get(all_publishers_cache_key, dz_env, 10**9) or {}
-            if publishers_data:
-                logger.info("  ♻️  DZ publishers from the last good answer")
-        else:
-            publishers_data = {}  # group_code -> list of publisher dicts
-            def _fetch_group_publishers(g):
-                code = g.get("code", "")
-                pk = g.get("pk", g.get("account", ""))
-                if not pk: return code, []
-                members = _fetch_malbec_single(
-                    f"multicast-groups/{pk}/members?tab=publishers&limit=1000"
-                    + (f"&env={DZ_CLUSTER_ENV.get(self.cluster, 'mainnet-beta')}" if DZ_CLUSTER_ENV.get(self.cluster, "mainnet-beta") != "mainnet-beta" else ""))
-                if members and "items" in members:
-                    return code, members["items"]
-                return code, None  # None = fetch failed, [] = empty but successful
+    def _dz_groups_from_cli(self, dz_env):
+        """The groups when the API has never answered."""
+        try:
+            r = subprocess.run(["doublezero", "--env", dz_env, "multicast", "group", "list", "--json"],
+                               capture_output=True, text=True, timeout=30)
+            if r.returncode == 0:
+                try: return json.loads(r.stdout)
+                except Exception: return self._parse_dz_multicast_table(r.stdout)
+        except FileNotFoundError:
+            pass
+        except Exception as e:
+            logger.warning(f"  ⚠️  DZ multicast CLI: {e}")
+        return []
 
-            failed_groups = []
-            with ThreadPoolExecutor(max_workers=min(len(active_groups), 5)) as ex:
-                futures = {ex.submit(_fetch_group_publishers, g): g for g in active_groups}
-                for f in as_completed(futures):
-                    try:
-                        code, items = f.result()
-                        if items is None:
-                            failed_groups.append(code)
-                        elif items:
-                            publishers_data[code] = items
-                            logger.info(f"    📡 {code}: {len(items)} publishers")
-                    except Exception as e:
-                        logger.warning(f"    ⚠️  Publisher fetch error: {e}")
+    def _dz_publisher_lists(self, dz_env, params):
+        """v3.19: {group: [{client_ip, node_pubkey}]}, from the cache and a few requests, see DZ_LIST_S. Clusters that share
+        an environment share the lists; the one with the name of the environment asks."""
+        now = time.time()
+        lists = self.api_cache.get("dz_lists", dz_env, 10**9) or {}
+        size = {g["code"]: (g.get("publisher_count") or 0) for g in self.dz_multicast_groups if g.get("code") and g.get("pk")}
+        pks = {g["code"]: g["pk"] for g in self.dz_multicast_groups if g.get("code") and g.get("pk")}
+        if self.cluster == dz_env and self.api_cache.get("dz_pause", dz_env, DZ_PAUSE_S) is None:
+            due = []
+            for code in (c for c, n in size.items() if n):
+                known = lists.get(code) or {}
+                wait = DZ_OTHER_LIST_S if known.get("at") and not known.get("validators") else DZ_LIST_S
+                if now - max(known.get("at", 0), known.get("tried", 0)) >= wait:
+                    due.append((-known.get("validators", 0), "at" in known, -size[code], code))
+            due = [d[-1] for d in sorted(due)[:DZ_LISTS_AT_ONCE]]      # with validators first, then never seen, then the larger ones
 
-            # Partial merge: if some groups failed, try to recover from stale cache
-            if failed_groups:
-                # Ignore TTL: we'd rather use stale data than lose it entirely
-                stale = self.api_cache.get(all_publishers_cache_key, dz_env, ttl_seconds=10**9)
-                if stale:
-                    recovered = 0
-                    for code in failed_groups:
-                        if code in stale and code not in publishers_data:
-                            publishers_data[code] = stale[code]
-                            recovered += 1
-                    if recovered:
-                        logger.info(f"    ♻️  Recovered {recovered}/{len(failed_groups)} groups from previous cache")
-                logger.warning(f"    ⚠️  {len(failed_groups)} groups failed to fetch: {', '.join(failed_groups[:5])}")
+            def ask(code):
+                return _fetch_malbec_paginated(f"multicast-groups/{pks[code]}/members", {"tab": "publishers", **(params or {})},
+                                               timeout=DZ_LIST_TIMEOUT, delays=(0,))
 
-            self.api_cache.set(all_publishers_cache_key, dz_env, publishers_data)
+            if due:
+                with ThreadPoolExecutor(len(due)) as pool:
+                    answers = dict(zip(due, pool.map(ask, due)))
+                for code, members in answers.items():
+                    if members is None:
+                        lists.setdefault(code, {})["tried"] = now
+                    else:
+                        lists[code] = {"at": now, "validators": sum(bool(m.get("node_pubkey")) for m in members),
+                                       "members": [{"client_ip": m.get("client_ip") or "", "node_pubkey": m.get("node_pubkey") or ""} for m in members]}
+                lists = {code: known for code, known in lists.items() if code in size}
+                self.api_cache.set("dz_lists", dz_env, lists)
+                failed = [code for code, members in answers.items() if members is None]
+                logger.info(f"    📡 publishers of {len(due) - len(failed)} groups in {time.time() - now:.0f}s" + (f", no answer for {', '.join(failed)}" if failed else ""))
+        return {code: known["members"] for code, known in lists.items() if known.get("members") and size.get(code) and now - known["at"] < DZ_LIST_KEPT_S}
 
+    def _map_dz_publishers(self, publishers_data):
+        """Marks the validators that publish into a group."""
         # Build lookup maps: IP -> groups, pubkey -> groups
         for code, pubs in publishers_data.items():
             for p in pubs:
@@ -3046,8 +3042,10 @@ class SolanaNetworkAnalyzer:
             if contribs is not None:
                 logger.info("  📦 DZ contributors from cache")
             else:
-                contribs = _fetch_malbec_paginated("contributors")
-                if contribs is not None:
+                contribs = self._dz_ask("contributors", "mainnet-beta")
+                if not contribs:
+                    contribs = self.api_cache.get("dz_contributors", "mainnet", 10**9)
+                else:
                     # Enrich with detail data (bandwidth) — parallel fetch
                     def _fetch_detail(c):
                         pk = c.get("pk", "")
@@ -4899,7 +4897,7 @@ class SolanaNetworkAnalyzer:
                 "code": g.get("code"), "multicast_ip": g.get("multicast_ip"),
                 "max_bandwidth": _format_bandwidth(g.get("max_bandwidth")),
                 "publishers": pubs,
-                "subscribers": subs, "status": g.get("status"),
+                "subscribers": subs, "status": str(g.get("status") or "").capitalize() or None,
             })
 
         # Contributors summary
@@ -5153,6 +5151,7 @@ class SolanaNetworkAnalyzer:
             else:
                 by_values("rakurai", {})
             by_values("doublezero", {r.identity_pubkey: f"{r.dz_device_name} {r.dz_connection_type}" for r in self.records if r.dz_connected})
+            by_values("doublezero_multicast", {g.get("code"): f"{g.get('publisher_count')} {g.get('subscriber_count')}" for g in self.dz_multicast_groups})
             by_values("jagpool", {r.vote_account: r.pool_ranks["jagpool"]["stake_sol"] for r in self.records if (r.pool_ranks or {}).get("jagpool")})
             for name, p in ((self.pools_meta or {}).get("pools") or {}).items():
                 if name == "jagpool":            # it does not name an epoch
