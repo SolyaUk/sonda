@@ -259,6 +259,7 @@ sonda/
 │   ├── timeseries.py               SQLite state tracking, event detection
 │   ├── epochs.py                   Trends, moves, records and the archive of epochs
 │   ├── provider_series.py          Every hosting provider, epoch by epoch
+│   ├── weeks.py                    What has changed on mainnet in a week
 │   ├── release_history.py          How fast the stake moves to a new release, how ready it was for every feature
 │   ├── past_from_chain.py          Where validators stood from May 2024 to April 2026, rebuilt once from the chain
 │   ├── past_outages.py             When a whole place lost votes together before SONDA watched, from vote credits
@@ -657,6 +658,8 @@ data.sonda.network/
 │   │   ├── after_move.json          ~15 KB, mainnet only: what validators earned before and after they moved, and those who stayed
 │   │   ├── after_move_cases.json    ~340 KB, mainnet only: every single move since May 2024
 │   │   ├── what_followed.json       ~10 KB, mainnet only: the stake 30, 90 and 180 days after a move, a change of commission or an outage
+│   │   ├── week.json                ~20 KB, mainnet only: what has changed in the last seven days
+│   │   ├── weeks/{year}-W{nn}.json  The same for every week from Monday to Monday since 27 April 2026; index.json is the list
 │   │   ├── halts.json               Times when the cluster made no blocks, since April 2026
 │   │   ├── endpoints.json           ~35 KB, availability of public endpoints by day, and their outages
 │   │   ├── series/{vote}.json       ~10 KB, stake, performance, commissions and places of a validator since May 2024
@@ -793,6 +796,16 @@ The figures in these two examples are made up. "Together" are validators that di
 { "meta": { "from": "2024-05-09", "to": "2026-12-23", "least_stake_sol": 5000, "peers_within": 1.4 },
   "rows": [{ "key": "move/SA", "title": "Moved to South America", "validators": 42, "after": {
     "30d": { "cases": 45, "own_pct": 36, "peers_pct": -1, "better_than_pct": 82, "low": 72, "high": 88, "closed_pct": 0, "peers_closed_pct": 5, "more_stake_pct": 89 } } }] }
+```
+
+```json
+// week.json, mainnet only: the difference between two epochs a week apart, and what happened in between
+{ "meta": { "from_epoch": 1116, "to_epoch": 1123, "from": "2026-12-16", "to": "2026-12-23", "days": 7.6 },
+  "numbers": { "validators": [647, 651], "shared_fate": [28.887, 29.485] },        // a week ago and now
+  "came": [{ "vote": "...", "name": "...", "stake_sol": 250140, "date": "2026-12-17", "place": { "provider": "Latitude.sh", "country_code": "SG", "city": "Singapore" }, "returns": false }],
+  "moved": [{ "vote": "...", "date": "2026-12-19", "from": { "provider": "TeraSwitch", "city": "New York" }, "to": { "provider": "TeraSwitch", "city": "Amsterdam" }, "returns": false }],
+  "commission": [{ "vote": "...", "date": "2026-12-23", "from": 0, "to": 4 }],     // also left, mev_commission, outages, opened
+  "shares": { "country": { "up": [{ "name": "DE", "stake_pct": [37.9, 41.47], "change": 3.57 }], "down": [{ "name": "NL", "change": -2.71 }] } } }
 ```
 
 Every endpoint is asked once a minute from one server: a TCP connection, an HTTPS request, or, for the BAM nodes of mainnet, the list that BAM publishes. An outage is at least two failed checks in a row, given as start and minutes. Checks in which half of all endpoints fail at once say something about our server and do not count. Services on UDP do not answer such questions and are not listed. The method: [`automation/endpoint_history.py`](automation/endpoint_history.py).

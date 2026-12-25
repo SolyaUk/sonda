@@ -78,6 +78,7 @@ python3 snapshot_watch.py --config config.yaml --cluster testnet
   event in `outages.json`. **`provider_series.py`** adds a small file for every hosting
   provider, epoch by epoch, and **`series_upload.py`** sends only what has changed. **`release_history.py`** (mainnet)
   adds `releases.json`: how fast the stake moves to a new release and how ready it was for every feature gate.
+  **`weeks.py`** (mainnet) adds `week.json` and `weeks/`: who came, left, moved or changed the commission in a week.
 - **`after_move.py`** - used by `validator_series.py` once an epoch, mainnet. What every validator earned
   by voting before and after each of its moves, and those that stayed for comparison, into `after_move.json`
   and `after_move_cases.json` in `epochs/mainnet-beta/`. The moves until 13 December 2026 (epoch 1113) are in `past/`.

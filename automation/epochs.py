@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-epochs.py - how a cluster has changed from epoch to epoch (v1.8, 2026-12-25)
+epochs.py - how a cluster has changed from epoch to epoch (v1.9, 2026-12-25)
 
 Reads timeseries.db (epoch_snapshots: one picture of all validators at the start of
 every epoch, since April 2026; ip_changes, node_changes) and writes for one cluster
@@ -12,6 +12,8 @@ every epoch, since April 2026; ip_changes, node_changes) and writes for one clus
                                             short form of it on every validator
   <data_dir>/epochs/<cluster>/outages.json  moments when many validators of one provider went dark together,
                                             and how steady every place is
+  <data_dir>/epochs/mainnet-beta/week.json  what has changed in the last seven days, and in every week since
+                                            our first snapshot: weeks/<year>-W<nn>.json, see weeks.py
 All of them go to R2 under epochs/<cluster>/. Everything is computed again from the database on
 every run, so a better method also improves the past.
 
@@ -102,6 +104,7 @@ import release_history
 import series_upload
 import upgrades
 import validator_age
+import weeks
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger("epochs")
@@ -907,6 +910,20 @@ def main():
                 logger.info(f"{args.cluster}: {len(doc['releases'])} releases, {len(doc['opened'])} gates opened, {doc['opened_below_95']} of them with less than 95% of the stake ready")
         except Exception as e:
             logger.warning(f"{args.cluster}: no history of releases: {type(e).__name__}: {e}")
+        try:
+            opened = json.loads((out / "releases.json").read_text())["opened"] if (out / "releases.json").exists() else ()
+            known = weeks.names(Path(paths["data_dir"]) / "current" / args.cluster / "cards.json")
+            every = weeks.Weeks(cluster, trends, moves, record, outages, opened, known)
+            last, done_weeks = every.rolling(), every.finished()
+            files = {**({"week": last} if last else {}), **{f"weeks/{name}": doc for name, doc in done_weeks.items()}, "weeks/index": weeks.index(done_weeks)}
+            if args.no_upload:
+                for name, doc in files.items():
+                    save(out / f"{name}.json", doc)
+            else:
+                sent, failed = series_upload.send(files, f"epochs/{args.cluster}/", out / "weeks_uploaded.json", config)
+                logger.info(f"{args.cluster}: {len(done_weeks)} weeks, {sent} files" + (f", {len(failed)} not uploaded ({failed[0]})" if failed else ""))
+        except Exception as e:
+            logger.warning(f"{args.cluster}: no weeks: {type(e).__name__}: {e}")
 
     # last, because the first run takes minutes on mainnet; without it everything else is still published
     try:
