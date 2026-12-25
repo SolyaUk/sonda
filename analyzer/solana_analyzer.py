@@ -19,6 +19,7 @@ Changes in v3.19.0 (2026-12-25):
 - record.ticket {paid, balance_sol, epochs, income_sol, topped_up, of,
   topped_up_now} and metrics.validators.tickets: for how many more epochs the
   vote account can pay the admission ticket (automation/ticket_watch.py).
+- One name for every country: DB-IP writes "The Netherlands", the others do not.
 
 Changes in v3.18.1 (2026-12-25):
 - metrics.providers.<name>.logo only when the file is on R2, null otherwise,
@@ -3952,6 +3953,8 @@ class SolanaNetworkAnalyzer:
             self.asn_names[asn] = override or c.most_common(1)[0][0]
         overridden, metros = 0, Metros()
         for g in self.geo_data.values():
+            if (g.country_code or "").upper() in COUNTRY_INFO:     # v3.19: one name per country, DB-IP says "The Netherlands"
+                g.country = country_name_from_code(g.country_code)
             g.metro = metros.of(g.city, g.country_code, g.latitude, g.longitude)
             if g.asn_name_raw is None:
                 g.asn_name_raw = g.asn_name
