@@ -47,7 +47,7 @@ python3 snapshot_watch.py --config config.yaml --cluster testnet
 ### Pipeline steps (called by orchestrator)
 - **`split_snapshot.py`** — splits the full snapshot JSON (5+ MB) into
   5 smaller cluster-specific files (`network_summary.json`, `validators.json`,
-  `rpc.json`, `infrastructure.json`, `cards.json`, on mainnet `jito.json`) for frontend consumption.
+  `rpc.json`, `infrastructure.json`, `cards.json`, on mainnet `jito.json` and `jagpool.json`) for frontend consumption.
 - **`r2_upload.py`** — uploads split files to Cloudflare R2 bucket
   (`sonda-data`, exposed via `data.sonda.network`).
 - **`timeseries.py`** — analyzes the snapshot against historical state

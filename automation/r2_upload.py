@@ -44,7 +44,7 @@ CURRENT_FILES = [
     "rpc.json",
     "infrastructure.json",
 ]
-MAINNET_FILES = ["jito.json"]
+MAINNET_FILES = ["jito.json", "jagpool.json"]
 
 
 def load_config(config_path: str) -> dict:

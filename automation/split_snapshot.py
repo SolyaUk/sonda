@@ -11,6 +11,7 @@ Output structure (mirrors R2 bucket):
     validators.json        — validator/validator-hidden/validator-inactive + co-hosted
     cards.json             - the same validators in a few fields, for link previews and widgets
     jito.json              - mainnet: who keeps a place in the pool of Jito and what the others can change
+    jagpool.json           - mainnet: the validators of JagPool, where each of them stands and how we know that
     rpc.json               — rpc nodes
     infrastructure.json    — jito-*/harmonic-*/solana-*/dz-device
 
@@ -22,6 +23,7 @@ Usage:
 import json
 import argparse
 import logging
+from collections import Counter
 from pathlib import Path
 from datetime import datetime, timezone
 
@@ -69,6 +71,51 @@ def cards(validators, meta):
     for i, row in enumerate(rows, 1):
         row[8] = i if row[7] else None
     return {"meta": {**meta, "count": len(rows)}, "fields": CARD_FIELDS, "rows": rows}
+
+
+# jagpool.json: one row per validator of the pool, group by group, in the order of its rank
+JAGPOOL_FIELDS = ("vote", "identity", "name", "logo_v", "group", "rank", "score", "stake_sol", "target_sol", "parts", "country_code", "city", "provider", "asn",
+                  "basis", "rtt_ms", "from", "checked", "shared_fate_pct", "total_stake_sol", "commission_pct", "mev_commission_pct", "online_90d_pct",
+                  "delinquent", "metro", "lat", "lon", "finality_pct")
+
+
+def jagpool(validators, pool, meta):
+    """The pool looks for places far from the rest of the stake, so every row says where the node stands and what that rests on.
+    basis: ping, neighbours, only_site or databases, see proven_places.py; rtt_ms, from, checked: the shortest answer to a ping, where
+    it was sent from and when. finality_pct: in how many of the certificates that made blocks final its signature was, in the last
+    whole epoch. They are closed as soon as they have enough stake, so a node far from Europe is seldom in them: a second witness
+    of the place that does not depend on the address. metro: the city together with its suburbs, as in cards.json."""
+    table = {r["vote"]: r for r in (dict(zip(CARD_FIELDS, row)) for row in cards(validators, meta)["rows"])}
+    rows, parts, groups = [], Counter(), Counter()
+    for r in validators:
+        j = (r.get("pool_ranks") or {}).get("jagpool")
+        if not j or not r.get("vote_account"):
+            continue
+        geo, card = r.get("geolocation") or {}, table[r["vote_account"]]
+        ping = geo.get("measured") or {}
+        groups[j.get("region")] += 1
+        parts.update({k: v or 0 for k, v in (j.get("parts") or {}).items()})
+        rows.append([card["vote"], card["identity"], card["name"], card["logo_v"], j.get("region"), j.get("rank"), j.get("score"), j.get("stake_sol"), j.get("target_sol"),
+                     j.get("parts"), geo.get("country_code"), geo.get("city"), geo.get("provider"), geo.get("asn"), geo.get("basis"),
+                     ping.get("rtt_ms"), ping.get("from"), ping.get("checked"), card["shared_fate_pct"], card["stake_sol"], card["commission_pct"],
+                     card["mev_commission_pct"], card["online_90d_pct"], card["delinquent"], card["metro"], geo.get("latitude"), geo.get("longitude"),
+                     ((r.get("votes") or {}).get("previous") or {}).get("finality_pct")])
+    if not rows:
+        return None
+    rows.sort(key=lambda x: (x[4] or "~", x[5] if x[5] is not None else 1e9, x[0]))
+
+    def fate(weight):
+        """The shared fate of the average SOL."""
+        known = [(weight(r), r["shared_fate"]["pct"]) for r in validators if (r.get("shared_fate") or {}).get("pct") is not None]
+        total = sum(w for w, _ in known)
+        return round(sum(w * pct for w, pct in known) / total, 1) if total else None
+
+    return {"meta": {**meta, "count": len(rows), "updated": pool.get("updated")},
+            "pool": {"stake_sol": round(sum(x[7] or 0 for x in rows), 2), "target_sol": round(sum(x[8] or 0 for x in rows), 2), "validators": len(rows),
+                     "groups": dict(sorted(groups.items(), key=lambda x: x[0] or "~")), "parts": {k: round(v, 2) for k, v in parts.most_common()},
+                     "shared_fate_pct": fate(lambda r: ((r.get("pool_ranks") or {}).get("jagpool") or {}).get("stake_sol") or 0),
+                     "network_shared_fate_pct": fate(lambda r: r.get("activated_stake_lamports") or 0)},
+            "fields": JAGPOOL_FIELDS, "rows": rows}
 
 
 def split_snapshot(snapshot_path: str, data_dir: str) -> dict:
@@ -136,6 +183,14 @@ def split_snapshot(snapshot_path: str, data_dir: str) -> dict:
 
     if snap.get("jito_pool"):
         files["jito.json"] = snap["jito_pool"]
+    pool = (((snap.get("metrics") or {}).get("pools") or {}).get("pools") or {}).get("jagpool") or {}
+    if pool.get("updated"):
+        try:
+            jag = jagpool(validators, pool, {"cluster": cluster, "epoch": epoch, "timestamp": timestamp})
+            if jag:
+                files["jagpool.json"] = jag
+        except Exception as e:                  # the other files must not wait for it
+            logger.warning(f"  jagpool.json was not made: {type(e).__name__}: {e}")
 
     written = {}
     for filename, data in files.items():
