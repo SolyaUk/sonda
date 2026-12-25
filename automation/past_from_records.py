@@ -44,6 +44,7 @@ of history/mainnet-beta/ of our storage.
 """
 
 import argparse
+import bisect
 import csv
 import functools
 import gzip
@@ -75,6 +76,7 @@ LAST_PLACES = 585                    # until here the names of the places are th
 SCORES = {"scores.sqlite3.bk": (220, 348), "scores.sqlite3.bk2": (349, 349), "scores.sqlite3.bk3": (350, 407), "scores.sqlite3": (408, 427)}
 SLOTS = 432_000
 LATE = 4 * 3600                      # seconds from the beginning of an epoch to the first record of the Foundation, usually
+FAST = 0.395                         # seconds; the shortest slots of those years
 LOOKS_BACK = ((428, 8, 9), (500, 6, 4))      # from this file on: epochs until a new validator is in it, epochs that one who left stays in it
 MIDDLE = 5                           # epochs; the average stake of a file is about that of so many epochs before
 TOGETHER = 3                         # so many servers with the same new name in one epoch: the table has changed, not the servers
@@ -184,25 +186,23 @@ def read(work):
 # ----- 2. when an epoch began -----
 
 def begins(first, times, starts):
-    """{epoch: time}. first: {epoch: first record of the Foundation}, times: {slot: time}, starts: what the chain knows"""
-    points = {**times, **{e * SLOTS: t for e, t in starts.items() if e <= LAST + 20}}
-    slots, out = sorted(points), {}
-    for epoch in range(slots[0] // SLOTS + 1, LAST + 1):
-        at = epoch * SLOTS
-        b = next(i for i, x in enumerate(slots) if x >= at)
-        (x, y), (p, q) = (slots[b - 1], slots[b]), (points[slots[b - 1]], points[slots[b]])
-        out[epoch] = p + (at - x) * (q - p) / (y - x)
-    early = {e: t - LATE for e, t in first.items() if e < min(out)}
-    for e in sorted(early):                                                # a record that came late is between its neighbours
-        a, b, c = early.get(e - 1), early[e], early.get(e + 1)
-        if a and c and b - a > 1.6 * (c - b):
-            early[e] = (a + c) / 2
-    known = {**early, **out}
+    """{epoch: time}. first: {epoch: first record of the Foundation}, times: {slot: time of a record}, starts: what the chain knows.
+    A record can come late, never early. No epoch was shorter than SLOTS * FAST seconds, so a record that comes too close
+    before the next ones is a late one, and is left out"""
+    points = {**{e * SLOTS: t - LATE for e, t in first.items()}, **times, **{e * SLOTS: t for e, t in starts.items() if e <= LAST + 20}}
+    good, latest = [], float("inf")
+    for slot in sorted(points, reverse=True):
+        if points[slot] - slot * FAST <= latest:
+            good.append((slot, points[slot]))
+            latest = points[slot] - slot * FAST
+    good.reverse()
+    out = {}
     for epoch in range(FIRST, LAST + 1):
-        if epoch not in known:
-            a, b = max(e for e in known if e < epoch), min(e for e in known if e > epoch)
-            out[epoch] = known[a] + (epoch - a) * (known[b] - known[a]) / (b - a)
-    return {**known, **out}
+        at = epoch * SLOTS
+        k = min(max(bisect.bisect_left(good, (at,)), 1), len(good) - 1)
+        (x, a), (y, b) = good[k - 1], good[k]
+        out[epoch] = a + (at - x) * (b - a) / (y - x)
+    return out
 
 
 # ----- 3. who voted, with how much stake -----

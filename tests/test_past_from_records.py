@@ -95,6 +95,8 @@ def test_the_beginning_of_an_epoch():
     day, slots = 86400, records.SLOTS
     first = {e: 1_620_000_000 + (e - 180) * 2 * day + records.LATE for e in range(180, 430)}
     first[200] += 1.9 * day                                                                                # this record came late
+    for epoch in (428, 429):
+        first[epoch] += 4 * day                                                                            # and these two together, days later
     times = {e * slots + 1000: 1_620_000_000 + (e - 180) * 2 * day + 400 for e in range(420, 633)}
     starts = {613: 1_620_000_000 + (613 - 180) * 2 * day}
     begins = records.begins(first, times, starts)
