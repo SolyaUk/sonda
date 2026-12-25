@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-source_watch.py - how much of the stake of mainnet the Foundation and the pools gave, epoch by epoch (v1.0, 2026-12-25)
+source_watch.py - how much of the stake of mainnet the Foundation and the pools gave, epoch by epoch (v1.1, 2026-12-25)
 
 Trillium keeps for every finished epoch since May 2024 how much of the stake of each validator came from the Solana
 Foundation and from the stake pools (see analyzer/stake_sources.py for how this is read). One file per epoch is kept in
@@ -13,6 +13,7 @@ first; then it has nothing more to ask. Whenever a file has come it writes and p
 
   epochs/mainnet-beta/stake_sources.json      stake of the Foundation, of all pools together and of all others, epoch by epoch
   epochs/mainnet-beta/after_foundation.json   what became of the validators to which the Foundation stopped delegating
+  epochs/mainnet-beta/block_income.json       what a leader slot brings, by place and by software, see block_income.py
 
 A thread of run_sonda.py; `source_watch: false` at the top level of the config turns it off. By hand:
   python3 source_watch.py --config config.yaml [--epochs 613,617] [--no-upload]
@@ -34,7 +35,9 @@ import yaml
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "analyzer"))
+import block_income                                                       # noqa: E402
 import stake_sources                                                      # noqa: E402
+from solana_analyzer import continent_from_code                           # noqa: E402
 
 logger = logging.getLogger("source_watch")
 
@@ -94,10 +97,10 @@ class SourceWatch(threading.Thread):
         return {e: d for doc in self.files("trends.json.gz", "trends.json") for e, d in zip(doc["epochs"], doc["dates"])}
 
     def homes(self):
-        """{vote: [(first epoch, last epoch, (provider, country code)), ...]}"""
+        """{vote: [(first epoch, last epoch, (provider, country code, city)), ...]}"""
         out = {}
         for doc in self.files("stays.json.gz", "moves.json"):
-            places = [(p["provider"], p["country_code"]) for p in doc["places"]]
+            places = [(p["provider"], p["country_code"], p.get("city")) for p in doc["places"]]
             for vote, stays in doc["stays"].items():                       # the last one has no end: it lasts as long as the file
                 out.setdefault(vote, []).extend((a, b or doc["epochs"][-1], places[k]) for a, b, k in stays)
         return out
@@ -106,13 +109,27 @@ class SourceWatch(threading.Thread):
         """Both documents, or None when the epochs have no dates yet."""
         days, homes, past = self.days(), self.homes(), stake_sources.Past()
         for e, rows in stake_sources.read(self.folder, [e for e in have if e in days]):
-            past.add(e, days[e], rows, {vote: place for vote, stays in homes.items() for a, b, place in stays if a <= e <= b})
+            past.add(e, days[e], rows, {vote: place[:2] for vote, stays in homes.items() for a, b, place in stays if a <= e <= b})
         if len(past.epochs) <= stake_sources.SETTLED:
             return None
         meta = {"cluster": CLUSTER, "source": "Trillium", "updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 "from_epoch": past.epochs[0], "to_epoch": past.epochs[-1], "still_missing": len(self.missing(have) or [])}
         day = {e: date.fromisoformat(d[:10]).toordinal() for e, d in days.items()}
-        return {"stake_sources": {"meta": meta, **past.history()}, "after_foundation": {"meta": meta, **past.left_alone(day.get)}}
+        out = {"stake_sources": {"meta": meta, **past.history()}, "after_foundation": {"meta": meta, **past.left_alone(day.get)}}
+        try:
+            income = self.income([e for e in have if e in days], days, homes)
+        except Exception as e:                                             # the other two do not depend on it
+            logger.warning(f"block income: {type(e).__name__}: {e}")
+            income = None
+        return {**out, "block_income": income} if income else out
+
+    def income(self, epochs, days, homes):
+        """What the blocks have brought, see block_income.py. software.json is written by epochs.py."""
+        ran = json.loads((self.data / "epochs" / CLUSTER / "software.json").read_text())
+        within = lambda spans, epoch: next((x for a, b, x in spans or () if a <= epoch <= b), None)
+        stays = {vote: [(a, b, ran["names"][k]) for a, b, k in spans if ran["names"][k] != "Unknown"] for vote, spans in ran["stays"].items()}
+        named = lambda vote, epoch: within(stays.get(vote), epoch)
+        return block_income.build(block_income.figures(self.folder, set(epochs)), lambda vote, epoch: within(homes.get(vote), epoch), named, days, continent_from_code)
 
     def tell(self, have):
         docs = self.build(have)

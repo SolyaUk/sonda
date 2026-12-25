@@ -157,6 +157,14 @@ So for the votes the place makes no difference. Validators that did badly before
 
 The summary is `epochs/mainnet-beta/after_move.json`, also by the way they went, by country, by city and by the rules of voting that were in force; all moves are in `after_move_cases.json`, and those of one validator in `after_moves` of its file in `series/`. The method: [`automation/after_move.py`](automation/after_move.py).
 
+### What a block brings
+
+The other half of what a validator earns are its blocks. Who leads a slot is drawn by lot, so the slots of one validator are worth as much as those of another, and what they have brought (fees, Jito tips, other payments to the leader) says what a place is worth. SONDA counts it per leader slot, for the last ten epochs, always against the average of the same epoch, and compares a place with the rest of the world with the same software, because the software decides where the tips come from. With every number comes the range in which it lies with 95% certainty.
+
+From 14 to 23 December 2026 a slot led from Asia brought 6% less (between 1 and 12% less), from Hong Kong 13% less (6 to 21%); for Europe, North America, Tokyo and Singapore there was no clear difference. In numbers: with 100,000 SOL of stake the blocks bring about 1.3 SOL an epoch besides the tips, so 6% are less than a tenth of a SOL.
+
+The result is `epochs/mainnet-beta/block_income.json`, by continent, country, city and software, together with what a slot has brought on average in every epoch. The figures of the blocks are those of [Trillium](https://trillium.so). The method: [`automation/block_income.py`](automation/block_income.py).
+
 ### What followed
 
 And the stake? For everything of that kind that validators did on mainnet from May 2024 to December 2026 SONDA compares their stake 90 days later with peers that had about the same stake in the same epoch and did nothing.
@@ -261,6 +269,7 @@ sonda/
 │   ├── epochs.py                   Trends, moves, records and the archive of epochs
 │   ├── provider_series.py          Every hosting provider, epoch by epoch
 │   ├── weeks.py                    What has changed on mainnet in a week
+│   ├── timeline.py                 What has happened to every validator, and a feed for each of them
 │   ├── release_history.py          How fast the stake moves to a new release, how ready it was for every feature
 │   ├── past_from_chain.py          Where validators stood from May 2024 to April 2026, rebuilt once from the chain
 │   ├── past_outages.py             When a whole place lost votes together before SONDA watched, from vote credits
@@ -283,6 +292,7 @@ sonda/
 │   ├── pools_fetch.py              Stake pool ranks and on-chain pool stake
 │   ├── validator_series.py         Stake and performance of every validator, epoch by epoch, from the chain
 │   ├── after_move.py               What validators earned before and after every move since May 2024
+│   ├── block_income.py             What a leader slot brings, by place and by software
 │   ├── what_followed.py            What became of the stake after a move, a new commission or an outage
 │   ├── series_upload.py            Many small files to R2, only those that have changed
 │   ├── steward_rules.py            Rules of the Jito stake pool, repeated from the chain
@@ -656,6 +666,7 @@ data.sonda.network/
 │   │   ├── past_outages.json        ~60 KB, the same from December 2024 to May 2026, from vote credits (mainnet)
 │   │   ├── stake_sources.json       ~20 KB, mainnet only: stake of the Foundation, of all pools together and of all others since May 2024
 │   │   ├── after_foundation.json    ~60 KB, mainnet only: what became of the validators that the Foundation has left
+│   │   ├── block_income.json        ~40 KB, mainnet only: what a leader slot brings, by place and by software
 │   │   ├── after_move.json          ~15 KB, mainnet only: what validators earned before and after they moved, and those who stayed
 │   │   ├── after_move_cases.json    ~340 KB, mainnet only: every single move since May 2024
 │   │   ├── what_followed.json       ~10 KB, mainnet only: the stake 30, 90 and 180 days after a move, a change of commission or an outage
@@ -779,6 +790,15 @@ SONDA has snapshots of its own since epoch 961, 24 April 2026. `past.json` and `
 ```
 
 The figures in these two examples are made up. "Together" are validators that did not vote any more by the next record after the Foundation had left: which of the two came first cannot be told, so they are not part of the shares.
+
+```json
+// block_income.json, mainnet only: how much more or less a leader slot has brought than elsewhere with the same software, in percent, with the range of 95% certainty
+{ "meta": { "from_epoch": 1114, "to_epoch": 1123, "epochs": 10 },
+  "lines": { "epochs": [1122, 1123], "slots": [432044, 432032], "skipped_pct": [0.022, 0.151], "fees_sol": [0.013718, 0.011875], "tips_sol": [0.003893, 0.003], "others_sol": [0.000535, 0.000508] },
+  "continents": [{ "continent": "AS", "validators": 105, "slots": 437208, "slots_pct": 10.12, "skipped_pct": 0.08,
+                   "fees": { "pct": -4.1, "low": -9.4, "high": 1.3 }, "tips": { "pct": -11.5, "low": -22.7, "high": -0.3 }, "others": null, "all": { "pct": -6.5, "low": -12.2, "high": -0.8 } }],
+  "countries": [], "cities": [], "software": [] }                 // the same; software is compared on the same continent
+```
 
 ```json
 // after_move.json, mainnet only: the change of performance_pct against the middle validator, ten epochs after a move minus ten before

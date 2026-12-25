@@ -37,7 +37,8 @@ output, uploads to R2, sends Telegram alerts.
   keeps the figures of Trillium for every epoch that ends, in `sonda_data/stake_sources/`, also
   what the blocks of every validator brought; this
   thread fetches the epochs that are missing, one request every four minutes, about eleven hours
-  the first time, and publishes `stake_sources.json` and `after_foundation.json` in `epochs/mainnet-beta/`.
+  the first time, and publishes `stake_sources.json`, `after_foundation.json` and, by **`block_income.py`**,
+  `block_income.json` (what a leader slot brings, by place and by software) in `epochs/mainnet-beta/`.
 
 They write to `sonda_data/watch/`; the analyzer adds the numbers to the snapshot.
 A failure there never stops the workers. `watch: false` in a cluster's config

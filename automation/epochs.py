@@ -813,6 +813,19 @@ def on_map(places, spots):
         p["lat"], p["lon"] = spots.get((p["country_code"], p["city"])) or (None, None)
 
 
+def software(cluster):
+    """Which client every validator ran, for source_watch.py; not published. {"names": [...], "stays": {vote: [[first epoch, last epoch, number], ...]}}"""
+    names, stays = {}, {}
+    for epoch, rows in zip(cluster.epochs, cluster.rows):
+        for vote, row in rows.items():
+            k, spans = names.setdefault(row.client, len(names)), stays.setdefault(vote, [])
+            if spans and spans[-1][2] == k:
+                spans[-1][1] = epoch
+            else:
+                spans.append([epoch, epoch, k])
+    return {"names": list(names), "stays": stays}
+
+
 def past(name):
     """A result of past_from_chain.py or past_outages.py, mainnet before our own first snapshot, or of what_followed.py.
     addresses: {vote: [[first epoch, last epoch, address], ...]} until we wrote them down ourselves, 25 May 2026."""
@@ -892,6 +905,7 @@ def main():
     on_map(moves["places"], spots)
     chain = {}
     if args.cluster == "mainnet-beta":
+        save(out / "software.json", software(cluster))
         mine = (config.get("clusters") or {}).get(args.cluster) or {}
         chain = read_chain(out / "commissions.json", list(cluster.rows[-1]), mine.get("rpc_urls") or [mine.get("rpc_url")], validator_age)
     up = Uptime(conn, cluster)
