@@ -127,3 +127,15 @@ locations:
   addresses: 1
   networks: 4
   checked: 2026-12-24
+# dzd-ty15-001 of DoubleZero answers to one network in Tokyo only, but no node in the Cayman Islands,
+# where the database puts it, could do that. DoubleZero itself lists the device in Tokyo.
+- ip: 207.211.231.244
+  city: Tokyo
+  region: Tokyo
+  country_code: JP
+  latitude: 35.6895
+  longitude: 139.6917
+  rtt_ms: 1.94
+  addresses: 1
+  networks: 1
+  checked: 2026-12-25
