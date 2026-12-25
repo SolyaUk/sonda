@@ -1,7 +1,17 @@
 #!/usr/bin/env python3
 """
-Solana Network Decentralization Analyzer v3.21
+Solana Network Decentralization Analyzer v3.22
 ==============================================
+Changes in v3.22.0 (2026-12-25):
+- Works with RPC nodes of Agave 5.0, which have no getProgramAccounts any more
+  (testnet moves to it first, from the end of December). Feature gates are read
+  by address then: all that the code of both clients knows and all that were seen
+  on this chain. Validator-info as well: the known accounts by address, new ones
+  from the latest transactions of the Config program.
+- Names, sites and logos of validators no longer disappear when validator-info
+  cannot be read for a quarter of an hour: the last copy stays. It is read from
+  the accounts themselves now, without the CLI.
+
 Changes in v3.21.0 (2026-12-25):
 - metrics.upgrades on every cluster, from upgrades.json (upgrades.py, once an
   hour): the feature gates that are about to be opened, in the official order,
@@ -454,6 +464,9 @@ FEATURE_TEXT_TTL_S = 24 * 3600  # `solana feature status`: 8 RPC calls, needed f
 GENESIS_TTL_S = 3600            # for the clusters below; the community cluster gets a new genesis now and then
 GENESIS_FIXED = ("mainnet-beta", "testnet", "devnet")
 FEATURE_PROGRAM = "Feature111111111111111111111111111111111111"
+CONFIG_PROGRAM = "Config1111111111111111111111111111111111111"            # v3.22: holds validator-info
+VALIDATOR_INFO_KEY = "Va1idator1nfo111111111111111111111111111111"
+INFO_TX_PER_RUN = 20            # transactions of that program that are looked at in one run, without scans
 EP_CHECK_TIMEOUT = 4
 EP_CHECK_RETRIES = 2
 EP_CHECK_COOLDOWN = 0.1  # seconds between batches of checks
@@ -481,7 +494,7 @@ DZ_LIST_TIMEOUT = 25
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.21.0"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.22.0"   # published in every snapshot; raise it with every change of the data
 
 CLUSTER_URLS = {
     "mainnet-beta": "https://api.mainnet-beta.solana.com",
@@ -1450,6 +1463,19 @@ def rate_nakamoto(n): return "Excellent" if n>=20 else "Good" if n>=15 else "Mod
 def rate_hhi(h): return "Competitive" if h<1500 else "Moderately concentrated" if h<2500 else "Highly concentrated"
 def rate_gini(g): return "Low inequality" if g<0.3 else "Moderate inequality" if g<0.5 else "High inequality"
 def rate_shannon(h): return "High diversity" if h>0.8 else "Moderate diversity" if h>0.5 else "Low diversity"
+
+
+def read_validator_info(address, raw):
+    """v3.22: one entry in the form of `solana validator-info get --output json`, from the data of a Config account; None when it
+    holds something else. The account: how many keys, each with a mark whether it has signed, the length of a JSON text, the text."""
+    try:
+        keys = {vage.b58encode(raw[1 + 33 * i:33 + 33 * i]): raw[33 + 33 * i] for i in range(raw[0])}
+        at = 1 + 33 * raw[0]
+        size, = struct.unpack_from("<Q", raw, at)
+        identity = next(k for k, signed in keys.items() if signed and k != VALIDATOR_INFO_KEY)
+        return {"identityPubkey": identity, "infoPubkey": address, "info": json.loads(raw[at + 8:at + 8 + size])} if VALIDATOR_INFO_KEY in keys else None
+    except Exception:
+        return None
 
 
 def parse_agave_feature_names(text):
@@ -2423,6 +2449,55 @@ class SolanaNetworkAnalyzer:
                 self.records.append(off)
         return True
 
+    def _accounts(self, addresses, timeout=30):
+        """v3.22: {address: (owner, data)} of the accounts that exist."""
+        out = {}
+        for i in range(0, len(addresses), 100):
+            part = addresses[i:i + 100]
+            for a, acc in zip(part, self._rpc_json("getMultipleAccounts", [part, {"encoding": "base64"}], timeout=timeout)["value"]):
+                if acc:
+                    out[a] = acc["owner"], base64.b64decode(acc["data"][0])
+        return out
+
+    def _validator_infos(self, key):
+        """v3.22: (list of read_validator_info() of this chain, True when it is a new one). One scan of the Config program gives
+        everything, but Agave 5.0 has no scans. Then the accounts that we know are read by address, for the validators of this
+        run, and new ones are looked for in the latest transactions of the program: there are a few of them in a week."""
+        old = self.api_cache.get("validator_info", key, 10**9) or []
+        try:
+            rows = self._rpc_json("getProgramAccounts", [CONFIG_PROGRAM, {"encoding": "base64"}], timeout=30)
+            infos = [x for x in (read_validator_info(r["pubkey"], base64.b64decode(r["account"]["data"][0])) for r in rows) if x]
+            if not infos:
+                raise RuntimeError("no validator-info in the answer")
+            return infos, True
+        except Exception as e:
+            logger.info(f"  📝 validator-info by address: {str(e)[:120]}")
+        here, known, last = {r.identity_pubkey for r in self.records}, {e["infoPubkey"]: e for e in old if e.get("infoPubkey")}, None
+        ask = [a for a, e in known.items() if e.get("identityPubkey") in here]
+        try:
+            last = (self.api_cache.get("validator_info_tx", key, 10**9) or {}).get("last")
+            seen = self._rpc_json("getSignaturesForAddress", [CONFIG_PROGRAM, {"limit": 100, **({"until": last} if last else {})}])
+            for s in seen[::-1][:INFO_TX_PER_RUN]:                  # the oldest one first, the rest in the next run
+                tx = None if s.get("err") else self._rpc_json("getTransaction", [s["signature"], {"encoding": "json", "maxSupportedTransactionVersion": 2}])
+                ask += [a for a in tx["transaction"]["message"]["accountKeys"] if a not in ask] if tx else []
+                last = s["signature"]
+        except Exception as e:
+            logger.info(f"  📝 no news about validator-info: {str(e)[:120]}")
+        try:
+            got = self._accounts(ask)
+        except Exception as e:
+            logger.warning(f"⚠️  validator-info: {str(e)[:120]}; the last copy is used")
+            return old, False
+        for a in ask:
+            info = read_validator_info(a, got[a][1]) if a in got and got[a][0] == CONFIG_PROGRAM else None
+            if info:
+                known[a] = info
+            elif a not in got:
+                known.pop(a, None)                                  # closed
+        if last:
+            self.api_cache.set("validator_info_tx", key, {"last": last})
+        return list(known.values()), bool(ask)
+
     def _fetch_validator_info(self):
         logger.info("📝 Fetching validator-info...")
         # v3.10: the cache key carries the genesis hash so a regenesis (new
@@ -2430,15 +2505,9 @@ class SolanaNetworkAnalyzer:
         vi_key = f"{self.cluster}:{(self.genesis_hash or 'nogenesis')[:8]}"
         data = self.api_cache.get("validator_info", vi_key, API_TTL["validator_info"])
         if data is None:
-            # v6.3: use --url explicitly. Older code used cluster monikers
-            # (`-um`, `-ut`, `-ud`), but those only covered 3 clusters; for
-            # alpenglow-community moniker default fell back to mainnet,
-            # producing 0-2 matches (only validators co-running on both
-            # clusters). --url is the universal way and matches how other
-            # commands in this file address the cluster.
-            data = run_solana_cmd(["solana","--url",self.cluster_url,"validator-info","get","--output","json"], timeout=20, desc="validator-info")
+            data, fresh = self._validator_infos(vi_key)
             if not data: logger.warning("⚠️  validator-info unavailable"); return
-            self.api_cache.set("validator_info", vi_key, data)
+            if fresh: self.api_cache.set("validator_info", vi_key, data)
         else:
             logger.info("  📦 validator-info from cache")
         c = 0
@@ -4364,6 +4433,7 @@ class SolanaNetworkAnalyzer:
         # Steps 1 and 2: the gates themselves. Step 3: descriptions, from the
         # CLI. Without the gates its status column tells the consensus mode, so
         # then it has to be a fresh one (v3.10.1); features stay null.
+        self.upgrades_doc = upgrades.load(self.data_dir) if self.data_dir and upgrades else None      # v3.21
         features_raw = self._feature_gates()
         cli = self._cli_feature_table(FEATURE_TEXT_TTL_S if features_raw is not None else 0)
         descriptions = {pk: row[2] for pk, row in cli.items() if row[2]}
@@ -4383,7 +4453,6 @@ class SolanaNetworkAnalyzer:
             logger.info(f"  📚 agave catalog: {filled}/{len(missing)} missing descriptions filled")
 
         chain_key = self._chain_key()
-        self.upgrades_doc = upgrades.load(self.data_dir) if self.data_dir and upgrades else None
         self._find_pq_gates(features_raw)
         if features_raw is None:
             self.features = None
@@ -4475,9 +4544,13 @@ class SolanaNetworkAnalyzer:
             return gates
         logger.info("🎛️  Fetching features (JSON RPC)...")
         try:
-            accounts = self._rpc_json("getProgramAccounts", [FEATURE_PROGRAM, {"encoding": "base64"}], timeout=30)
-            if not isinstance(accounts, list) or not accounts:   # an empty list: this node does not index the program
-                raise RuntimeError("no feature accounts in the answer")
+            try:
+                accounts = self._rpc_json("getProgramAccounts", [FEATURE_PROGRAM, {"encoding": "base64"}], timeout=30)
+                if not isinstance(accounts, list) or not accounts:   # an empty list: this node does not index the program
+                    raise RuntimeError("no feature accounts in the answer")
+            except Exception as e:
+                logger.info(f"  📡 Feature gates by address: {str(e)[:120]}")
+                accounts = self._gates_by_address()
         except Exception as e:
             gates = known(10**9)
             logger.warning(f"⚠️  Feature RPC: {e}" + ("; using the list read earlier in this epoch" if gates else ""))
@@ -4528,6 +4601,17 @@ class SolanaNetworkAnalyzer:
             # Otherwise an unknown format, skipped silently
         self.api_cache.set("feature_gates", self._chain_key(), {"epoch": self.current_epoch, "gates": gates})
         return gates
+
+    def _gates_by_address(self):
+        """v3.22: the answer of getProgramAccounts for the gates that anybody has told us about: the code of the clients
+        (upgrades.json), this chain when it was read before, and the gates of the test clusters. Agave 5.0 has no scans."""
+        doc, old = self.upgrades_doc or {}, self.api_cache.get("feature_gates", self._chain_key(), 10**9) or {}
+        ids = set(doc.get("texts", {})) | {g for x in doc.get("sets", {}).values() for g in x["gates"]} | {g["id"] for g in old.get("gates", [])}
+        ids |= set((PQ_GATE_IDS.get(self.cluster) or {}).values()) | set(CONSENSUS_FEATURE_IDS.get(self.cluster, ())) | set(self._agave_feature_names())
+        found = [{"pubkey": a, "account": {"data": [base64.b64encode(raw).decode(), "base64"]}} for a, (owner, raw) in self._accounts(sorted(ids)).items() if owner == FEATURE_PROGRAM]
+        if len(found) < 100:                                        # every chain has more, so this is not the whole answer
+            raise RuntimeError(f"only {len(found)} feature accounts by address")
+        return found
 
     def _cli_feature_table(self, max_age_s):
         """v3.13.9: {feature id: [status, activation slot, description]} from

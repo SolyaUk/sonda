@@ -9,7 +9,10 @@ from Solana clusters and produces JSON snapshots.
   Single-run script that:
   1. Fetches gossip + validators from RPC
   2. Loads endpoints from `endpoints.yaml` and checks reachability
-  3. Fetches genesis_hash, features, BLS pubkeys (Alpenglow only)
+  3. Fetches genesis_hash, features, BLS pubkeys, validator-info. Nodes with
+     Agave 5.0 have no `getProgramAccounts`; feature gates and validator-info
+     are read by address then, new names come from the latest transactions of
+     the Config program
   4. Geolocates all IPs (DB-IP primary, IPInfo + GeoJS verification)
   5. Fetches DoubleZero, Jito BAM, Rakurai status (not on Alpenglow)
   6. Writes a snapshot JSON to disk
