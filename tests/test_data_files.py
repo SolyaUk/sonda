@@ -5,6 +5,7 @@ import gzip
 import json
 import re
 import subprocess
+from collections import Counter
 
 import pytest
 import yaml
@@ -50,7 +51,7 @@ def test_notices_of_providers_have_a_source(root):
         assert "start" in notice or notice["epoch"] and notice["cities"], notice["title"]    # which outage it belongs to
 
 
-@pytest.mark.parametrize("name", ["trends", "stays", "providers", "versions", "addresses", "outages", "after_move"])
+@pytest.mark.parametrize("name", ["trends", "stays", "voted", "providers", "versions", "addresses", "outages", "after_move"])
 def test_the_past_can_be_read(root, name):
     assert json.loads(gzip.decompress((root / "automation" / "past" / f"{name}.json.gz").read_bytes()))
 
@@ -64,6 +65,17 @@ def test_the_trends_of_the_past_have_a_value_for_every_epoch(root):
     for kind, groups in past["by"].items():
         for name, rows in groups.items():
             assert all(len(row) == n for row in rows.values()), (kind, name)
+
+
+def test_the_validators_of_the_past_are_those_who_voted(root):
+    """The line of the chart is everybody in voted.json.gz and those whose vote account is closed today: nobody can name them."""
+    trends, voted = (json.loads(gzip.decompress((root / "automation" / "past" / f"{name}.json.gz").read_bytes())) for name in ("trends", "voted"))
+    there = Counter(epoch for spans in voted["voted"].values() for first, last in spans for epoch in range(first, last + 1))
+    line, unnamed = trends["lines"]["validators"], trends["lines"]["unnamed"]
+    assert [n - k for n, k in zip(line, unnamed)] == [there[epoch] for epoch in trends["epochs"]]
+    assert all(last < first - 1 for spans in voted["voted"].values() for (_, last), (first, _) in zip(spans, spans[1:]))
+    steps = [abs(b - a) for a, b in zip(line[-60:], line[-59:])]
+    assert sum(steps) / len(steps) < 3, "the number of validators changes slowly; up and down every other epoch is an error of the record"
 
 
 def test_everything_is_written_for_the_python_of_the_server(root):

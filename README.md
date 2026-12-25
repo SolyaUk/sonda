@@ -693,12 +693,14 @@ data.sonda.network/
 │   │   ├── moves.json               ~350 KB, where every validator was and when it moved
 │   │   ├── past.json                ~580 KB, the same as trends.json from May 2024 to April 2026
 │   │   ├── past_stays.json          ~250 KB, where every validator was in that time
+│   │   ├── past_voted.json          ~135 KB, the epochs of that time in which every validator voted
 │   │   ├── record.json              ~400 KB, outages and changes of commission
 │   │   ├── releases.json            ~30 KB, mainnet only: how fast every release was taken, readiness for every feature gate
 │   │   ├── outages.json             ~50 KB, common outages of a provider, steadiness of every place
 │   │   ├── past_outages.json        ~60 KB, the same from December 2024 to May 2026, from vote credits (mainnet)
 │   │   ├── stake_sources.json       ~20 KB, mainnet only: stake of the Foundation, of all pools together and of all others since May 2024
 │   │   ├── after_foundation.json    ~60 KB, mainnet only: what became of the validators that the Foundation has left
+│   │   ├── closed_accounts.json     Mainnet only: vote accounts that had stake once and are closed today, to complete the past
 │   │   ├── block_income.json        ~40 KB, mainnet only: what a leader slot brings, by place and by software
 │   │   ├── earnings.json            ~65 KB, mainnet only: what an epoch brings to every validator, next to the price of its ticket
 │   │   ├── after_move.json          ~15 KB, mainnet only: what validators earned before and after they moved, and those who stayed
@@ -731,7 +733,7 @@ data.sonda.network/
 
 The files are written again at the start of every epoch. `epochs` and `dates` are the axis; every list next to them has one value per epoch.
 
-SONDA has snapshots of its own since epoch 961, 24 April 2026. `past.json` and `past_stays.json` have the form of `trends.json` and of `stays` in `moves.json` and end one epoch before, so the lists can be put one after the other. `lines.covered_stake_pct` says how much of the stake could be found: validators whose vote account was closed since are missing, 3.5% of the stake in May 2024 and less than 1% from September 2025 on. `meta.unsure` names the epochs in which the Jito client said that it runs BAM whether it did or not; they have only the sum of both. How it was done and how right it is: [`automation/past_from_chain.py`](automation/past_from_chain.py). The location tables of the past are [DB-IP](https://db-ip.com) Lite, CC BY 4.0.
+SONDA has snapshots of its own since epoch 961, 24 April 2026. `past.json` and `past_stays.json` have the form of `trends.json` and of `stays` in `moves.json` and end one epoch before, so the lists can be put one after the other. `lines.validators` counts whoever voted in that epoch: `past_voted.json` has them by name, `lines.unnamed` says how many more there were. These have closed their vote account since, so nobody can name them; `lines.covered_stake_pct` says how much of the stake could be found without them, 96.5% in May 2024 and more than 99% from September 2025 on. `meta.unsure` names the epochs in which the Jito client said that it runs BAM whether it did or not; they have only the sum of both. How it was done and how right it is: [`automation/past_from_chain.py`](automation/past_from_chain.py). The location tables of the past are [DB-IP](https://db-ip.com) Lite, CC BY 4.0.
 
 `lines.centre` is the middle of the stake, `[latitude, longitude]`: the point under which it would balance if every city were a weight on the globe, the way economists find the center of the world economy. `lines.half_km` is the radius of the circle around Frankfurt with half of the stake in it.
 

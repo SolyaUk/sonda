@@ -10,6 +10,7 @@ for the whole time; the results are kept in past/ and epochs.py publishes them:
 
   past/trends.json.gz      as trends.json, epochs 613..960 -> epochs/mainnet-beta/past.json
   past/stays.json.gz       where everybody stood and until when -> epochs/mainnet-beta/past_stays.json
+  past/voted.json.gz       the epochs in which everybody voted -> epochs/mainnet-beta/past_voted.json
   past/providers.json.gz   the years before for the files of the providers (provider_series.py)
   past/versions.json.gz    how much of the stake ran which release (release_history.py)
   past/addresses.json.gz   the addresses of the first month of our own snapshots, which had none (epochs.py)
@@ -31,9 +32,13 @@ How good it is, measured by --check on the epochs that SONDA has seen itself, wi
 in question: the provider is right for 99.3 to 100% of the stake, the country for 98.1 to 99.7%, the city for 96.6 to 98%.
 
 Who is missing: vote accounts that were closed cannot be found any more. The program also wrote down the rank of
-every validator by stake, so the gaps between the ranks say how many are missing and about how much stake they had
-(covered_stake_pct): 3.5% in May 2024, less than 1% since September 2025. For epoch 961 that estimate is 0.15%, and our
-own snapshot has 0.16% more stake than the accounts that were found.
+every validator by stake, so the gaps between the ranks say how many are missing (lines.unnamed) and about how much
+stake they had (covered_stake_pct): 3.5% in May 2024, less than 1% since September 2025. For epoch 961 that estimate is
+0.15%, and our own snapshot has 0.16% more stake than the accounts that were found.
+
+Who counts as a validator (lines.validators): whoever voted in that epoch, and those who are missing. Stake can stay for
+months with somebody who has stopped, and in some epochs the program wrote down more of these than in others. For epoch
+961 that makes 756, our own snapshot of that day has 760.
 
 What is not known: the versions 3.0.14 to 3.1.9 of the Jito client told everybody that they run BAM, with or without
 it, so between the epochs that meta.unsure names there is no figure for Jito and JitoBAM, only for both together.
@@ -323,12 +328,14 @@ class Past(epochs.Cluster):
     def __init__(self, table, starts, places, first, last, blind=False):
         """table: {vote: {epoch: Entry}}"""
         self.cluster, self.genesis = "mainnet-beta", None
-        self.epochs, self.dates, self.snaps, self.rows, self.covered, self.unsure = [], [], [], [], [], []
+        self.epochs, self.dates, self.snaps, self.rows, self.covered, self.unsure, self.unnamed = [], [], [], [], [], [], []
         for epoch in range(first, last + 1):
             here = {vote: rows[epoch] for vote, rows in table.items() if epoch in rows and rows[epoch].stake}
             found, missing, lost = sum(e.stake for e in here.values()), *gaps(here.values())
             when, rows, unsure = month(starts[epoch]), {}, sum(e.stake for e in here.values() if e.client == BAM and NOT_BAM[0] <= e.version <= NOT_BAM[1])
             for vote, e in here.items():
+                if not (e.credits or e.address):                     # nothing but stake that somebody has forgotten
+                    continue
                 address = socket.inet_ntoa(e.address) if e.address else None
                 place = (not blind and places.servers.get((vote, e.address)) or places.of(e.address, when, blind)) if e.address else None
                 rows[vote] = epochs.Row(None, address, place, 100 * e.stake / found,
@@ -337,8 +344,21 @@ class Past(epochs.Cluster):
                 self.unsure.append(epoch)
             self.epochs.append(epoch); self.rows.append(rows); self.covered.append(round(100 * found / (found + lost), 2))
             self.dates.append(datetime.fromtimestamp(starts[epoch], timezone.utc).isoformat())
-            self.snaps.append({"validators": {"active": len(here) + missing}, "stake": {"total_active_lamports": found + lost}})
+            self.unnamed.append(missing)
+            self.snaps.append({"validators": {"active": sum(1 for e in here.values() if e.credits) + missing}, "stake": {"total_active_lamports": found + lost}})
         self.settle()
+
+
+def voted(table, first, last):
+    """{vote: [[first epoch, last epoch], ...]}: when everybody voted. Whoever was off for a whole epoch has no credits in it."""
+    out = {}
+    for vote, rows in table.items():
+        for epoch in sorted(e for e, x in rows.items() if first <= e <= last and x.stake and x.credits):
+            if vote in out and out[vote][-1][1] == epoch - 1:
+                out[vote][-1][1] = epoch
+            else:
+                out.setdefault(vote, []).append([epoch, epoch])
+    return out
 
 
 def versions(table, starts, first, last):
@@ -447,7 +467,7 @@ def main():
     past = Past(table, starts, places, first, last)
     note = {"source": "chain", "own_from_epoch": own.epochs[0]}
     trends = past.trends(analyzer, epochs.atlas())
-    trends["meta"].update(note); trends["lines"]["covered_stake_pct"] = past.covered
+    trends["meta"].update(note); trends["lines"].update(covered_stake_pct=past.covered, unnamed=past.unnamed)
     trends["lines"] = {k: v for k, v in trends["lines"].items() if any(x is not None for x in v)}
     if past.unsure:
         both, a, b = [trends["by"]["client"][analyzer.CLIENT_ID_BY_CODE[n]] for n in (JITO, BAM)], past.unsure[0], past.unsure[-1]
@@ -464,7 +484,7 @@ def main():
     earned = {v: {d["from_epoch"] + k: x for k, x in enumerate(d["performance_pct"]) if x is not None} for v, d in docs.items()}
     files, axis = provider_series.build(past, NoUptime([starts[e] for e in past.epochs]), earned)
     args.out.mkdir(exist_ok=True)
-    for name, doc in (("trends", trends), ("stays", stays), ("providers", {"axis": axis, "files": files}),
+    for name, doc in (("trends", trends), ("stays", stays), ("voted", {"meta": stays["meta"], "voted": voted(table, first, last)}), ("providers", {"axis": axis, "files": files}),
                       ("versions", versions(table, starts, first, last)), ("addresses", early)):
         body = json.dumps(doc, separators=(",", ":"), ensure_ascii=False).encode()
         (args.out / f"{name}.json.gz").write_bytes(gzip.compress(body, 9, mtime=0))

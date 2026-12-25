@@ -948,8 +948,8 @@ def main():
         try:
             stays = past("stays")
             on_map(stays["places"], spots)
-            sent, failed = series_upload.send({"past": past("trends"), "past_stays": stays, "past_outages": past("outages"), "what_followed": past("what_followed")}, "epochs/mainnet-beta/",
-                                              out / "past_uploaded.json", config)
+            sent, failed = series_upload.send({"past": past("trends"), "past_stays": stays, "past_voted": past("voted"), "past_outages": past("outages"),
+                                               "what_followed": past("what_followed")}, "epochs/mainnet-beta/", out / "past_uploaded.json", config)
             logger.info(f"{args.cluster}: the years before, {sent} files" + (f", {len(failed)} not uploaded ({failed[0]})" if failed else ""))
         except Exception as e:
             logger.warning(f"{args.cluster}: no past: {type(e).__name__}")
