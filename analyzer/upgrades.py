@@ -169,15 +169,22 @@ def read_floor(doc):
 
 
 def read_calendar(text, line):
-    """{"recommended": [planned, done], "activations": [planned, done]} of one release line on mainnet, days or None."""
-    out, day = {}, lambda cell: (re.findall(r"\d{4}-\d\d-\d\d", cell) or [None])[-1]
+    """{"recommended": [planned, done], "activations": [planned, done]} of one release line on mainnet, days or None, and
+    "rows": [[cluster, milestone, planned, done], ...], everything that the schedule says about a cluster."""
+    out, rows, day = {}, [], lambda cell: (re.findall(r"\d{4}-\d\d-\d\d", cell) or [None])[-1]
     for row in text.splitlines():
         cells = re.sub("~+[^~|]*~+", "", row).split("|")
         for name, words in ("recommended", rf"mainnet.*recommend v?{re.escape(line)} for general adoption"), ("activations", "mainnet.*(begin|resume).*feature activation"):
             at = next((i for i, cell in enumerate(cells) if re.search(words, cell, re.I)), None)
             if at is not None:
                 out[name] = [day(cell) for cell in (cells[at + 1:] + ["", ""])[:2]]
-    return out
+        for at, cell in enumerate(cells):
+            found = re.match(r"\s*(testnet|devnet|mainnet)(-beta)?\s*:\s*(\S.*?)\s*$", cell, re.I)
+            if found:
+                cluster = found.group(1).lower()
+                rows.append(["mainnet-beta" if cluster == "mainnet" else cluster, found.group(3), *(day(x) for x in (cells[at + 1:] + ["", ""])[:2])])
+                break
+    return {**out, "rows": rows} if rows else out
 
 
 # ---------------------------------------------------------------------------
@@ -233,7 +240,7 @@ def report(doc, nodes, state, cluster):
         "queue": rows, "later": [{**g, "waits": g["id"] in state, **count(g)} for g in later],
         "opened": [{"id": g, "simds": split_title(texts[g])[0], "title": split_title(texts[g])[1], "epoch": e} for e, g in opened],
         "floor": {**floor, "below_validators": len(below), "below_stake_pct": pct(sum(below.values()))} if floor else None,
-        "calendar": [{"release": k, **v} for k, v in sorted(doc["calendar"].items(), key=lambda x: release(x[0]))][-2:],
+        "calendar": [{"release": k, **{name: days for name, days in v.items() if name != "rows"}} for k, v in sorted(doc["calendar"].items(), key=lambda x: release(x[0]))][-2:],
     }
     records = {vote: {"ready": len(queue) - len(m), "of": len(queue), "misses": m, "below_floor": vote in below} for vote, m in misses.items()} if queue else {}
     return metrics, records
@@ -302,7 +309,7 @@ def update(old, seen, get, parse, now):
         doc["heads_ts"] = now
     step("queue", queue)
     step("version floor", floor)
-    if now - doc["heads_ts"] >= HEADS_S:
+    if now - doc["heads_ts"] >= HEADS_S or not any("rows" in d for d in doc["calendar"].values()):      # files from before 25 December 2026 have none
         step("development branches", heads)
         a, b = FIRST_CALENDAR
         while True:                                    # 4.0, 4.1 ... until there is no page, then 5.0 and so on

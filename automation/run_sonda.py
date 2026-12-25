@@ -756,11 +756,12 @@ class Maintenance:
                 logger.warning(f"validator_logos failed: {type(e).__name__}")
 
         # v6.14: the pictures of links to validators and providers (link_cards.py), about 1500 and two minutes the first
-        # time; then search engines hear which pages have changed (index_now.py), once an epoch
+        # time; then search engines hear which pages have changed (index_now.py), once an epoch; what comes next as a
+        # calendar (calendar_feed.py)
         if time.time() - float(self.state.get("last_cards_ts") or 0) >= CARDS_INTERVAL:
             self.state["last_cards_ts"] = time.time()
             self._save_state()
-            for name, sign, limit in (("link_cards", "🎴", 1800), ("index_now", "🔎", 120)):
+            for name, sign, limit in (("link_cards", "🎴", 1800), ("index_now", "🔎", 120), ("calendar_feed", "📅", 120)):
                 try:
                     script = Path((self.config.get("paths") or {})["automation_dir"]) / f"{name}.py"
                     if script.exists():

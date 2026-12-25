@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 WORKERS = 8
-TYPES = {"json": "application/json", "xml": "application/atom+xml; charset=utf-8"}
+TYPES = {"json": "application/json", "xml": "application/atom+xml; charset=utf-8", "ics": "text/calendar; charset=utf-8"}
 
 
 def body(doc):

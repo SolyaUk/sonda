@@ -13,6 +13,7 @@
 - **Public data:** [what the files are](#public-data-on-cloudflare-r2), for example [the numbers of mainnet](https://data.sonda.network/current/mainnet-beta/network_summary.json)
 - **Events as they happen:** [SONDA Network Events](https://t.me/sonda_network_events) in Telegram, and the same as a feed for readers, Slack and Discord: [Atom](https://data.sonda.network/events.xml), [JSON Feed](https://data.sonda.network/events.json)
 - **Follow one validator:** a feed for each of them, `https://data.sonda.network/feeds/{vote account}.xml`: moves, commissions, outages, software, whether the Foundation delegates to it, and warnings for its operator. No account, no bot
+- **What comes next, in your calendar:** [calendar.ics](https://data.sonda.network/calendar.ics) for Google Calendar, Apple Calendar or Outlook: when testnet, devnet and mainnet move to the next release, when its new rules begin to open, which rule opens with the next epoch, when the Jito pool counts its scores. One cluster only: `calendar/testnet.ics`, `calendar/devnet.ics`, `calendar/mainnet-beta.ics`; the next epochs of mainnet: `calendar/epochs.ics`.
 - **Project Twitter:** [@SondaNetwork](https://x.com/SondaNetwork)
 
 > [!NOTE]
@@ -305,6 +306,7 @@ sonda/
 │   ├── link_cards.py               The picture that a link to a validator or a provider shows in a messenger
 │   ├── link_cards_files/           Its fonts, flags and map, with their licenses
 │   ├── index_now.py                Tells search engines which pages of the site have changed, once an epoch
+│   ├── calendar_feed.py            What comes next on Solana, as a calendar to subscribe to
 │   ├── cities.json                 Where every city of moves.json is on the map
 │   ├── vote_watch.py               Missed votes and share in finalization, every 20 s
 │   ├── ticket_watch.py             Who can pay the admission ticket of the next epochs
@@ -738,6 +740,7 @@ data.sonda.network/
 │   └── alpenglow-community/
 ├── events.xml, events.json          The last 100 messages of the public channel, as Atom and as JSON Feed
 ├── feeds/{vote}.xml                 The last 30 events of a validator of mainnet as Atom
+├── calendar.ics, calendar.json      What comes next: releases, new rules, the scores of the Jito pool; also calendar/{cluster}.ics and calendar/epochs.ics
 ├── assets/
 │   ├── dc/AS<n>.png                 Logos of hosting providers
 │   └── validators/<vote>.png        Logos of validators, 96x96; index.json says what could not be loaded and why

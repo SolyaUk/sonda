@@ -111,6 +111,9 @@ python3 snapshot_watch.py --config config.yaml --cluster testnet
 - **`index_now.py`** - every hour, speaks once an epoch. One request to
   [IndexNow](https://www.indexnow.org) with the pages of the site that have changed,
   so that search engines come to look. The key is public: it lies in the root of the site.
+- **`calendar_feed.py`** - every hour. What comes next as `calendar.ics`, one file for each cluster and one with the next
+  epochs of mainnet, and as `calendar.json` for the site: the schedule of the Agave releases that `upgrades.py` has read, rules that
+  open with the next epoch, the next scoring of the Jito pool. Only what has changed is sent. `--print` shows it and writes nothing.
 - **`telegram.py`** — sends messages to the debug bot (private) and to the public
   channel, based on `config.yaml` settings.
 - **`network_events.py`** - what the public channel
