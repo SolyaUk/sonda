@@ -36,7 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "analyzer"))
 import solana_analyzer as analyzer                                        # noqa: E402
 
 logger = logging.getLogger("datasets")
-LICENSE, CREDIT = "https://github.com/SolyaUk/sonda/blob/main/LICENSE", "SONDA, https://sonda.network"
+CREDIT = "SONDA, https://sonda.network"              # please name it as the source; no word about a license until DB-IP has answered what holds for places
 CONTAINS = "IP geolocation by DB-IP, https://db-ip.com, CC BY 4.0"
 SOURCE = "where the row comes from: sonda = our own snapshots, chain = the ValidatorHistory program and the routing tables of the time, records = what the Solana Foundation and Marinade Finance wrote down at the time"
 SHARE = {"stake_pct": "share of the active stake whose place is known, percent", "validators": "number of validators; empty before epoch 220", "source": SOURCE}
@@ -254,7 +254,7 @@ def build(docs):
         if rows is not None:
             files[name], entry = table(name, rows)
             entries.append(entry)
-    meta = {"cluster": "mainnet-beta", "updated": datetime.now(timezone.utc).isoformat(timespec="seconds"), "epoch": docs["trends"]["epochs"][-1], "license": LICENSE, "credit": CREDIT, "contains": CONTAINS,
+    meta = {"cluster": "mainnet-beta", "updated": datetime.now(timezone.utc).isoformat(timespec="seconds"), "epoch": docs["trends"]["epochs"][-1], "credit": CREDIT, "contains": CONTAINS,
             "more": "https://github.com/SolyaUk/sonda#readme"}
     return files, {"meta": meta, "datasets": entries}
 

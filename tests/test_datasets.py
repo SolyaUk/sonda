@@ -38,6 +38,7 @@ def world(**more):
 
 def test_every_column_is_explained_and_every_row_is_complete():
     files, index = datasets.build(world())
+    assert set(index["meta"]) == {"cluster", "updated", "epoch", "credit", "contains", "more"}
     assert {d["name"] for d in index["datasets"]} == set(files) == set(datasets.TABLES) - {"feature_gates"}      # what is missing gives no table
     for entry in index["datasets"]:
         table = rows(files[entry["name"]])
