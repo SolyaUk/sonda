@@ -34,7 +34,9 @@ Sources (mainnet only):
 Every source is independent: on an error the previous cache entry of that
 source is kept (with an `error` field) and the rest is refreshed.
 
-v1.5: the accounts that "check" reads also become files for the site, see
+v1.5:
+  jagpool       api-v2.jagpool.xyz; rank by performance score inside a region.
+The accounts that "check" reads also become files for the site, see
 validator_series.py.
 
 v1.4:
@@ -82,7 +84,7 @@ v1.1: "places" per pool (how many validators the pool funds right now):
 
 Usage:
   pools_fetch.py --config /home/solya/sonda/automation/config.yaml [--out PATH]
-                 [--only jito,shinobi,solstrategies,jpool_perf,stake,check] [--force]
+                 [--only jito,shinobi,solstrategies,jpool_perf,jagpool,stake,check] [--force]
                  [--dry-run] [--rpc URL]
 """
 import argparse
@@ -141,7 +143,9 @@ POOLS = {
     "solstrategies": ("StKeDUdSu7jMSnPJ1MPqDnk3RdEwD2QbJaisHMebGhw", "StkemQE9eEzPZViA52YwYQqZU5cnYLvVfvch4p4Lsez"),
     "jpool": ("CtMyWsrUtAwXWiGr9WjHT5fC3p3fgV8cyGpLTo2LJzG1", "Ei2LhH2tDKPERnoNjQV5darTToZmbg45vDvftFFLNNWd"),
 }
-RANK_SOURCES = ("jito", "shinobi", "solstrategies", "jpool_perf")
+RANK_SOURCES = ("jito", "shinobi", "solstrategies", "jpool_perf", "jagpool")
+JAGPOOL = "https://api-v2.jagpool.xyz/api/v2/pool-validators"
+JAGPOOL_PARTS = ("perf", "goods", "partners", "snapshot", "directed", "shred", "baseline", "grant")   # alloc_<part> in the API
 
 STAKEWIZ_COMPONENTS = ("asn_concentration_score", "city_concentration_score",
                        "asncity_concentration_score", "tpu_ip_concentration_score")
@@ -665,6 +669,27 @@ def fetch_jpool(prev, force, epoch):
     raise RuntimeError(f"no jpool-scores for epochs {epoch} and {epoch - 1}")
 
 
+def fetch_jagpool(prev, force):
+    """v1.5: the validators of JagPool. The pool funds two regions, so a rank is a rank in the region, by its performance score."""
+    r = requests.get(JAGPOOL, timeout=HTTP_TIMEOUT, headers=UA)
+    r.raise_for_status()
+    rows = [v for v in r.json() if v.get("vote_account")]
+    sol = lambda v, key: round(float(v.get(key) or 0), 2)
+    total = sum(sol(v, "current") for v in rows)
+    if len(rows) < 20 or not 1e4 < total < 2e7:
+        raise RuntimeError(f"{len(rows)} validators with {total:.0f} SOL do not look like this pool")
+    ranked, regions = {}, {}
+    for v in sorted(rows, key=lambda v: -float(v.get("perf_score") or 0)):
+        area = v.get("stake_area")
+        regions[area] = regions.get(area, 0) + 1
+        ranked[v["vote_account"]] = {"rank": regions[area], "score": round(float(v.get("perf_score") or 0), 4), "region": area,
+                                     "stake_sol": sol(v, "current"), "target_sol": sol(v, "target"),
+                                     "parts": {p: sol(v, "alloc_" + p) for p in JAGPOOL_PARTS if sol(v, "alloc_" + p) > 0}}
+    logger.info(f"jagpool: {len(ranked)} validators, {regions}, {total:.0f} SOL")
+    return {"source": "api-v2.jagpool.xyz pool-validators", "source_epoch": None, "updated": now_iso(), "total_ranked": len(ranked),
+            "places": sum(v["target_sol"] > 0 for v in ranked.values()), "regions": regions, "ranked": ranked}
+
+
 def fetch_steward(rpc):
     """Jito steward parameters from the on-chain Config account."""
     raw, _owner = rpc.account_raw(STEWARD_CONFIG)
@@ -740,7 +765,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", required=True)
     ap.add_argument("--out", default=None, help="default <paths.data_dir>/pools_cache.json")
-    ap.add_argument("--only", default=None, help="comma list of jito,shinobi,solstrategies,jpool_perf,stake,check")
+    ap.add_argument("--only", default=None, help="comma list of jito,shinobi,solstrategies,jpool_perf,jagpool,stake,check")
     ap.add_argument("--force", action="store_true", help="ignore 'already cached' checks")
     ap.add_argument("--dry-run", action="store_true", help="fetch and report, do not write")
     ap.add_argument("--rpc", default=None, help="override RPC url (default mainnet-beta rpc_urls from config)")
@@ -784,6 +809,7 @@ def main():
     run("solstrategies", fetch_solstrategies)
     if epoch is not None:
         run("jpool_perf", fetch_jpool, epoch)
+    run("jagpool", fetch_jagpool)
     if "stake" in only:
         stake = fetch_stake(rpc)
     if "jito" in only and pools.get("jito"):

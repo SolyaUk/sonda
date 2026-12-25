@@ -5,6 +5,7 @@ Solana Network Decentralization Analyzer v3.18
 Changes in v3.18.1 (2026-12-25):
 - metrics.providers.<name>.logo only when the file is on R2, null otherwise,
   with ?v= and the start of its checksum like record.logo.
+- pool_ranks.jagpool and metrics.pools.pools.jagpool.
 - a halt of the cluster that is over is written down for halts.json.
 - endpoint.shared: every region of the service leads to the same servers, so
   it is not a server per region. Since 2026-12-08 all ntp.<region>.jito.wtf
@@ -1106,8 +1107,8 @@ AGE_ORACLE_INDEX_FILE = "validator_age_oracle_index.json"  # under --data-dir; v
 # v3.13 step 3: performance stake pools (pools_fetch.py -> <data-dir>/pools_cache.json)
 POOLS_CACHE_FILE = "pools_cache.json"
 POOLS_CACHE_MAX_AGE_S = 4 * 3600         # older than this = reported as stale in metrics.pools
-POOL_KEYS = ("jito", "shinobi", "solstrategies", "jpool_perf")
-POOL_STAKE_KEY = {"jito": "jito", "shinobi": "shinobi", "solstrategies": "solstrategies", "jpool_perf": "jpool"}
+POOL_KEYS = ("jito", "shinobi", "solstrategies", "jpool_perf", "jagpool")
+POOL_STAKE_KEY = {"jito": "jito", "shinobi": "shinobi", "solstrategies": "solstrategies", "jpool_perf": "jpool"}   # jagpool says it itself
 POOL_DUST_SOL = 1.5                      # v3.13 step 6: up to this much a pool only keeps the stake account open
 
 # v3.13 step 7: files of automation/vote_watch.py and automation/pq_watch.py
@@ -1127,7 +1128,7 @@ IBRL_MAX_AGE = 3                         # epochs; older scores are not publishe
 # v3.18: the age at which figures of an outside source are too old. In epochs where the source names its
 # epoch, in days without a single changed value where it does not.
 SOURCE_MAX_EPOCHS = {"ibrl": IBRL_MAX_AGE, "trillium": 3, "shinobi": 2, "solstrategies": 2, "jpool_perf": 2}
-SOURCE_MAX_DAYS = {"trillium": 3, "bam": 3, "rakurai": 14, "doublezero": 3}
+SOURCE_MAX_DAYS = {"trillium": 3, "bam": 3, "rakurai": 14, "doublezero": 3, "jagpool": 7}
 # What disappears from the records with it. The pools and DoubleZero show their own date, and the list
 # of Rakurai may well stand still for weeks, so these are only marked.
 SOURCE_FIELDS = {
@@ -3746,7 +3747,9 @@ class SolanaNetworkAnalyzer:
             for pool in POOL_KEYS:
                 p = pools.get(pool) or {}
                 e = (p.get("ranked") or {}).get(r.vote_account)
-                s = ((stake.get(POOL_STAKE_KEY[pool]) or {}).get("entries") or {}).get(r.vote_account)
+                s = ((stake.get(POOL_STAKE_KEY.get(pool)) or {}).get("entries") or {}).get(r.vote_account)
+                if pool == "jagpool" and e:
+                    s = {"active_sol": e["stake_sol"]}
                 has_stake = bool(s and (float(s.get("active_sol") or 0) + float(s.get("transient_sol") or 0)) > POOL_DUST_SOL)
                 then = ((outlook or {}).get("validators") or {}).get(r.vote_account) if pool == "jito" else None
                 if not e and not has_stake and not then:
@@ -3776,6 +3779,9 @@ class SolanaNetworkAnalyzer:
                     d["location_penalty"] = e.get("location_penalty"); d["components"] = e.get("components")
                 elif pool == "jpool_perf" and e:
                     d["has_perf_stake"] = bool(e.get("has_perf_stake")); d["perf_stake_sol"] = e.get("perf_stake_sol") or 0  # v3.13 step 4
+                elif pool == "jagpool" and e:                           # v3.18.1: the rank is a rank in the region
+                    d["region"], d["region_validators"] = e["region"], p["regions"][e["region"]]
+                    d["target_sol"], d["parts"] = e["target_sol"], e["parts"]
                 out[pool] = d
                 counts[pool] += bool(e or has_stake)
             r.pool_ranks = out
@@ -3789,7 +3795,10 @@ class SolanaNetworkAnalyzer:
         meta = {}
         for pool in POOL_KEYS:
             p = pools.get(pool) or {}
-            sm = (stake.get(POOL_STAKE_KEY[pool]) or {}).get("meta") or {}
+            sm = (stake.get(POOL_STAKE_KEY.get(pool)) or {}).get("meta") or {}
+            if pool == "jagpool" and p.get("ranked"):
+                amounts = [e["stake_sol"] for e in p["ranked"].values()]
+                sm = {"total_active_sol": round(sum(amounts), 2), "with_stake": sum(a > POOL_DUST_SOL for a in amounts)}
             meta[pool] = {"total_ranked": p.get("total_ranked"), "eligible": p.get("eligible"),
                           "places": p.get("places"),                    # v3.13 step 4: how many the pool funds now
                           "cutoff_score": p.get("cutoff_score"),        # v3.13 step 4: xSHIN lowest score in the pool
@@ -3803,6 +3812,8 @@ class SolanaNetworkAnalyzer:
                                       "match_pct": check["match_pct"], "compared": check["compared"]} if outlook else None
             if pool == "shinobi":                                       # v3.13 step 6
                 meta[pool].update({k: p.get(k) for k in ("total_eligible", "joining", "leaving", "ranked_by")})
+            if pool == "jagpool":
+                meta[pool]["regions"] = p.get("regions")
         self.pools_meta = {"cache_generated": gen, "cache_age_s": age_s, "stale": stale, "pools": meta}
         far = sum(1 for d in age_diff if abs(d) > 3)
         logger.info("🏊 Pool ranks: " + ", ".join(f"{k} {counts[k]}" for k in POOL_KEYS)
@@ -5142,7 +5153,10 @@ class SolanaNetworkAnalyzer:
             else:
                 by_values("rakurai", {})
             by_values("doublezero", {r.identity_pubkey: f"{r.dz_device_name} {r.dz_connection_type}" for r in self.records if r.dz_connected})
+            by_values("jagpool", {r.vote_account: r.pool_ranks["jagpool"]["stake_sol"] for r in self.records if (r.pool_ranks or {}).get("jagpool")})
             for name, p in ((self.pools_meta or {}).get("pools") or {}).items():
+                if name == "jagpool":            # it does not name an epoch
+                    continue
                 cycle = (p.get("steward") or {}).get("num_epochs_between_scoring")
                 by_epoch(name, p.get("source_epoch"), cycle + 1 if cycle else 11 if name == "jito" else None)
         for name, d in out.items():

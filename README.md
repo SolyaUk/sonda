@@ -125,7 +125,7 @@ Published per validator (`shared_fate`, `uptime`, `commission_record`, `checks`)
 | **Rakurai** | MEV-optimized validator detection, geo distribution |
 | **Trillium** | Client types, vote latency, slot duration, SFDP status |
 | **Endpoints** | 90+ infrastructure endpoints with per-service reachability checks |
-| **Stake pools** | Ranks and stake in Jito, xSHIN, SOL Strategies and JPool, the pool's own reasons, number of funded places. Scores and shares of Jito come from the account of its steward program on chain |
+| **Stake pools** | Ranks and stake in Jito, xSHIN, SOL Strategies, JPool and JagPool, the pool's own reasons, number of funded places. Scores and shares of Jito come from the account of its steward program on chain |
 | **Outlook for the Jito pool** | The rules of the steward applied to the same accounts by SONDA: which of them a validator would fail, its rank and whether it would have a place if the next scoring ran today. The last scoring is repeated as a test, and the outlook is published only while at least 98% of the scores come out the same as on chain |
 | **Validator age** | Epochs with vote credits, counted the way Jito does it (JIP-25) from on-chain ValidatorHistory |
 | **Protocol** | Consensus mode, feature gates, BLS pubkeys, genesis hash, rollback detection, cluster status from every configured RPC |
