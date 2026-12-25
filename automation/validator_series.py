@@ -7,7 +7,9 @@ Mainnet only, used by pools_fetch.py, which reads these accounts once an epoch a
   epochs/mainnet-beta/series/axis.json     dates of the epochs and the network to compare with
 
 The source is the validator history program of Jito: one account per validator with its last 512
-epochs, about two and a half years. Finished epochs only, null = the chain has no record.
+epochs, about two and a half years. Finished epochs only, null = the chain has no record. The account
+forgets one epoch a day, we do not: kept.json.gz has everything that was ever read, and the epochs that
+are gone from the chain come from there.
 
 performance_pct, 100 = everything that could be earned by voting:
 - until epoch 1063 (TowerBFT): vote credits, as a share of the best validator of that epoch;
@@ -16,6 +18,7 @@ performance_pct, 100 = everything that could be earned by voting:
   steward_rules.votes_ratios.
 """
 
+import gzip
 import json
 import logging
 import statistics
@@ -41,6 +44,12 @@ def number(x, digits=2):
     return int(x) if x == int(x) else x
 
 
+def joined(old, new):
+    """Rows of commission_rows() with those in front that the account has forgotten since they were read."""
+    head = [row for row in old if new and row[0] < new[0][0]]
+    return head + (new[1:] if head and len(new) > 1 and head[-1][1:] == new[0][1:] else new)
+
+
 def save_commissions(raws, config):
     """commissions.json for epochs.py (record.json) and the analyzer (record.mev_commission)."""
     path = Path(config["paths"]["data_dir"]) / "epochs" / "mainnet-beta" / "commissions.json"
@@ -49,7 +58,7 @@ def save_commissions(raws, config):
     except (FileNotFoundError, ValueError):
         known = {}
         path.parent.mkdir(parents=True, exist_ok=True)
-    known.update({vote: validator_age.commission_rows(raw) for vote, raw in raws.items()})
+    known.update({vote: joined(known.get(vote) or [], validator_age.commission_rows(raw)) for vote, raw in raws.items()})
     part = path.with_suffix(".part")
     part.write_text(json.dumps(known, separators=(",", ":")))
     part.replace(path)
@@ -65,9 +74,21 @@ def epoch_starts(cluster):
     return out
 
 
-def build(raws, cluster, migration, epoch):
-    """({vote: document}, axis). raws: {vote: account}, cluster: ClusterHistory account, epoch: the running one."""
+def with_head(doc, old):
+    """The document with the epochs in front that only the one of an earlier day still has."""
+    missing = doc["from_epoch"] - old["from_epoch"]
+    if missing <= 0 or old["to_epoch"] < doc["from_epoch"] - 1:
+        return doc
+    return {k: old[k][:missing] + x if isinstance(x, list) else old[k] if k == "from_epoch" else x for k, x in doc.items()}
+
+
+def build(raws, cluster, migration, epoch, kept=None):
+    """({vote: document}, axis). raws: {vote: account}, cluster: ClusterHistory account, epoch: the running one,
+    kept: {"docs", "starts"} of an earlier day; the starts of new epochs are added to it."""
     network, starts = chain.read_cluster(cluster), epoch_starts(cluster)
+    if kept:
+        kept["starts"].update({str(e): t for e, t in starts.items()})
+        starts = {int(e): t for e, t in kept["starts"].items()}
     histories, stakes, best = {}, {}, {}
     for vote, raw in raws.items():
         histories[vote] = rows = chain.read_history(raw)[2]
@@ -97,6 +118,8 @@ def build(raws, cluster, migration, epoch):
             "commission_pct": [rows[e][3] if e in rows and rows[e][3] <= 100 else None for e in epochs],
             "mev_commission_pct": [number(rows[e][1] / 100) if e in rows and rows[e][1] <= 10000 else None for e in epochs],
         }
+    if kept:
+        docs = {vote: with_head(doc, kept["docs"][vote]) if vote in kept["docs"] else doc for vote, doc in docs.items()}
     first = min(d["from_epoch"] for d in docs.values())
     at = lambda key, e: [d[key][e - d["from_epoch"]] for d in docs.values() if e >= d["from_epoch"] and (d["stake_sol"][e - d["from_epoch"]] or 0) > 0]
     middle = lambda key, e: (lambda xs: number(statistics.median(xs)) if xs else None)([x for x in at(key, e) if x is not None])
@@ -128,7 +151,18 @@ def publish(raws, cluster, migration, epoch, config):
     seen = series_upload.remembered(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({**seen, "method": METHOD}))      # also when the rest fails: one try per epoch is enough
-    docs, axis = build(raws, cluster, migration, epoch)
+    store = path.with_name("kept.json.gz")
+    try:
+        with gzip.open(store, "rt") as f:
+            kept = json.load(f)
+    except FileNotFoundError:
+        kept = {"docs": {}, "starts": {}}
+    docs, axis = build(raws, cluster, migration, epoch, kept)
+    if any(kept["docs"].get(vote) != doc for vote, doc in docs.items()):
+        part = path.with_name("kept.part")
+        with gzip.open(part, "wt", compresslevel=6) as f:
+            json.dump({"docs": {**kept["docs"], **docs}, "starts": kept["starts"]}, f, separators=(",", ":"))
+        part.replace(store)
     earned = {vote: [max(FIRST_SNAPSHOT, d["from_epoch"]), d["performance_pct"][max(0, FIRST_SNAPSHOT - d["from_epoch"]):]] for vote, d in docs.items()}
     (path.parent / "performance.json").write_text(json.dumps(earned, separators=(",", ":")))
     sent, failed = series_upload.send({**docs, "axis": axis}, PREFIX, path, config)
