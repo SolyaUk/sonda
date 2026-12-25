@@ -377,17 +377,23 @@ def versions(table, starts, first, last):
     return out
 
 
-def gaps(entries):
-    """(how many validators are missing, about how much stake they had), from the ranks that nobody has."""
+def unnamed(entries):
+    """The stake of everybody who is missing, one number each: as much as their neighbours have in the list of the ranks."""
     ranks = sorted((e.rank, e.stake) for e in entries if e.rank is not None)
     if not ranks:
-        return 0, 0
+        return []
     top = max((r for r, stake in ranks if stake >= 1000 * 10**9), default=0)      # far down the ranks mean nothing
-    missing, lost = ranks[0][0], ranks[0][0] * ranks[0][1]
+    out = [ranks[0][1]] * ranks[0][0]
     for (a, more), (b, less) in zip(ranks, ranks[1:]):
-        if b <= top and b - a > 1:
-            missing += b - a - 1; lost += (b - a - 1) * (more + less) // 2
-    return missing, lost
+        if b <= top:
+            out += [(more + less) // 2] * (b - a - 1)
+    return out
+
+
+def gaps(entries):
+    """(how many validators are missing, about how much stake they had), from the ranks that nobody has."""
+    missing = unnamed(entries)
+    return len(missing), sum(missing)
 
 
 def addresses(table, first, last):

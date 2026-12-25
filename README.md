@@ -174,6 +174,22 @@ In the ten epochs until 23 December 2026 nine of ten validators earned more than
 
 Per validator `earnings`, for the network `metrics.earnings`, and all of it in `epochs/mainnet-beta/earnings.json`. The method: [`automation/earnings.py`](automation/earnings.py).
 
+### Who is still there
+
+Mainnet had 1,735 validators in May 2024 and has 650 in December 2026. For the first epoch of every month since then SONDA takes everybody who voted in it with at least 1,000 SOL and looks who still votes 90, 180 and 365 days later.
+
+| Stake on 2 December 2025 | Validators | Still there a year later |
+|---|---|---|
+| 1,000 to 30,000 SOL | 70 | 46% |
+| 30,000 to 60,000 | 102 | 44% |
+| 60,000 to 100,000 | 107 | 46% |
+| 100,000 to 300,000 | 319 | 81% |
+| more than 300,000 | 203 | 85% |
+
+A year before, from December 2024 on, 37 of 100 were still there after a year, now it is 70. The place is compared among validators of the same size on the same day: half a year later 20 of 100 more were still there in South America than elsewhere (between 10 and 29 with 95% certainty), in Europe 6 less (between 1 and 11). That says what followed, not why: who goes where few others are may be more serious from the beginning, and some stake pools prefer such places.
+
+Validators whose vote account is closed today are counted as well, by the gaps that they have left in the ranks of the stake. All months, sizes and places are in `epochs/mainnet-beta/survival.json`. The method: [`automation/survival.py`](automation/survival.py).
+
 ### What followed
 
 And the stake? For everything of that kind that validators did on mainnet from May 2024 to December 2026 SONDA compares their stake 90 days later with peers that had about the same stake in the same epoch and did nothing.
@@ -303,6 +319,7 @@ sonda/
 │   ├── after_move.py               What validators earned before and after every move since May 2024
 │   ├── block_income.py             What a leader slot brings, by place and by software
 │   ├── earnings.py                 Does a validator pay for its admission ticket, and out of what
+│   ├── survival.py                 Who is still there after 90, 180 and 365 days, by stake and by place
 │   ├── what_followed.py            What became of the stake after a move, a new commission or an outage
 │   ├── series_upload.py            Many small files to R2, only those that have changed
 │   ├── steward_rules.py            Rules of the Jito stake pool, repeated from the chain
@@ -706,6 +723,7 @@ data.sonda.network/
 │   │   ├── after_move.json          ~15 KB, mainnet only: what validators earned before and after they moved, and those who stayed
 │   │   ├── after_move_cases.json    ~340 KB, mainnet only: every single move since May 2024
 │   │   ├── what_followed.json       ~10 KB, mainnet only: the stake 30, 90 and 180 days after a move, a change of commission or an outage
+│   │   ├── survival.json            ~15 KB, mainnet only: how many validators are still there after 90, 180 and 365 days, by stake and by place
 │   │   ├── week.json                ~20 KB, mainnet only: what has changed in the last seven days
 │   │   ├── weeks/{year}-W{nn}.json  The same for every week from Monday to Monday since 27 April 2026; index.json is the list
 │   │   ├── halts.json               Times when the cluster made no blocks, since April 2026

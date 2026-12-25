@@ -85,6 +85,8 @@ python3 snapshot_watch.py --config config.yaml --cluster testnet
   **`timeline.py`** (mainnet) writes down what has happened to every validator, one line for each event, into
   `timeline/<vote>.json` and as a feed into `feeds/<vote>.xml`. Its warnings (tickets that cannot be paid, a rule that the
   software does not know, a place in the Jito pool that would be lost) are kept in `timeline_notes.json`, they cannot be made again.
+  **`survival.py`** (mainnet) writes `survival.json`: who still votes 90, 180 and 365 days after the first epoch of a month, by
+  stake and by place. The months before April 2026 are in `past/`, made by hand from the accounts of `past_from_chain.py`.
 - **`after_move.py`** - used by `validator_series.py` once an epoch, mainnet. What every validator earned
   by voting before and after each of its moves, and those that stayed for comparison, into `after_move.json`
   and `after_move_cases.json` in `epochs/mainnet-beta/`. The moves until 13 December 2026 (epoch 1113) are in `past/`.

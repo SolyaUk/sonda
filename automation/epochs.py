@@ -106,6 +106,7 @@ import provider_series
 import release_history
 import series_upload
 import stake_sources
+import survival
 import timeline
 import upgrades
 import validator_age
@@ -835,6 +836,22 @@ def software(cluster):
     return {"names": list(names), "stays": stays}
 
 
+def survivors(cluster, analyzer, data_dir):
+    """Who is still there some months later, see survival.py."""
+    before = past("stays")
+    dates = {**dict(zip(before["epochs"], before["dates"])), **{e: d[:10] for e, d in zip(cluster.epochs, cluster.dates)}}
+    sol = [((snap.get("stake") or {}).get("total_active_lamports") or 0) / 1e11 for snap in cluster.snaps]          # of one percent
+    voted = {e: {vote: r.stake * one for vote, r in rows.items() if not r.delinquent} for e, rows, one in zip(cluster.epochs, cluster.rows, sol) if one}
+    at = {e: i for i, e in enumerate(cluster.epochs)}
+    try:
+        with gzip.open(Path(data_dir) / "series" / "kept.json.gz", "rt") as f:           # written by validator_series.py
+            then = survival.from_docs(json.load(f)["docs"])
+    except FileNotFoundError:
+        then = None
+    return {"meta": {**cluster.meta(), "source": "chain", "from_epoch": before["epochs"][0]},
+            **survival.build(voted, dates, lambda vote, epoch: cluster.homes[at[epoch]].get(vote), analyzer.continent_from_code, past("survival"), then)}
+
+
 def past(name):
     """A result of past_from_chain.py or past_outages.py, mainnet before our own first snapshot, or of what_followed.py.
     addresses: {vote: [[first epoch, last epoch, address], ...]} until we wrote them down ourselves, 25 May 2026."""
@@ -943,6 +960,13 @@ def main():
             logger.info(f"{args.cluster}: providers, {sent} of {len(files) + 1} files" + (f", {len(failed)} not uploaded ({failed[0]})" if failed else ""))
     except Exception as e:
         logger.warning(f"{args.cluster}: no files of providers: {type(e).__name__}: {e}")
+
+    if args.cluster == "mainnet-beta":
+        try:
+            save(out / "survival.json", survivors(cluster, analyzer, paths["data_dir"]))
+            args.no_upload or upload(out / "survival.json", "survival.json")
+        except Exception as e:
+            logger.warning(f"{args.cluster}: nothing about who is still there: {type(e).__name__}: {e}")
 
     if args.cluster == "mainnet-beta" and not args.no_upload:       # they never change, so this uploads them once
         try:
