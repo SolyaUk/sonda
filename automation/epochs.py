@@ -616,7 +616,7 @@ def common_outages(cluster, up):
     for entry in chain_outages(cluster.cluster):
         for e in events:
             if e["provider"] == entry["provider"] and abs(e["start"] - entry["start"]) <= SAME_EVENT:
-                e["chain"] = {k: x for k, x in entry.items() if k not in ("cluster", "provider", "start")}
+                e["chain"] = {k: x for k, x in entry.items() if k not in ("cluster", "provider")}
     mainnet, before_us = cluster.cluster == "mainnet-beta", {}
     told = notices() if mainnet else {"status_pages": {}, "notices": []}
     for e in events:

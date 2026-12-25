@@ -81,4 +81,28 @@ def test_events():
     files, _ = datasets.build(world())
     assert rows(files["outages"]) == [{"begin": "2026-01-01T00:00+00:00", "end": "2026-01-01T00:03+00:00", "provider": "TeraSwitch", "cities": "Amsterdam, NL; Tokyo, JP", "validators": "7", "of": "90",
                                        "stake_pct": "2.9", "minutes": "3", "seen_by": "minute", "announced": "", "announced_url": ""}]
-    assert rows(files["halts"])[0]["cluster"] == "testnet" and rows(files["commissions"]) == [{"vote_account": "moved", "epoch": "962", "date": "2026-01-02", "commission": "inflation", "from_pct": "5", "to_pct": "0"}]
+    halts = rows(files["halts"])
+    assert [h["cluster"] for h in halts] == ["mainnet-beta"] * len(datasets.STOPS) + ["testnet"] and all(h["report"] for h in halts[:-1]) and halts[-1]["report"] == ""
+    assert rows(files["commissions"]) == [{"vote_account": "moved", "epoch": "962", "date": "2026-01-02", "commission": "inflation", "from_pct": "5", "to_pct": "0"}]
+
+
+def test_what_we_saw_only_in_part_is_taken_from_the_chain():
+    whole = {"start": 1767225000, "minutes": 31, "minutes_of_votes": 22, "validators": 88, "stake_pct": 28.86, "networks": [{"provider": "TeraSwitch", "of": 95}, {"provider": "Helius", "of": 2}],
+             "cities": [{"city": "Amsterdam", "country_code": "NL"}, {"city": "Dublin", "country_code": "IE"}]}
+    docs = world()
+    docs["outages"]["events"][0]["chain"] = whole
+    row = rows(datasets.build(docs)[0]["outages"])[0]
+    assert (row["begin"], row["end"], row["validators"], row["of"], row["stake_pct"], row["minutes"], row["seen_by"]) == ("2025-12-31T23:50+00:00", "2026-01-01T00:21+00:00", "88", "97", "28.86", "22", "both")
+    assert row["cities"] == "Amsterdam, NL; Dublin, IE"
+
+
+def test_no_cell_that_other_programs_read_as_nothing():
+    """"NA" is an empty cell for pandas and R, so continents have names"""
+    assert datasets.country("US") == ("US", "United States", "North America") and datasets.country("(others)") == (None, "(others)", None)
+
+
+def test_an_epoch_without_a_snapshot_has_a_date():
+    docs = world()
+    docs["trends"]["epochs"], docs["trends"]["dates"] = [961, 963], ["2026-01-01", "2026-01-05"]
+    docs["moves"]["epochs"], docs["moves"]["stays"] = [961, 963], {}
+    assert rows(datasets.build(docs)[0]["commissions"])[0]["date"] == "2026-01-03"

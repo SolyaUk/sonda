@@ -14,7 +14,7 @@ one fact, every column explained in datasets/index.json. epochs.py calls publish
   datasets/validator_places.csv   where every validator stood and until when, since May 2024
   datasets/commissions.csv        every change of a commission of the validators of today, since May 2024
   datasets/outages.csv            when validators at one provider went dark together, since December 2024
-  datasets/halts.csv              when a cluster made no blocks, since April 2026
+  datasets/halts.csv              when a cluster made no blocks: mainnet since its launch, the others since April 2026
   datasets/feature_gates.csv      new rules of the network since May 2024 and how much of the stake was ready for them
 
 A cell that begins like a formula (names are written by the operators) gets an apostrophe in front, so that a spreadsheet
@@ -54,7 +54,7 @@ TABLES = {
     "providers": ("Hosting providers of Solana validators by epoch", "The share of every hosting provider in the stake and its number of validators, epoch by epoch since May 2021. Small ones are together in the row (others).", {
         **WHEN, "provider": "hosting provider; AS and a number when the network has no better known name", **SHARE}),
     "countries": ("Countries of Solana validators by epoch", "The share of every country in the stake and its number of validators, epoch by epoch since May 2021. Small ones are together in the row (others).", {
-        **WHEN, "country_code": "ISO 3166-1 alpha-2", "country": "its name in English", "continent": "EU, NA, AS, SA, AF or OC", **SHARE}),
+        **WHEN, "country_code": "ISO 3166-1 alpha-2", "country": "its name in English", "continent": "Europe, North America, Asia, South America, Africa or Oceania", **SHARE}),
     "cities": ("Cities of Solana validators by epoch", "The share of every city in the stake and its number of validators, epoch by epoch since May 2024. Suburbs belong to their city, small ones are together in the row (others).", {
         **WHEN, "city": "city with its suburbs", "country_code": "ISO 3166-1 alpha-2", **SHARE}),
     "clients": ("Software of Solana validators by epoch", "The share of every validator client in the stake, epoch by epoch since May 2024. From January to March 2026 Jito with and without BAM cannot be told apart, so there is one row for both.", {
@@ -69,9 +69,10 @@ TABLES = {
     "outages": ("Common outages of Solana validators by hosting provider", "When validators at one provider went dark together, since December 2024. What we see is that their votes were missing, not why.", {
         "begin": "UTC; for events counted from vote credits the beginning of the epoch in which it happened", "end": "UTC; the end of that epoch in this case", "provider": "hosting provider", "cities": "cities, separated by semicolons",
         "validators": "validators that went dark", "of": "validators that the provider had there", "stake_pct": "their share of all stake, percent", "minutes": "minutes without votes of the validator in the middle",
-        "seen_by": "minute = watched minute by minute, credits = counted from the vote credits of an epoch", "announced": "what the provider wrote on its status page: maintenance, incident or repair", "announced_url": "where it says so"}),
-    "halts": ("Halts of Solana clusters", "When a cluster made no blocks, since April 2026. Mainnet has none.", {
-        "cluster": "mainnet-beta, testnet, devnet or alpenglow-community", "begin": "UTC", "end": "UTC", "minutes": "minutes without blocks", "epoch": "number of the epoch"}),
+        "seen_by": "minute = watched minute by minute, credits = counted from the vote credits of an epoch, both = we were blind for a part of it, and that part is counted from the vote credits", "announced": "what the provider wrote on its status page: maintenance, incident or repair", "announced_url": "where it says so"}),
+    "halts": ("Halts of Solana clusters", "When a cluster made no blocks. Mainnet: every stop since its launch in March 2020. Testnet, devnet and the community cluster: since April 2026, as we saw it.", {
+        "cluster": "mainnet-beta, testnet, devnet or alpenglow-community", "begin": "UTC", "end": "UTC; empty where the report gives only the length", "minutes": "minutes without blocks, as in the report where there is one",
+        "epoch": "number of the epoch", "report": "what happened, by those who looked into it; empty = seen by our own minute by minute record"}),
     "feature_gates": ("Feature gates opened on Solana mainnet", "New rules of the network since May 2024 and how much of the stake ran software that knew them at that moment.", {
         "feature_gate": "account of the gate", "simds": "numbers of the proposals, separated by semicolons", "title": "what it does", **WHEN, "ready_stake_pct": "share of the stake that was ready, among the stake whose software is known, percent"}),
 }
@@ -85,6 +86,16 @@ CARD = {                              # validators.csv from cards.json: (name th
     "shared_fate_pct": ("shared_fate_pct", "share of the stake that stands at the same provider or in the same country, percent"), "online_90d_pct": ("online_90d_pct", "time that it voted in the last 90 days, percent"),
     "missed_votes_pct": ("missed_votes_pct", "votes that it missed in the last finished epoch, percent"), "net_sol": ("net_sol_per_epoch", "what an epoch brings to the operator less the admission ticket, SOL; without the cost of the server"),
 }
+STOPS = [                             # mainnet before our own record: begin, end, minutes, epoch, report
+    ("2020-12-04T13:46+00:00", None, 360, None, "https://solana.com/news/mainnet-beta-stall---postmortem"),
+    ("2021-09-14T12:11+00:00", "2021-09-15T05:30+00:00", 1020, 223, "https://solana.com/news/9-14-network-outage-initial-overview"),
+    ("2022-04-30T20:30+00:00", "2022-05-01T03:30+00:00", 420, 305, "https://solana.com/news/04-30-22-solana-mainnet-beta-outage-report-mitigation"),
+    ("2022-06-01T16:30+00:00", "2022-06-01T21:00+00:00", 270, 314, "https://solana.com/news/06-01-22-solana-mainnet-beta-outage-report-2"),
+    ("2022-09-30T22:41+00:00", "2022-10-01T06:57+00:00", 496, 354, "https://solana.com/news/09-30-22-solana-mainnet-beta-outage-report"),
+    ("2023-02-25T05:46+00:00", "2023-02-26T01:28+00:00", 1182, 415, "https://solana.com/news/02-25-23-solana-mainnet-beta-outage-report"),
+    ("2024-02-06T09:53+00:00", "2024-02-06T14:57+00:00", 304, 570, "https://medium.com/@jeff.washington/2024-02-06-solana-mainnet-beta-outage-report-619bd75b3ce0"),
+]
+CONTINENTS = {"EU": "Europe", "NA": "North America", "AS": "Asia", "SA": "South America", "AF": "Africa", "OC": "Oceania"}      # "NA" is an empty cell for pandas and R
 TABLES["validators"][2].update({**{column: text for column, text in CARD.values()}, "client": "validator client", "version": "its version"})
 
 
@@ -121,7 +132,7 @@ def shares(documents, kind, cells):
 
 
 def country(code):
-    return (None, "(others)", None) if code == "(others)" else (code, analyzer.country_name_from_code(code), analyzer.continent_from_code(code) or None)
+    return (None, "(others)", None) if code == "(others)" else (code, analyzer.country_name_from_code(code), CONTINENTS.get(analyzer.continent_from_code(code)))
 
 
 def city(name):
@@ -168,14 +179,23 @@ def outages(before, now):
     towns = lambda event: "; ".join(f"{c['city']}, {c['country_code']}" for c in event["cities"])
     told = lambda event: ((event.get("announced") or {}).get("kind"), (event.get("announced") or {}).get("url"))
     out = [(e["from"], e["to"], e["provider"], towns(e), e["validators"], e["of"], e["stake_pct"], e["minutes_of_votes"], "credits", *told(e)) for e in before["events"]]
-    out += [(stamp(e["start"]), stamp(e["start"] + 60 * e["minutes"]), e["provider"], towns(e), e["validators"], e["of"], e["stake_pct"], e["minutes"], "minute", *told(e)) for e in now["events"]]
-    return sorted(out)
+    for e in now["events"]:
+        whole = e.get("chain")                                            # counted from the vote credits, because we saw only a part of it
+        start = (whole or {}).get("start", e["start"])
+        if whole:
+            row = (whole["validators"], sum(n["of"] for n in whole["networks"]), whole["stake_pct"], whole["minutes_of_votes"], "both")
+        else:
+            row = (e["validators"], e["of"], e["stake_pct"], e["minutes"], "minute")
+        out.append((stamp(start), stamp(start + 60 * (whole or e)["minutes"]), e["provider"], towns(whole or e), *row, *told(e)))
+    return sorted(out, key=lambda r: r[:3])
 
 
 def halts(documents):
     """documents: {cluster: halts.json}"""
     stamp = lambda ts: datetime.fromtimestamp(ts, timezone.utc).isoformat(timespec="minutes")
-    return sorted((cluster, stamp(h["start"]), stamp(h["end"]), h["minutes"], h.get("epoch")) for cluster, doc in documents.items() for h in doc["halts"])
+    rows = [("mainnet-beta", *stop) for stop in STOPS]
+    rows += [(cluster, stamp(h["start"]), stamp(h["end"]), h["minutes"], h.get("epoch"), None) for cluster, doc in documents.items() for h in doc["halts"]]
+    return sorted(rows, key=lambda r: r[:2])
 
 
 def gates(opened):
@@ -220,6 +240,9 @@ def build(docs):
     files, entries = {}, []
     history = periods(docs["records"], docs["chain"], docs["trends"])
     days = {e: d for doc, _ in history for e, d in zip(doc["epochs"], doc["dates"])}
+    for a, b in zip(sorted(days), sorted(days)[1:]):                      # an epoch without a snapshot began somewhere between its neighbours
+        first, last = (datetime.fromisoformat(days[e]) for e in (a, b))
+        days.update({e: (first + (last - first) * (e - a) / (b - a)).date().isoformat() for e in range(a + 1, b)} if b - a <= 5 else {})
     plan = {
         "network": lambda: network(history), "providers": lambda: shares(history, "provider", lambda name: (name,)), "countries": lambda: shares(history, "country", country),
         "cities": lambda: shares(history[1:], "city", city), "clients": lambda: shares(history[1:], "client", lambda name: (name,)),
