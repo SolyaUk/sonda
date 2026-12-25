@@ -18,12 +18,16 @@ chain.
 
 validator_series.py keeps what the accounts of the chain say (paid(), <data_dir>/series/paid.json); source_watch.py adds what
 the blocks have brought and publishes epochs/mainnet-beta/earnings.json; the analyzer puts the row of a validator on its record.
+
+without_foundation: what would come in without the stake of the Solana Foundation. Everything that a validator earns follows its
+stake, so with half of it gone half of the income is gone, and the ticket costs the same.
 """
 
 import statistics
 from collections import defaultdict
 
 import block_income
+import stake_sources
 import steward_rules as chain
 
 WINDOW, LEAST = 10, 3            # epochs; a validator with less than three of them is left out
@@ -32,7 +36,7 @@ PRICE = 0.8                      # SOL, when nobody has seen the price of a tick
 BANDS = (0, 25_000, 50_000, 100_000, 250_000, 1_000_000, None)
 RATES = (0, 5, 10)               # per cent: with how much stake does such a commission pay for the ticket
 OTHER = (0.25, 0.5, 1, 2)        # times the price of today: operators have asked for a cheaper ticket (discussion 730 of the SIMDs)
-FIELDS = ("vote", "epochs", "stake_sol", "slots", "commission_sol", "blocks_sol", "others_sol", "tips_sol", "net_sol")
+FIELDS = ("vote", "epochs", "stake_sol", "slots", "commission_sol", "blocks_sol", "others_sol", "tips_sol", "net_sol", "without_foundation_sol")
 
 
 def paid(histories, epoch):
@@ -50,8 +54,28 @@ def paid(histories, epoch):
     return out
 
 
-def build(paid, kept, price=PRICE):
-    """The document, or None when there is too little. kept: [(epoch, rows of block_income.figures())], the oldest first"""
+def given(rows):
+    """{vote: which part of its stake the Foundation delegates} for those to whom it does. rows: those of a file of stake_sources.py"""
+    out = {}
+    for vote, (stake, _, labels, *_) in rows.items():
+        sol = sum(labels.get(x, 0) for x in stake_sources.GROUPS[stake_sources.FOUNDATION])
+        if sol >= stake_sources.SUPPORTED:
+            out[vote] = min(1, sol / stake)
+    return out
+
+
+def supported(rows, part, price, continent):
+    """What the stake of the Foundation means for the ticket. part: given(), continent(vote) -> code or None"""
+    mine = [(r[0], r[-1] + price, (r[-1] + price) * (1 - part[r[0]])) for r in rows if r[0] in part]
+    count = lambda some: {"validators": len(some), "covered": sum(now >= price for _, now, _ in some), "covered_without": sum(rest >= price for _, _, rest in some)}
+    lands = defaultdict(list)
+    for x in mine:
+        lands[continent(x[0])].append(x)
+    return {**count(mine), "by_continent": {k: count(some) for k, some in sorted(lands.items(), key=lambda x: -len(x[1])) if k}} if mine else None
+
+
+def build(paid, kept, price=PRICE, part=None, continent=lambda vote: None):
+    """The document, or None when there is too little. kept: [(epoch, rows of block_income.figures())], the oldest first; part: given()"""
     voted = defaultdict(int)
     for line in paid.values():
         for e, *_ in line:
@@ -96,6 +120,6 @@ def build(paid, kept, price=PRICE):
         "at_other_prices": [{"ticket_sol": round(k * price, 3), "covered": len(pays(k * price)), "not_covered": len(rows) - len(pays(k * price)), "not_covered_stake_pct": share(pays(k * price))} for k in OTHER],
         "per_100k_sol": {f"{k}_sol": round(1e5 * x, 3) for k, x in per_sol.items()},
         "needed": [{"commission_pct": c, "stake_sol": round(price / (per_sol["blocks"] + per_sol["others"] + per_sol["inflation"] * c / 100), -2)} for c in RATES],
-        "by_stake": bands, "fields": list(FIELDS),
-        "rows": [[r[0], r[1], round(r[2]), round(r[3], 1), *(round(x, 3) for x in r[4:])] for r in rows],
+        "by_stake": bands, "foundation": supported(rows, part or {}, price, continent), "fields": list(FIELDS),
+        "rows": [[r[0], r[1], round(r[2]), round(r[3], 1), *(round(x, 3) for x in r[4:]), round((r[-1] + price) * (1 - part[r[0]]), 3) if r[0] in (part or ()) else None] for r in rows],
     }

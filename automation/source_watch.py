@@ -118,7 +118,7 @@ class SourceWatch(threading.Thread):
                 "from_epoch": past.epochs[0], "to_epoch": past.epochs[-1], "still_missing": len(self.missing(have) or [])}
         day = {e: date.fromisoformat(d[:10]).toordinal() for e, d in days.items()}
         out = {"stake_sources": {"meta": meta, **past.history()}, "after_foundation": {"meta": meta, **past.left_alone(day.get)}}
-        for name, make in (("block_income", lambda: self.income([e for e in have if e in days], days, homes)), ("earnings", lambda: self.earned(have))):
+        for name, make in (("block_income", lambda: self.income([e for e in have if e in days], days, homes)), ("earnings", lambda: self.earned(have, homes))):
             try:
                 doc = make()
                 out.update({name: doc} if doc else {})
@@ -136,14 +136,15 @@ class SourceWatch(threading.Thread):
         named = lambda vote, epoch: within(stays.get(vote), epoch)
         return block_income.build(block_income.figures(self.folder, set(epochs)), lambda vote, epoch: within(homes.get(vote), epoch), named, days, continent_from_code)
 
-    def earned(self, have):
+    def earned(self, have, homes):
         """What came in and what the ticket has cost, see earnings.py. paid.json is written by validator_series.py."""
         paid = json.loads((self.data / "series" / "paid.json").read_text())
         try:
             price = json.loads((self.data / "watch" / f"{CLUSTER}_tickets.json").read_text())["price"] / 1e9
         except (OSError, ValueError, KeyError, TypeError):
             price = earnings.PRICE
-        return earnings.build(paid, list(block_income.figures(self.folder, set(have[-earnings.KEEP:]))), price or earnings.PRICE)
+        part, land = earnings.given(dict(stake_sources.read(self.folder, have[-1:]))[have[-1]]), lambda vote: continent_from_code(homes[vote][-1][2][1]) if homes.get(vote) else None
+        return earnings.build(paid, list(block_income.figures(self.folder, set(have[-earnings.KEEP:]))), price or earnings.PRICE, part, land)
 
     def tell(self, have):
         docs = self.build(have)

@@ -54,7 +54,7 @@ def network():
 def test_what_comes_in():
     doc = earnings.build(*network(), price=0.8)
     rows = {r[0]: dict(zip(doc["fields"], r)) for r in doc["rows"]}
-    assert rows["a"] == {"vote": "a", "epochs": 10, "stake_sol": 80_000, "slots": 100, "commission_sol": 0, "blocks_sol": 1.0, "others_sol": 0.2, "tips_sol": 0, "net_sol": 0.4}
+    assert rows["a"] == {"vote": "a", "epochs": 10, "stake_sol": 80_000, "slots": 100, "commission_sol": 0, "blocks_sol": 1.0, "others_sol": 0.2, "tips_sol": 0, "net_sol": 0.4, "without_foundation_sol": None}
     assert (rows["b"]["commission_sol"], rows["b"]["blocks_sol"], rows["b"]["net_sol"]) == (0.3, 0, -0.5)
     assert rows["c"]["net_sol"] == -0.8                                                                       # it pays the ticket for nothing
     assert (rows["d"]["commission_sol"], rows["d"]["blocks_sol"], rows["d"]["others_sol"], rows["d"]["tips_sol"], rows["d"]["net_sol"]) == (3.0, 4.0, 0.8, 0.8, 7.8)
@@ -73,6 +73,20 @@ def test_the_summary():
     assert [(b["from_sol"], b["validators"], b["covered"]) for b in doc["by_stake"] if b["validators"]] == [(0, 2, 0), (50_000, 1, 1), (250_000, 1, 1)]
 
 
+def test_what_the_foundation_means():
+    """a earns 1.2: with a quarter of its stake gone 0.9 are left, with a half 0.6, and that does not pay for the ticket any more"""
+    rows = lambda sol: {"a": [80_000, 1, {"FOUNDATION": sol - 1000, "FOUNDATION_2": 1000, "JITO": 9000}], "b": [20_000, 1, {"FOUNDATION": 4999}], "d": [400_000, 1, {"FOUNDATION": 100_000}], "other": [9, 1, {}]}
+    assert earnings.given(rows(20_000)) == {"a": 0.25, "d": 0.25}                                            # less than 5,000 SOL is what was left behind
+    paid, kept = network()
+    where = {"a": "AS", "d": "EU"}.get
+    for sol, left, covered in ((20_000, 0.9, 2), (40_000, 0.6, 1)):
+        doc = earnings.build(paid, kept, 0.8, earnings.given(rows(sol)), where)
+        assert {r[0]: r[-1] for r in doc["rows"]} == {"a": left, "b": None, "c": None, "d": 6.45}
+        assert doc["foundation"] == {"validators": 2, "covered": 2, "covered_without": covered, "by_continent": {
+            "AS": {"validators": 1, "covered": 1, "covered_without": covered - 1}, "EU": {"validators": 1, "covered": 1, "covered_without": 1}}}
+    assert earnings.build(paid, kept)["foundation"] is None
+
+
 def test_only_epochs_that_both_sides_know():
     paid, kept = network()
     doc = earnings.build(paid, [(1099, kept[0][1]), *kept, (1110, kept[0][1])])                                # the chain has nothing about 1099 and 1110
@@ -87,21 +101,22 @@ def test_from_the_files_to_the_record(tmp_path):
     (tmp_path / "series").mkdir()
     (tmp_path / "watch").mkdir()
     (tmp_path / "series" / "paid.json").write_text(json.dumps(many))
-    row = lambda v: {"vote_account_pubkey": v, "activated_stake": 80_000, "stake_pools": {"JITO": 500}, "vote_credits": 1, "leader_slots": 100, "blocks_produced": 100, "total_block_rewards_after_burn": 1.0, "mev_earned": 0}
+    row = lambda v: {"vote_account_pubkey": v, "activated_stake": 80_000, "stake_pools": {"JITO": 500, "FOUNDATION": 60_000}, "vote_credits": 1, "leader_slots": 100, "blocks_produced": 100, "total_block_rewards_after_burn": 1.0, "mev_earned": 0}
     for e, _ in kept:
         assert source_watch.stake_sources.save(tmp_path / "stake_sources", e, [row(v) for v in many])
     w = source_watch.SourceWatch(tmp_path, threading.Event())
-    assert w.earned(w.have())["meta"]["ticket_sol"] == 0.8
+    assert w.earned(w.have(), {})["meta"]["ticket_sol"] == 0.8
     (tmp_path / "watch" / "mainnet-beta_tickets.json").write_text(json.dumps({"price": 500_000_000}))
-    doc = w.earned(w.have())
-    assert doc["meta"]["ticket_sol"] == 0.5 and doc["rows"][0][-1] == 0.5
+    doc = w.earned(w.have(), {"v1": [(1000, 1110, ("Host 1", "JP", "Tokyo"))]})
+    assert doc["meta"]["ticket_sol"] == 0.5 and dict(zip(doc["fields"], doc["rows"][0]))["net_sol"] == 0.5
+    assert doc["foundation"] == {"validators": 320, "covered": 320, "covered_without": 0, "by_continent": {"AS": {"validators": 1, "covered": 1, "covered_without": 0}}}
     os.makedirs(tmp_path / "epochs" / "mainnet-beta")
     (tmp_path / "epochs" / "mainnet-beta" / "earnings.json").write_text(json.dumps(doc))
     a = solana_analyzer.SolanaNetworkAnalyzer.__new__(solana_analyzer.SolanaNetworkAnalyzer)
     a.data_dir, a.cluster, a.current_epoch, a.earnings = str(tmp_path), "mainnet-beta", 1111, None
     a.records = [SimpleNamespace(is_validator=True, vote_account=v, earnings=None) for v in ("v1", "unknown")]
     a._attach_earnings()
-    assert a.records[0].earnings == {"epochs": 10, "slots": 100, "commission_sol": 0, "blocks_sol": 1.0, "others_sol": 0, "tips_sol": 0, "net_sol": 0.5} and a.records[1].earnings is None
+    assert a.records[0].earnings == {"epochs": 10, "slots": 100, "commission_sol": 0, "blocks_sol": 1.0, "others_sol": 0, "tips_sol": 0, "net_sol": 0.5, "without_foundation_sol": 0.25} and a.records[1].earnings is None
     assert a.earnings["covered"] == 320 and a.earnings["to_epoch"] == 1109 and "rows" not in a.earnings
     a.current_epoch, a.earnings = 1120, None                                                                  # figures of ten days ago say nothing about today
     a._attach_earnings()

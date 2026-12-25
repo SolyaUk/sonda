@@ -3824,7 +3824,7 @@ class SolanaNetworkAnalyzer:
             rows = {row[0]: dict(zip(doc["fields"], row)) for row in doc["rows"]}
             for r in self.records:
                 row = rows.get(r.vote_account) if r.is_validator else None
-                r.earnings = {k: row[k] for k in ("epochs", "slots", "commission_sol", "blocks_sol", "others_sol", "tips_sol", "net_sol")} if row else None
+                r.earnings = {k: row[k] for k in ("epochs", "slots", "commission_sol", "blocks_sol", "others_sol", "tips_sol", "net_sol", "without_foundation_sol")} if row else None
             self.earnings = {**{k: doc["meta"][k] for k in ("from_epoch", "to_epoch", "epochs", "ticket_sol")}, **{k: x for k, x in doc.items() if k not in ("meta", "fields", "rows")}}
         except FileNotFoundError:
             return
