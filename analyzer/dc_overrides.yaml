@@ -1172,6 +1172,312 @@
   display_name: "Qupra"
   website: "https://www.qupra.nl"
 
+# ----------------------------------------------------------------------------
+# Added 2026-12-25: names for people instead of the names of the registries
+# ----------------------------------------------------------------------------
+
+# as-name LAMBDANET-AS, the former LambdaNet
+"AS13237":
+  display_name: "euNetworks"
+  website: "https://eunetworks.com"
+  tags: ["transit"]
+
+# Digital Frankfurt GmbH, as-name DIGITAL-REALTY-DE
+"AS48152":
+  display_name: "Digital Realty"
+  website: "https://www.digitalrealty.com"
+
+"AS138997":
+  display_name: "Eons Data"
+  website: "https://eons.cloud"
+
+# Telecom Italia Sparkle
+"AS8244":
+  display_name: "Sparkle"
+  website: "https://www.tisparkle.com"
+  tags: ["transit"]
+
+# Telecom Italia
+"AS3269":
+  display_name: "TIM"
+  website: "https://www.tim.it"
+  tags: ["isp"]
+
+"AS4755":
+  display_name: "Tata Communications"
+  website: "https://www.tatacommunications.com"
+  tags: ["transit"]
+
+# Bharti Airtel, as-name BBIL-AP
+"AS9498":
+  display_name: "Airtel"
+  website: "https://www.airtel.in"
+  tags: ["isp"]
+
+"AS16135":
+  display_name: "Turkcell"
+  website: "https://www.turkcell.com.tr"
+  tags: ["isp"]
+
+# as-name TELLCOM-AS
+"AS34984":
+  display_name: "Superonline"
+  website: "https://www.superonline.net"
+  tags: ["isp"]
+
+"AS208783":
+  display_name: "Avelacom"
+  website: "https://avelacom.com"
+
+"AS202053":
+  display_name: "UpCloud"
+  website: "https://upcloud.com"
+
+# as-name ZEN-ECN
+"AS21859":
+  display_name: "Zenlayer"
+  website: "https://www.zenlayer.com"
+
+# as-name CDNEXT, see the other network of DataCamp
+"AS212238":
+  display_name: "DataCamp"
+  website: "https://www.datacamp.co.uk"
+
+"AS49544":
+  display_name: "i3D.net"
+  website: "https://www.i3d.net"
+
+"AS5769":
+  display_name: "Videotron"
+  website: "https://videotron.com"
+  tags: ["isp"]
+
+"AS31898":
+  display_name: "Oracle"
+  website: "https://www.oracle.com"
+
+"AS62240":
+  display_name: "Clouvider"
+  website: "https://www.clouvider.com"
+
+"AS63023":
+  display_name: "GTHost"
+  website: "https://gthost.com"
+
+# the former Linode
+"AS63949":
+  display_name: "Akamai"
+  website: "https://www.akamai.com"
+
+"AS36352":
+  display_name: "HostPapa"
+  website: "https://www.hostpapa.com"
+
+"AS398465":
+  display_name: "Rackdog"
+  website: "https://rackdog.com"
+
+"AS50131":
+  display_name: "Spartan Host"
+  website: "https://spartanhost.org"
+
+"AS58212":
+  display_name: "dataforest"
+  website: "https://dataforest.net"
+
+"AS43350":
+  display_name: "NForce"
+  website: "https://www.nforce.com"
+
+"AS14315":
+  display_name: "1GServers"
+  website: "https://1gservers.com"
+
+# Secured Servers LLC
+"AS20454":
+  display_name: "phoenixNAP"
+  website: "https://phoenixnap.com"
+
+"AS199524":
+  display_name: "Gcore"
+  website: "https://gcore.com"
+
+"AS212477":
+  display_name: "RoyaleHosting"
+  website: "https://royalehosting.net"
+
+"AS214036":
+  display_name: "UltaHost"
+  website: "https://ultahost.com"
+
+"AS47272":
+  display_name: "HYEHOST"
+  website: "https://hyehost.org"
+
+"AS213095":
+  display_name: "Exaion"
+  website: "https://exaion.com"
+
+"AS24961":
+  display_name: "myLoc"
+  website: "https://www.myloc.de"
+
+"AS56630":
+  display_name: "Melbicom"
+  website: "https://www.melbicom.net"
+
+"AS8849":
+  display_name: "Melbicom"
+  website: "https://www.melbicom.net"
+
+# the former Latisys
+"AS7226":
+  display_name: "DataBank"
+  website: "https://www.databank.com"
+
+"AS134351":
+  display_name: "Leaseweb"
+  website: "https://www.leaseweb.com"
+
+"AS205544":
+  display_name: "Leaseweb"
+  website: "https://www.leaseweb.com"
+
+"AS27411":
+  display_name: "Leaseweb"
+  website: "https://www.leaseweb.com"
+
+"AS394380":
+  display_name: "Leaseweb"
+  website: "https://www.leaseweb.com"
+
+"AS395954":
+  display_name: "Leaseweb"
+  website: "https://www.leaseweb.com"
+
+"AS21777":
+  display_name: "Massive Networks"
+  website: "https://massivenetworks.com"
+
+"AS398427":
+  display_name: "Markley"
+  website: "https://www.markleygroup.com"
+
+"AS39686":
+  display_name: "Eurofiber"
+  website: "https://www.eurofiber.com"
+  tags: ["transit"]
+
+"AS29208":
+  display_name: "Quantcom"
+  website: "https://www.quantcom.cz"
+
+"AS13030":
+  display_name: "Init7"
+  website: "https://www.init7.net"
+  tags: ["isp"]
+
+"AS3303":
+  display_name: "Swisscom"
+  website: "https://www.swisscom.ch"
+  tags: ["isp"]
+
+"AS1136":
+  display_name: "KPN"
+  website: "https://www.kpn.com"
+  tags: ["isp"]
+
+"AS15962":
+  display_name: "Orange Slovensko"
+  website: "https://www.orange.sk"
+  tags: ["isp"]
+
+"AS25454":
+  display_name: "Orange Moldova"
+  website: "https://www.orange.md"
+  tags: ["isp"]
+
+"AS4657":
+  display_name: "StarHub"
+  website: "https://www.starhub.com"
+  tags: ["isp"]
+
+"AS9506":
+  display_name: "Singtel"
+  website: "https://www.singtel.com"
+  tags: ["isp"]
+
+"AS45899":
+  display_name: "VNPT"
+  website: "https://vnpt.com.vn"
+  tags: ["isp"]
+
+"AS17676":
+  display_name: "SoftBank"
+  website: "https://www.softbank.jp"
+  tags: ["isp"]
+
+# the former LG DACOM
+"AS3786":
+  display_name: "LG Uplus"
+  website: "https://www.lguplus.com"
+  tags: ["isp"]
+
+# Hong Kong Broadband Network
+"AS10103":
+  display_name: "HKBN"
+  website: "https://www.hkbn.net"
+  tags: ["isp"]
+
+"AS22773":
+  display_name: "Cox"
+  website: "https://www.cox.com"
+  tags: ["isp"]
+
+"AS701":
+  display_name: "Verizon"
+  website: "https://www.verizon.com"
+  tags: ["isp"]
+
+# the former Frontier
+"AS5650":
+  display_name: "Verizon"
+  website: "https://www.verizon.com"
+  tags: ["isp"]
+
+# the former Level 3
+"AS3356":
+  display_name: "Lumen"
+  website: "https://www.lumen.com"
+  tags: ["transit"]
+
+# as-name Emirates Internet
+"AS5384":
+  display_name: "Etisalat"
+  website: "https://www.etisalat.ae"
+  tags: ["isp"]
+
+"AS57269":
+  display_name: "DIGI Spain"
+  website: "https://www.digimobil.es"
+  tags: ["isp"]
+
+"AS210278":
+  display_name: "Sky Italia"
+  website: "https://www.sky.it"
+  tags: ["isp"]
+
+# Moscow city telephone network
+"AS25513":
+  display_name: "MGTS"
+  website: "https://mgts.ru"
+  tags: ["isp"]
+
+"AS25229":
+  display_name: "Datagroup"
+  website: "https://www.datagroup.ua"
+  tags: ["isp"]
+
 # ============================================================================
 # ASN_CITY-LEVEL OVERRIDES (specific DC location, overrides ASN-level)
 # Use ONLY when a specific city has a different brand from the ASN owner
