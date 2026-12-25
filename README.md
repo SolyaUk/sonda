@@ -646,9 +646,9 @@ SONDA has snapshots of its own since epoch 961, 24 April 2026. `past.json` and `
 // One event is one epoch, about two days, in which the validators of a place lost votes together
 {
   "meta": { "from_epoch": 709, "to_epoch": 976, "from": "2024-12-09T00:39+00:00", "to": "2026-05-25T12:02+00:00", "status_pages": {} },
-  "events": [{ "epoch": 758, "from": "2025-03-17T23:58+00:00", "to": "2025-03-19T23:56+00:00", "provider": "Latitude.sh", "minutes_of_votes": 9.2,
-               "validators": 21, "of": 22, "stake_pct": 6.0,
-               "cities": [{ "city": "Frankfurt am Main", "country_code": "DE", "validators": 21, "of": 22, "minutes_of_votes": 9.2 }],
+  "events": [{ "epoch": 758, "from": "2025-03-17T23:58+00:00", "to": "2025-03-19T23:56+00:00", "provider": "Latitude.sh", "minutes_of_votes": 9.3,
+               "validators": 25, "of": 26, "stake_pct": 6.29,
+               "cities": [{ "city": "Frankfurt am Main", "country_code": "DE", "validators": 25, "of": 26, "minutes_of_votes": 9.3 }],
                "announced": { "title": "Frankfurt - Core Layer Maintenance", "kind": "maintenance", "from": "2025-03-17T23:00+00:00", "to": "2025-03-18T05:00+00:00",
                               "url": "https://status.latitude.sh/incidents/v27t45mwzf8f" }, "votes": [] }],
   "places": [{ "provider": "Latitude.sh", "country_code": "US", "city": "Ashburn", "days": 532, "events": 4, "minutes_of_votes": 57 }]

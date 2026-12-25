@@ -10,8 +10,9 @@ which nobody can ping any more. The first step that knows the answer wins, after
   only site    by its own list the provider has data centers in one city of that country only: only_city in
                dc_overrides.yaml. Databases like to name the town where somebody has registered the addresses
 
-A block can move to another data center in the course of time. So for the past the neighbours of today count only
-within the country that the databases named at that time, or when that is a country of mailboxes.
+An address or a whole block can move to another data center in the course of time: 64.130.50.125 stood in London in
+April 2026 and in Frankfurt in December. So for a server of the past what ping has proven since counts only within the
+country that the databases named at that time, or when that is a country of mailboxes.
 """
 
 from collections import Counter, defaultdict
@@ -55,12 +56,14 @@ class Places:
         """(latitude, longitude): the center of the metro, or where the first proven address there stands."""
         return next((at for name, at, _ in self.metros.centers.get(country, ()) if name == metro), None) or self.spots.get((country, metro))
 
-    def then(self, address, provider, country, metro, blind=False):
-        """(country, metro) of an address of the past that the databases of that time put into this country and metro.
-        blind: without what is proven about the address itself, to see how good the rest is."""
-        if address in self.proven and not blind:
-            return self.proven[address]
-        near = self.neighbours(address)
-        if near and (near[0] == country or country in MAILBOXES):
-            return near[:2]
+    def then(self, address, provider, country, metro, same_server=False, blind=False):
+        """(country, metro) of a server of the past that the databases of that time put into this country and metro.
+        same_server: it is the one that has answered to ping since. blind: without what is proven about the address itself,
+        to see how good the rest is."""
+        own, near = None if blind else self.proven.get(address), self.neighbours(address)
+        if own and same_server:
+            return own
+        for place in (own, near and near[:2]):
+            if place and (place[0] == country or country in MAILBOXES):
+                return place
         return country, self.only.get((provider, country), metro)

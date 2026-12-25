@@ -14,7 +14,8 @@ for the whole time; the results are kept in past/ and epochs.py publishes them:
   past/versions.json.gz    how much of the stake ran which release (release_history.py)
   past/addresses.json.gz   the addresses of the first month of our own snapshots, which had none (epochs.py)
 
-How an address becomes a place:
+A validator at the address at which our own snapshots know it is the same server, so it stands where they say, and with
+the same provider: networks change their owners and names. How any other address becomes a place:
   provider   the network that announced it in that month (iptoasn.com, public domain), under the name that SONDA uses
              for this network today
   country,   what our own snapshots say about the same address, or about its /24 when all known addresses there are in
@@ -27,7 +28,7 @@ before. Whoever is back at the very same address within a week or so has not mov
 provider changed the addresses for a while, as TeraSwitch did for 18 validators from 18 to 26 January 2026.
 
 How good it is, measured by --check on the epochs that SONDA has seen itself, without what it knows about the address
-in question: the provider is right for 99.4 to 100% of the stake, the country for 95 to 99.7%, the city for 92 to 96%.
+in question: the provider is right for 99.3 to 100% of the stake, the country for 98.1 to 99.7%, the city for 96.6 to 98%.
 
 Who is missing: vote accounts that were closed cannot be found any more. The program also wrote down the rank of
 every validator by stake, so the gaps between the ranks say how many are missing and about how much stake they had
@@ -265,13 +266,14 @@ class Places:
         """own: Cluster of epochs.py, our own snapshots. Until 25 May 2026 they have no addresses, table has them.
         proven: Places of proven_places.py"""
         self.names, self.networks, self.tables, self.proven = names, networks, tables, proven
-        self.known, self.near = {}, defaultdict(Counter)
+        self.known, self.near, self.servers = {}, defaultdict(Counter), {}
         for epoch, rows in zip(own.epochs, own.rows):
             for vote, r in rows.items():
                 around = [getattr(table.get(vote, {}).get(e), "address", None) for e in (epoch - 1, epoch, epoch + 1)]
                 address = socket.inet_aton(r.ip) if r.ip else around[1] if len(set(around)) == 1 else None
                 if address and r.place:
-                    self.known[address] = r.place
+                    self.known.setdefault(address, r.place)          # the first word: the address can have moved since
+                    self.servers.setdefault((vote, address), r.place)
         for address, place in self.known.items():
             self.near[address[:3]][place] += 1
 
@@ -328,7 +330,8 @@ class Past(epochs.Cluster):
             when, rows, unsure = month(starts[epoch]), {}, sum(e.stake for e in here.values() if e.client == BAM and NOT_BAM[0] <= e.version <= NOT_BAM[1])
             for vote, e in here.items():
                 address = socket.inet_ntoa(e.address) if e.address else None
-                rows[vote] = epochs.Row(None, address, places.of(e.address, when, blind) if e.address else None, 100 * e.stake / found,
+                place = (not blind and places.servers.get((vote, e.address)) or places.of(e.address, when, blind)) if e.address else None
+                rows[vote] = epochs.Row(None, address, place, 100 * e.stake / found,
                                         analyzer.CLIENT_ID_BY_CODE.get(e.client, "Unknown"), False, e.commission, e.mev)
             if unsure > 0.02 * found:
                 self.unsure.append(epoch)

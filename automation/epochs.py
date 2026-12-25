@@ -22,9 +22,10 @@ With --archive it also keeps the last full snapshot of a finished epoch, for goo
 What counts as a move:
   * the place is provider + country + city, a city with its suburbs is one place (metros.yaml);
   * the address must have changed. The same address in another place means that a database
-    or a measurement has corrected itself: one place is used for all the time that the address
-    was in use, the first of these that is known: proven by ping, proven for its neighbours, the
-    only site of the provider in that country (proven_places.py), the last word of the databases;
+    or a measurement has corrected itself: one validator at one address is one server, and one
+    place is used for all of its time, the first of these that is known: proven by ping, proven
+    for its neighbours, the only site of the provider in that country (proven_places.py), the
+    last word of the databases about this server;
   * at least SETTLED epochs in the new place and in the old one. A validator that is back
     within AWAY epochs was not moved but switched to its spare server.
 
@@ -125,6 +126,7 @@ HALTS_SINCE = "2026-04-24"        # the first snapshot
 ALPENGLOW = {"mainnet-beta": 1064}           # from this epoch votes are paid in another way, see validator_series.py
 PLACES_DAYS, PLACES_MIN_DAYS = 90, 30      # steadiness of a place: over how long, and who has been there long enough to be asked
 FRANKFURT = 50.116, 8.684                  # center of the circles of half_km
+PINGED_SINCE = "2026-12-23"                # who was still there on that day has answered to ping, or could have
 
 Row = namedtuple("Row", "identity ip place stake client delinquent commission mev")
 
@@ -211,26 +213,28 @@ class Cluster:
             self.epochs.append(epoch); self.dates.append(ts); self.snaps.append(json.loads(raw))
         log, now, first = address_log(conn, cluster)
         self.rows = []                        # per epoch: {vote: Row}, stake in % of all
-        known = {}                            # address -> place, the last word wins
         for epoch, ts, snap in zip(self.epochs, self.dates, self.snaps):
             rows = {}
             for v in snap["validator_locations"]:
                 place = names.place(v)
                 ip = (v.get("ip") or address_at(log, now, first, v["id"], ts)
                       or next((x for a, b, x in (before or {}).get(v["vote"], ()) if a <= epoch <= b), None)) if place else None
-                if ip:
-                    known[ip] = place
-                    if v.get("measured"):
-                        places.add(ip, *place[1:])
+                if ip and v.get("measured"):
+                    places.add(ip, *place[1:])
                 if v["vote"] and (v["vote"] not in rows or rows[v["vote"]].place is None):
                     rows[v["vote"]] = Row(v["id"], ip, place, v["stake_pct"] or 0, client_name(v["client"], ts), bool(v.get("delinquent")),
                                           v.get("commission"), v.get("mev_commission"))
             self.rows.append(rows)
-        for rows in self.rows:
+        servers = defaultdict(list)           # (validator, address): positions of the epochs; without an address every epoch for itself
+        for i, rows in enumerate(self.rows):
             for vote, r in rows.items():
                 if r.place:
-                    provider, country, metro = known.get(r.ip, r.place)
-                    rows[vote] = r._replace(place=(provider, *places.then(r.ip, provider, country, metro)))
+                    servers[vote, r.ip or i].append(i)
+        for (vote, _), at in servers.items():
+            last = self.rows[at[-1]][vote]
+            here = last.place[0], *places.then(last.ip, *last.place, at[-1] == len(self.rows) - 1 or self.dates[at[-1]] >= PINGED_SINCE)
+            for i in at:
+                self.rows[i][vote] = self.rows[i][vote]._replace(place=here)
         self.settle()
 
     def settle(self):
