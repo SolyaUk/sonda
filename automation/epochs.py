@@ -10,6 +10,7 @@ every epoch, since April 2026; ip_changes, node_changes) and writes for one clus
                                             every place with its coordinates (cities.json)
   <data_dir>/epochs/<cluster>/record.json   time offline and changes of commission; the analyzer puts the
                                             short form of it on every validator
+  <data_dir>/epochs/mainnet-beta/departures.json   when validators left a provider in a hurry, see departures.py
   <data_dir>/epochs/<cluster>/outages.json  moments when many validators of one provider went dark together,
                                             and how steady every place is
   <data_dir>/epochs/mainnet-beta/week.json  what has changed in the last seven days, and in every week since
@@ -101,6 +102,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "analyzer"))
 import after_move
 import datasets
+import departures
 import endpoint_history
 import proven_places
 import provider_series
@@ -538,6 +540,26 @@ def own_words(event, said):
     return None
 
 
+def said_by(data_dir):
+    """{provider: {id: notice}} of all time, with what notices_by_hand.json knows better, see provider_notices.py"""
+    seen = series_upload.remembered(Path(data_dir) / "notices" / "seen.json")
+    by_hand = json.loads((Path(__file__).resolve().parent / "notices_by_hand.json").read_text(encoding="utf-8"))
+    return {provider: {i: {**n, **{k: v for k, v in (by_hand.get(i) or {}).items() if k in n}} for i, n in rows.items()} for provider, rows in seen.items()}
+
+
+def in_a_hurry(conn, cluster, names, seen):
+    """(departures.json, the operators that move together: for network_events.py, never published), see departures.py"""
+    snapshots = [(ts, s["validator_locations"]) for ts, s in zip(cluster.dates, cluster.snaps)]
+    events, operators = departures.history(*departures.of_database(conn, cluster.cluster, names, snapshots))
+    at, by_hand = (lambda text: datetime.fromisoformat(text).timestamp()), notices()["notices"]
+    for e in events:
+        said = [n for n in [*(seen.get(e["provider"]) or {}).values(), *(n for n in by_hand if n["provider"] == e["provider"])]
+                if n["kind"] == "incident" and at(n["from"]) - 2 * 3600 <= e["end"] and (not n["to"] or at(n["to"]) >= e["start"])]
+        first = min(said, key=lambda n: abs(at(n["from"]) - e["start"]), default=None)
+        e["notice"] = first and {k: first[k] for k in ("title", "from", "to", "url")}
+    return {"meta": cluster.meta(), "events": sorted(events, key=lambda e: -e["start"])}, operators.as_json()
+
+
 def halts(cluster, data_dir):
     """[halts, the newest first], [times of a new genesis]."""
     past = json.loads((Path(__file__).resolve().parent / "halts_past.json").read_text()).get(cluster) or {"halts": [], "genesis": []}
@@ -952,9 +974,13 @@ def main():
         mine = (config.get("clusters") or {}).get(args.cluster) or {}
         chain = read_chain(out / "commissions.json", list(cluster.rows[-1]), mine.get("rpc_urls") or [mine.get("rpc_url")], validator_age)
     up = Uptime(conn, cluster)
-    record, outages = cluster.record(up, chain), common_outages(cluster, up, series_upload.remembered(Path(paths["data_dir"]) / "notices" / "seen.json"))
+    seen = said_by(paths["data_dir"])
+    record, outages = cluster.record(up, chain), common_outages(cluster, up, seen)
     docs = {"trends.json": trends, "moves.json": moves, "record.json": record, "outages.json": outages,
             "halts.json": {"meta": cluster.meta(), **halts(args.cluster, paths["data_dir"])}}
+    if args.cluster == "mainnet-beta":
+        docs["departures.json"], together = in_a_hurry(conn, cluster, names, seen)
+        save(out / "operators.json", together)                    # who moves together: for our own counting only
     for name, doc in docs.items():
         save(out / name, doc)
     logger.info(f"{args.cluster}: epochs {cluster.epochs[0]}..{cluster.epochs[-1]}, {len(moves['moves'])} moves, {len(outages['events'])} common outages, shared fate {trends['lines']['shared_fate'][-1]}%")

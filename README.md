@@ -283,6 +283,14 @@ Planned work can take a validator down as surely as an accident, and it is publi
 
 The operator of a validator finds work of the first kind in its feed (`feeds/{vote account}.xml`) up to two weeks before, and every provider has a calendar to subscribe to, for example [`calendar/providers/teraswitch.ics`](https://data.sonda.network/calendar/providers/teraswitch.ics). Next to a common outage stands what the provider wrote about it. The method: [`automation/provider_notices.py`](automation/provider_notices.py).
 
+### When they leave in a hurry
+
+On 7 December 2026 somebody broke into Latitude.sh, where 102 validators with 15.1% of Solana's stake stood. Within one hour of that evening twelve of them, run by a handful of operators, took 8.8% of all stake to other providers; by the next morning twenty had gone, with 10.2%. Four hours after the rule below would have spoken, the provider asked its customers to change their passwords. The chain did not notice any of it.
+
+SONDA sees every address every minute, so it can tell such an hour from the many others: validators go to a spare server and back for every new release, and one operator moves eighteen of them at once. The rule asks for at least 2% of all stake within an hour, three operators, two destinations, hardly anybody who arrives, and no wave through the whole network. Played over seven months and 27,000 changes of an address it speaks up twice: when TeraSwitch was down on 12 August, and on this evening, at 21:22 UTC. From now on the [public channel](https://t.me/sonda_network_events) hears of it within a minute.
+
+`epochs/mainnet-beta/departures.json` has both, minute by minute: how many stood there, how many went where, how many were back a day later. The method: [`automation/departures.py`](automation/departures.py).
+
 ### How old a figure may be
 
 An outside source can stop without an error: it keeps answering, with the figures of last month. One score did that for 59 epochs before anybody noticed. So every source is judged in every snapshot, by the epoch of its figures where it names one, otherwise by the last time that the value of any validator changed. `metrics.sources` in `network_summary.json` has the result:
@@ -334,6 +342,7 @@ sonda/
 │   ├── past_outages.py             When a whole place lost votes together before SONDA watched, from vote credits
 │   ├── past/                       The results of these three, of after_move.py, survival.py and what_followed.py
 │   ├── announced.json              What providers said about outages before December 2026, by hand
+│   ├── departures.py               When validators leave a provider in a hurry
 │   ├── endpoint_history.py         When block engines, BAM nodes and entrypoints did not answer
 │   ├── validator_logos.py          Our own copies of the logos that validators publish
 │   ├── link_cards.py               The picture that a link to a validator or a provider shows in a messenger
@@ -767,6 +776,7 @@ data.sonda.network/
 │   │   ├── releases.json            ~30 KB, mainnet only: how fast every release was taken, readiness for every feature gate
 │   │   ├── outages.json             ~50 KB, common outages of a provider, steadiness of every place
 │   │   ├── past_outages.json        ~60 KB, the same from December 2024 to May 2026, from vote credits (mainnet)
+│   │   ├── departures.json          ~5 KB, mainnet only: the hours in which validators left a provider in a hurry, minute by minute
 │   │   ├── stake_sources.json       ~20 KB, mainnet only: stake of the Foundation, of all pools together and of all others since May 2024
 │   │   ├── after_foundation.json    ~60 KB, mainnet only: what became of the validators that the Foundation has left
 │   │   ├── closed_accounts.json     Mainnet only: vote accounts that had stake once and are closed today, to complete the past

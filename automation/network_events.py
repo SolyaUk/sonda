@@ -15,6 +15,9 @@ On the same seven months these rules give some 170 messages, and one per epoch:
               with other software, it was an upgrade by their operator, and the second message says that
   offline     the share of stake that does not vote has reached 5, 10, 20 or 40% (20 or 40% on the test clusters);
               from 20% on blocks need a second round of votes to be final, from 40% they cannot be final
+  leaving     validators leave a provider in a hurry, see departures.py: on seven months of history that was so twice, at
+              TeraSwitch when it was down in August and at Latitude.sh four hours before it told its customers that
+              somebody had broken in. One message when it begins, one when it is over: who went where, who came back
   endpoint    a block engine, BAM node, relayer, entrypoint or public RPC has not answered for ten minutes (half
               an hour on the test clusters); all that fails at one provider together is one message
   gate        a new rule of the protocol opens with the next epoch: how much of the stake is ready for it
@@ -35,6 +38,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from urllib.parse import urlencode
 
+import departures
 import endpoint_history
 from provider_series import slug
 
@@ -223,6 +227,47 @@ def places(memory, ts, rows, cluster=MAINNET):
                 text += "\n" + esc(both([f"{p[2]} {n} of {there[p]}" for p, n in cities.most_common()], 5)) + "."
             out.append(f"{text}\nWe see that they went dark together, not why.\n\n{link('All about this provider', '/datacenter/', provider=slug(provider), cluster=cluster)}")
     memory["ended"] = {p: t for p, t in (memory.get("ended") or {}).items() if ts - t <= DAY}
+    return out
+
+
+def leaving(memory, ts, rows, operators):
+    """rows: {identity: (provider, per cent of stake)} of everybody who votes and has a place, operators: departures.Operators, or None"""
+    at, moves, running, out = memory.setdefault("at", {}), memory.setdefault("moves", []), memory.setdefault("open", {}), []
+    for who, (provider, share) in rows.items():
+        if at.get(who) not in (None, provider):
+            moves.append([ts, who, at[who], provider, share])
+        at[who] = provider
+    for who in [w for w in at if w not in rows and ts - memory.setdefault("seen", {}).get(w, ts) > DAY]:
+        del at[who]
+    memory["seen"] = {who: memory.get("seen", {}).get(who, ts) for who in at if who not in rows}         # who is off keeps the place for a day
+    moves[:] = [m for m in moves if m[0] >= ts - departures.HOUR]
+    there = lambda provider: [share for p, share in rows.values() if p == provider]
+
+    def ways(places):
+        return esc(both([f"{p} {n}" for p, n in Counter(places).most_common()], 5))
+
+    for provider, event in list(running.items()):
+        for when, who, old, new, share in moves:
+            if when == ts and old == provider:
+                event["gone"][who], event["last"] = [new, share], ts
+        if ts - event["last"] > departures.QUIET_S or ts - event["noticed"] > departures.LONGEST_S:
+            del running[provider]
+            away = {who: to for who, to in event["gone"].items() if at.get(who, to[0]) != provider}
+            page = link("All about this provider", "/datacenter/", provider=slug(provider), cluster=MAINNET)
+            if 2 * len(away) < len(event["gone"]):
+                out.append(f"🟢 *{esc(provider)}: most of the validators that left are back*\n\n{len(event['gone'])} had gone since {clock(event['start'])}, {len(away)} of them are still elsewhere.\n\n{page}")
+            else:
+                left, share = len(there(provider)), sum(there(provider))
+                out.append(f"🚚 *{esc(provider)}: {len(away)} validators have left*\n\nFrom {clock(event['start'])} to {clock(event['last'])} they took {pct(sum(x for _, x in away.values()))} of all stake elsewhere: "
+                           f"{ways(p for p, _ in away.values())}. {left} validators with {pct(share)} are still there.\n\n{page}")
+    for provider in {m[2] for m in moves if m[0] == ts} - set(running):
+        gone = departures.judge(moves, ts, provider, operators or departures.Operators())
+        if not gone:
+            continue
+        mine = [m for m in moves if m[1] in gone]
+        running[provider] = {"start": min(m[0] for m in mine if m[2] == provider), "noticed": ts, "last": ts, "gone": {m[1]: [gone[m[1]], m[4]] for m in mine}}
+        out.append(f"🚚 *Validators are leaving {esc(provider)}*\n\nSince {clock(running[provider]['start'])} {len(gone)} of them with {pct(sum(x for _, x in running[provider]['gone'].values()))} of all stake have gone to other "
+                   f"providers: {ways(gone.values())}.\nWe see that they went, not why.\n\n{link('What the provider says', '/datacenter/', provider=slug(provider), cluster=MAINNET)}")
     return out
 
 
@@ -458,7 +503,7 @@ class NetworkEvents:
 
     def __init__(self, path, send, tell, firedancer=()):
         self.path, self.send, self.tell, self.firedancer, self.lock = str(path), send, tell, firedancer, threading.Lock()
-        self.saved = 0
+        self.saved, self.learned = 0, (None, None)
         try:
             with open(self.path, encoding="utf-8") as f:
                 self.memory = json.load(f)
@@ -488,6 +533,7 @@ class NetworkEvents:
         if validators and chain.get("status") in ("live", "degraded") and not chain.get("snapshot_rpc_stale"):
             if cluster == MAINNET:
                 out += places(own("places"), ts, {r["vote_account"]: (bool(r.get("delinquent")), home(r), r.get("stake_percentage") or 0, r.get("version")) for r in validators})
+                out += leaving(own("leaving"), ts, {r["identity_pubkey"]: (home(r)[0], r.get("stake_percentage") or 0) for r in validators if home(r) and r.get("identity_pubkey") and not r.get("delinquent")}, self.operators())
             known, who = own("known"), Counter()                  # a node that is off for a while is no longer in gossip, and has no place then
             for r in validators:
                 if home(r):
@@ -509,6 +555,14 @@ class NetworkEvents:
         if rows:
             out += endpoints(own("endpoints"), ts, cluster, rows)
         return out
+
+    def operators(self):
+        """Who moves together, from the file that epochs.py writes once an epoch."""
+        path = os.path.join(os.path.dirname(self.path), "epochs", MAINNET, "operators.json")
+        stamp = os.path.getmtime(path) if os.path.exists(path) else None
+        if stamp != self.learned[0]:
+            self.learned = stamp, departures.load(path)
+        return self.learned[1]
 
     def address(self, text, ts):
         """(who gets it, the text): the channel, and beyond the limit of a day nobody but the private bot, once."""
