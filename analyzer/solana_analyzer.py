@@ -1,7 +1,19 @@
 #!/usr/bin/env python3
 """
-Solana Network Decentralization Analyzer v3.22
+Solana Network Decentralization Analyzer v3.23
 ==============================================
+Changes in v3.23.0 (2026-12-25):
+- A node that does not answer to ping takes the place that is proven for its
+  neighbours in the same /24, or the only site that its provider has in the
+  country (proven_places.py). geolocation.basis says what a location rests on:
+  ping, neighbours, only_site or databases; geolocation.neighbours how many
+  proven neighbours there are; metrics.validators.location_check.basis how many
+  validators and how much stake stand on each.
+- Ogden and Salt Lake City are one place: 52 km, ping cannot tell them apart.
+- record.rewards {kept_pct, earned_pct, apy_pct, epochs} and metrics.rewards, on
+  mainnet: what of the inflation rewards that a stake could have earned in the
+  last 30 epochs has reached the stakers, and what that gives in a year.
+
 Changes in v3.22.1 (2026-12-25):
 - Client numbers 17 to 19 have names: FireYuca, AgaveYuca and MithrilYuca, asked
   for in the shared registry this month. The first one runs on mainnet already.
@@ -807,6 +819,7 @@ class NodeInfo:
     uptime: Optional[Dict] = None                    # v3.16: time offline (epochs.py)
     commission_record: Optional[Dict] = None         # v3.16: when the commission was raised (epochs.py)
     ticket: Optional[Dict] = None                    # v3.19: what is left for admission tickets (ticket_watch.py)
+    rewards: Optional[Dict] = None                   # v3.23: what of the inflation rewards reaches the stakers (validator_series.py)
     upgrades: Optional[Dict] = None                  # v3.21: for how many of the next activations its software is ready (upgrades.py)
     checks: Optional[Dict] = None                    # v3.16: see CHECK_LIMITS
     testnet_pubkey: Optional[str] = None
@@ -1196,6 +1209,7 @@ POOL_DUST_SOL = 1.5                      # v3.13 step 6: up to this much a pool 
 WATCH_DIR = "watch"
 WATCH_MAX_AGE_S = 1800                   # older than this: the watch is not running, publish nothing
 TICKETS_LOW = 2                          # v3.19: so many tickets left, or fewer, and nobody adds money: running out
+REWARDS_MAX_EPOCHS = 4                   # v3.23: rewards.json that ends longer ago than this says nothing about now
 TOP_UP = 50_000_000                      # lamports; smaller sums that come to a vote account are not a top-up
 VOTES_MIN_POSSIBLE = 500                 # no percentage of missed votes over fewer votes than this
 FINALITY_MIN_SAMPLES = 100               # no share in finalization over fewer samples than this
@@ -2244,6 +2258,7 @@ class SolanaNetworkAnalyzer:
         self.gate_epochs = None                  # v3.21: {gate: the epoch in which it was opened, None = it waits}
         self.votes_doc = None                    # v3.13 step 7: vote_watch.py file of this cluster
         self.tickets_doc = None                  # v3.19: ticket_watch.py file of this cluster
+        self.rewards_doc = None                  # v3.23: series/rewards.json, mainnet
         self.jito_check = None                   # v3.20: the rules of the Jito steward applied by us (mainnet)
         self.records: List[NodeInfo] = []
         self.all_ips: Set[str] = set()
@@ -2319,6 +2334,7 @@ class SolanaNetworkAnalyzer:
         self._attach_pool_ranks()    # v3.13 step 3: pools_cache.json, non-critical
         self._attach_votes()         # v3.13 step 7: watch/<cluster>_votes.json, non-critical
         self._attach_tickets()       # v3.19: watch/<cluster>_tickets.json, non-critical
+        self._attach_rewards()       # v3.23: series/rewards.json, non-critical
         self._attach_record()        # v3.16: epochs/<cluster>/record.json, non-critical
         self._settle_mev_commission()  # v3.19: epochs/mainnet-beta/commissions.json, non-critical
         self._attach_logos()         # v3.17: validator_logos/index.json, non-critical
@@ -3747,6 +3763,42 @@ class SolanaNetworkAnalyzer:
                 r.ticket = ticket_of(r.vote_account, doc)
                 n += r.ticket is not None
         logger.info(f"✅ Tickets: {n} validators, {doc['price'] / 1e9:g} SOL in epoch {max(map(int, doc['epochs']))}")
+
+    def _attach_rewards(self):
+        """v3.23: record.rewards {kept_pct, earned_pct, apy_pct, epochs} from series/rewards.json, see staker_rewards() in
+        validator_series.py: what of all the inflation rewards that this stake could have earned has reached the stakers."""
+        if self.cluster != "mainnet-beta" or not self.data_dir or not self.current_epoch:
+            return
+        path = os.path.join(self.data_dir, "series", "rewards.json")
+        try:
+            with open(path) as f:
+                doc = json.load(f)
+            if self.current_epoch - doc["to_epoch"] > REWARDS_MAX_EPOCHS:
+                logger.warning(f"⚠️  Rewards: {path} ends in epoch {doc['to_epoch']}, not published"); return
+            for r in self.records:
+                row = doc["validators"].get(r.vote_account) if r.is_validator else None
+                r.rewards = dict(zip(("kept_pct", "earned_pct", "apy_pct", "epochs"), row)) if row else None
+            self.rewards_doc = doc
+        except FileNotFoundError:
+            return
+        except Exception as e:
+            logger.warning(f"⚠️  Rewards: {path} is unreadable ({type(e).__name__})")
+
+    def _rewards_metrics(self, records):
+        """v3.23: metrics.rewards. Who keeps a commission of 100% is private or pays its customers itself, so it is counted apart."""
+        doc, rows = self.rewards_doc, [r for r in records if r.rewards and r.stake_percentage]
+        if not doc or not rows:
+            return None
+        keeps_all = lambda r: r.rewards["kept_pct"] == 0 and r.rewards["earned_pct"] > 0
+        private, public = [r for r in rows if keeps_all(r)], [r for r in rows if not keeps_all(r)]
+        if not public:
+            return None
+        stake = sum(r.stake_percentage for r in public)
+        return {**{k: doc[k] for k in ("from_epoch", "to_epoch", "epochs", "epoch_days", "possible_apy_pct")},
+                "validators": len(public), "median_kept_pct": round(statistics.median(r.rewards["kept_pct"] for r in public), 2),
+                "median_apy_pct": round(statistics.median(r.rewards["apy_pct"] for r in public), 2),
+                "stake_kept_pct": round(sum(r.rewards["kept_pct"] * r.stake_percentage for r in public) / stake, 2),
+                "keep_everything": {"validators": len(private), "stake_pct": round(sum(r.stake_percentage for r in private), 2)}}
 
     def _tickets_metrics(self, records):
         """v3.19: metrics.tickets."""
@@ -5273,6 +5325,7 @@ class SolanaNetworkAnalyzer:
             "sources": self.sources,   # v3.18 (null on clusters without outside sources of their own)
             "votes": self._vote_metrics(all_val),  # v3.13 step 7 (every cluster; null while vote_watch.py is not running)
             "tickets": self._tickets_metrics(all_val),  # v3.19 (every cluster; null while ticket_watch.py is not running)
+            "rewards": self._rewards_metrics(all_val),  # v3.23 (mainnet, null elsewhere)
             "upgrades": self.upgrades,             # v3.21 (every cluster; null while upgrades.py has not run)
             "post_quantum": self._pq_metrics(),    # v3.13 step 7 (null without version 2 transactions)
             "doublezero": dz_metrics,
@@ -5799,6 +5852,7 @@ class SolanaNetworkAnalyzer:
                 "uptime": rec.uptime,                                    # v3.16
                 "commission_record": rec.commission_record,              # v3.16
                 "ticket": rec.ticket,                                    # v3.19
+                "rewards": rec.rewards,                                  # v3.23
                 "upgrades": rec.upgrades,                                # v3.21
                 "checks": rec.checks,                                    # v3.16
                 "mev_commission": rec.mev_commission,

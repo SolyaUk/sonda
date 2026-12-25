@@ -17,6 +17,9 @@ performance_pct, 100 = everything that could be earned by voting:
 - from epoch 1064 (Alpenglow): inflation rewards for votes and blocks, as a share of what the stake
   and the leader slots of the validator could have earned, the rule of the Jito stake pool, see
   steward_rules.votes_ratios.
+
+rewards.json, for the analyzer (record.rewards): what of the inflation rewards has reached the stakers of
+every validator in the last 30 finished epochs, see staker_rewards().
 """
 
 import gzip
@@ -35,7 +38,8 @@ logger = logging.getLogger("pools_fetch")
 
 PREFIX = "epochs/mainnet-beta/series/"
 FORMAT = 1
-METHOD = 2                                # with another number everything is made again at once, not at the next epoch
+METHOD = 3                                # with another number everything is made again at once, not at the next epoch
+REWARDS_EPOCHS, REWARDS_MIN = 30, 3       # about a month; fewer than three epochs say nothing
 FIRST_SNAPSHOT = 961                      # the first epoch of our own snapshots, see provider_series.py
 STAKE = struct.Struct("<QH118x")          # the first number of an entry, active stake, and its epoch
 
@@ -132,6 +136,32 @@ def build(raws, cluster, migration, epoch, kept=None):
     return docs, axis
 
 
+def staker_rewards(docs, cluster, migration):
+    """What reached the stakers in the last REWARDS_EPOCHS finished epochs. For every validator [kept, earned, APY, epochs]:
+    earned = performance_pct, kept = what the commission left of it. Both are averages over the epochs, so a commission that
+    went up for one epoch counts for one. The APY is what `kept` gives in a year at the yield of these epochs, added to the
+    stake every epoch. Inflation only: MEV gave the stakers less than 0.1% a year in December 2026."""
+    network, starts = chain.read_cluster(cluster), epoch_starts(cluster)
+    good = lambda x: x not in (0, chain.NONE64)
+    paid = {e: rewards / network[e - 1][0] for e, (_, rewards) in network.items()
+            if e > migration and good(rewards) and e - 1 in network and good(network[e - 1][0]) and e in starts and e + 1 in starts}
+    epochs = sorted(paid)[-REWARDS_EPOCHS:]
+    if len(epochs) < REWARDS_MIN:
+        return None
+    days = sum(starts[e + 1] - starts[e] for e in epochs) / 86400 / len(epochs)
+    each, times = sum(paid[e] for e in epochs) / len(epochs), 365.25 / days
+    apy = lambda kept: number(100 * ((1 + each * kept / 100) ** times - 1))
+    out = {}
+    for vote, d in docs.items():
+        rows = [(d["performance_pct"][e - d["from_epoch"]], d["commission_pct"][e - d["from_epoch"]]) for e in epochs if d["from_epoch"] <= e <= d["to_epoch"]]
+        rows = [(p, c) for p, c in rows if p is not None and c is not None]
+        if len(rows) >= REWARDS_MIN:
+            kept = sum(p * (100 - c) / 100 for p, c in rows) / len(rows)
+            out[vote] = [number(kept), number(sum(p for p, _ in rows) / len(rows)), apy(kept), len(rows)]
+    return {"from_epoch": epochs[0], "to_epoch": epochs[-1], "epochs": len(epochs), "epoch_days": round(days, 3),
+            "possible_apy_pct": apy(100), "validators": out}
+
+
 def stays_before():
     """{vote: [[first epoch, last epoch or null, provider, country, city], ...]}, null = was still there in our first snapshot."""
     with gzip.open(Path(__file__).with_name("past") / "stays.json.gz", "rt") as f:
@@ -174,6 +204,9 @@ def publish(raws, cluster, migration, epoch, config):
         part.replace(store)
     earned = {vote: [max(FIRST_SNAPSHOT, d["from_epoch"]), d["performance_pct"][max(0, FIRST_SNAPSHOT - d["from_epoch"]):]] for vote, d in docs.items()}
     (path.parent / "performance.json").write_text(json.dumps(earned, separators=(",", ":")))
+    rewards = staker_rewards(docs, cluster, migration)
+    if rewards:
+        (path.parent / "rewards.json").write_text(json.dumps(rewards, separators=(",", ":")))
     stays = stays_before()
     sent, failed = series_upload.send({**{vote: {**doc, "stays": stays.get(vote, [])} for vote, doc in docs.items()}, "axis": axis}, PREFIX, path, config)
     logger.info(f"series: {sent} of {len(docs) + 1} files, epochs {axis['from_epoch']}..{axis['to_epoch']}"
