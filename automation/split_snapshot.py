@@ -45,13 +45,16 @@ INFRASTRUCTURE_ROLES = {
 # cards.json: one row per vote account, the largest stake first, instead of 2.7 MB of records
 CARD_FIELDS = ("vote", "identity", "name", "logo_v", "city", "country_code", "provider", "stake_sol", "stake_rank",
                "stake_pct", "delinquent", "commission_pct", "mev_commission_pct", "shared_fate_pct", "online_90d_pct",
-               "missed_votes_pct", "checks_passed", "checks_failed", "ticket_epochs", "metro", "upgrades_missed", "kept_pct", "apy_pct")
+               "missed_votes_pct", "checks_passed", "checks_failed", "ticket_epochs", "metro", "upgrades_missed", "kept_pct", "apy_pct",
+               "commission_next_pct", "commission_from_epoch", "net_sol")
 
 
 def cards(validators, meta):
     """logo_v: the logo is assets/validators/<vote>.png?v=<logo_v>, null = there is none. metro: the city together
     with its suburbs, see metros.yaml. upgrades_missed: for how many of the next activations its software is not ready.
-    kept_pct: what of the possible inflation rewards reaches the stakers, apy_pct: what that gives them in a year."""
+    kept_pct: what of the possible inflation rewards reaches the stakers, apy_pct: what that gives them in a year.
+    commission_next_pct, commission_from_epoch: a commission that has been announced and the first epoch whose rewards pay it.
+    net_sol: what an epoch brings to the operator less the admission ticket."""
     rows = []
     for r in validators:
         if not r.get("vote_account"):
@@ -67,6 +70,7 @@ def cards(validators, meta):
             (r.get("shared_fate") or {}).get("pct"), (r.get("uptime") or {}).get("online_90d_pct"),
             last.get("missed_own_pct"), checks.get("passed"), checks.get("failed"), (r.get("ticket") or {}).get("epochs"), geo.get("metro"),
             len(up["misses"]) if up else None, (r.get("rewards") or {}).get("kept_pct"), (r.get("rewards") or {}).get("apy_pct"),
+            (r.get("commission_ahead") or {}).get("to_pct"), (r.get("commission_ahead") or {}).get("from_epoch"), (r.get("earnings") or {}).get("net_sol"),
         ])
     rows.sort(key=lambda x: (-x[7], x[0]))
     for i, row in enumerate(rows, 1):
