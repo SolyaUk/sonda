@@ -1,0 +1,55 @@
+"""What the public channel is told: when something begins and when it is over, and nothing in between."""
+
+import network_events
+
+FRANKFURT, TOKYO = ("Example Host", "DE", "Frankfurt am Main"), ("Another Host", "JP", "Tokyo")
+BEGIN = 1_790_000_000
+
+
+def watch(dark_at, minutes=60):
+    """Ten validators in Frankfurt and ten in Tokyo, looked at once a minute. dark_at(validator, minute) -> does it not vote? Returns [(minute, message)]"""
+    memory, said = {}, []
+    for minute in range(minutes):
+        rows = {f"v{i}": (dark_at(i, minute), FRANKFURT if i < 10 else TOKYO, 0.5, "4.5.2") for i in range(20)}
+        said += [(minute, text) for text in network_events.places(memory, BEGIN + 60 * minute, rows)]
+    return said
+
+
+def test_a_place_that_goes_dark_is_told_about_twice():
+    first, second = watch(lambda i, minute: i < 8 and 10 <= minute < 30)
+    assert first[0] - 10 <= 5 and "Example Host, Frankfurt am Main: 8 of 10 validators went dark together" in first[1]
+    assert "4.0% of all stake" in first[1] and "not why" in first[1]                     # SONDA sees that, and does not blame anybody
+    assert second[0] - 30 <= 3 and "the validators are back" in second[1] and "off for 20 minutes" in second[1]
+
+
+def test_one_validator_or_a_short_restart_is_no_news():
+    assert watch(lambda i, minute: i == 3 and minute >= 10) == []
+    assert watch(lambda i, minute: i < 8 and minute == 10) == []
+
+
+def test_restarts_one_after_another_are_no_outage():
+    assert watch(lambda i, minute: i < 10 and minute in (10 + 5 * i, 11 + 5 * i), minutes=80) == []
+
+
+def test_when_everybody_is_dark_it_is_not_the_fault_of_a_place():
+    assert watch(lambda i, minute: minute >= 10) == []
+
+
+def test_what_was_dark_when_we_began_to_look_is_no_news():
+    assert watch(lambda i, minute: i < 8 and minute < 30) == []
+
+
+def test_a_halt_has_a_beginning_and_an_end():
+    memory, chain = {}, {"status": "halted", "halted_since": "2026-12-25T10:00:00+00:00"}
+    start = 1_798_192_800                                                                # the same moment
+    assert network_events.halt(memory, start + 120, "testnet", chain) == []              # it may be over in a moment
+    stopped, = network_events.halt(memory, start + 660, "testnet", chain)
+    assert "Testnet has stopped" in stopped and "10:00 UTC" in stopped
+    assert network_events.halt(memory, start + 1200, "testnet", chain) == []
+    again, = network_events.halt(memory, start + 3600, "testnet", {"status": "live"})
+    assert "Testnet makes blocks again" in again and "60 minutes" in again
+
+
+def test_numbers_and_names_in_words():
+    assert [network_events.span(s) for s in (20, 60, 600, 6000, 7200, 260000)] == ["1 minute", "1 minute", "10 minutes", "1 h 40 min", "2 hours", "3 days"]
+    assert network_events.both(["A"]) == "A" and network_events.both("ABC") == "A, B and C" and network_events.both("ABCDEFG") == "A, B, C and 4 more"

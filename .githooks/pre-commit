@@ -39,7 +39,7 @@ fi
 
 if echo "$STAGED_CONTENT" | grep -qE '[0-9]{8,}:AA[A-Za-z0-9_-]{30,}'; then
     echo "❌ COMMIT BLOCKED: Telegram bot token pattern detected in staged changes"
-    echo "  Tokens look like '8695998396:AAHscgI1KzFE...' — remove or use placeholder"
+    echo "  Tokens look like '123456789:AA...' — remove or use placeholder"
     exit 1
 fi
 

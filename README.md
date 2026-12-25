@@ -5,6 +5,7 @@
 > Network analytics and tactical infrastructure intelligence for Solana validator operators.
 
 [![Status](https://img.shields.io/badge/status-live-brightgreen)]()
+[![Tests](https://github.com/SolyaUk/sonda/actions/workflows/tests.yml/badge.svg)](https://github.com/SolyaUk/sonda/actions/workflows/tests.yml)
 [![Python](https://img.shields.io/badge/python-3.10+-blue)]()
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -281,6 +282,9 @@ sonda/
 │   ├── sonda-logrotate             Log rotation config
 │   └── README.md                   Installation and troubleshooting
 │
+├── tests/                          What SONDA says, checked against small networks where the answer is known
+├── requirements.txt                Python packages
+├── .github/workflows/tests.yml     Runs the tests on every push
 ├── .githooks/pre-commit            Blocks accidental secret commits
 ├── .gitignore                      Protects config.yaml with real keys
 ├── LICENSE                         MIT
@@ -378,7 +382,7 @@ For a single one-off scan of any cluster:
 ```bash
 git clone https://github.com/SolyaUk/sonda.git
 cd sonda
-pip install requests pyyaml boto3 pillow
+pip install -r requirements.txt
 
 # Mainnet scan
 python3 analyzer/solana_analyzer.py \
@@ -828,6 +832,7 @@ A move needs a new address, a new provider or city, and at least two epochs in b
 | systemd service | Live | 4 workers, auto-restart, daily log rotation |
 | Cloudflare R2 publishing | Live | data.sonda.network, public read |
 | Telegram notifications | Live | [SONDA Network Events](https://t.me/sonda_network_events): outages of hosts, halts, new rules, one message per epoch; debug bot (private) |
+| Tests | On every push | [`tests/`](tests), Python 3.10 and 3.13 |
 | Public dashboard | Live | [sonda.network](https://sonda.network), all 4 clusters: validators, hosting providers, history, outages, endpoints, where to run a node, the Jito stake pool |
 
 ---
@@ -842,7 +847,7 @@ The same steps as on [sonda.network](https://sonda.network/#roadmap).
 
 **Every validator and datacenter, May to December 2026. Done.** Lists with filters and a page for every [validator](https://sonda.network/validators) and every [provider](https://sonda.network/datacenters), shared fate, votes and finality, the [methodology](https://sonda.network/methodology).
 
-**History, since December 2026. In progress.** Where the stake was since [May 2024](https://sonda.network/history), moves of validators, [outages](https://sonda.network/outages) of places since December 2024, [availability of endpoints](https://sonda.network/endpoints), [where to run a node](https://sonda.network/where), every provider epoch by epoch. Next: pages for the next upgrades of the network and for joining a cluster; their data is public already (`metrics.upgrades`, `snapshots.json`). Further: the years from 2021 to May 2024, as far as a source for them can be found.
+**History, since December 2026. In progress.** Where the stake was since [May 2024](https://sonda.network/history), moves of validators, [outages](https://sonda.network/outages) of places since December 2024, [availability of endpoints](https://sonda.network/endpoints), [where to run a node](https://sonda.network/where), every provider epoch by epoch, the [next upgrades](https://sonda.network/upgrades/) of the network and who is ready for them. Next: a page on how to join a cluster; its data is public already (`snapshots.json`). Further: the years from 2021 to May 2024, as far as a source for them can be found.
 
 **Open data, since December 2026. In progress.** Everything the pipeline counts is public as files, every page with numbers can be taken as [Markdown](https://sonda.network/datacenters.md), JSON or CSV, and there is a [card](https://sonda.network/embed) for other sites. Next: a public API, credits for tools built on SONDA.
 
@@ -865,6 +870,15 @@ Operator Twitter: [@SolyaOS](https://x.com/SolyaOS)
 ## Contributing
 
 SONDA is open source under MIT. Contributions welcome via pull requests. For larger changes, open an issue first to discuss the approach.
+
+The tests need no server, no keys and no internet, and take a few seconds:
+
+```bash
+pip install -r requirements.txt pytest
+python3 -m pytest
+```
+
+They are made-up networks in which the right answer is known: a node in Tokyo that every database puts in Frankfurt, a validator that misses nine votes, a place that goes dark. If you change how something is counted, add the case that made you change it.
 
 When working with the codebase, note the security model: `automation/config.yaml` contains live API keys and is gitignored. The `.githooks/pre-commit` hook blocks accidental commits of this file and detects obvious secret patterns. Enable hooks after cloning:
 
