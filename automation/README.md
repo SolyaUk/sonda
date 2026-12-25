@@ -34,7 +34,8 @@ output, uploads to R2, sends Telegram alerts.
   the shred version changes, that is when the cluster was restarted.
 
 - **`source_watch.py`** - how much of the stake of mainnet the Foundation and the pools gave. The analyzer
-  keeps the figures of Trillium for every epoch that ends, in `sonda_data/stake_sources/`; this
+  keeps the figures of Trillium for every epoch that ends, in `sonda_data/stake_sources/`, also
+  what the blocks of every validator brought; this
   thread fetches the epochs that are missing, one request every four minutes, about eleven hours
   the first time, and publishes `stake_sources.json` and `after_foundation.json` in `epochs/mainnet-beta/`.
 
@@ -77,6 +78,9 @@ python3 snapshot_watch.py --config config.yaml --cluster testnet
   event in `outages.json`. **`provider_series.py`** adds a small file for every hosting
   provider, epoch by epoch, and **`series_upload.py`** sends only what has changed. **`release_history.py`** (mainnet)
   adds `releases.json`: how fast the stake moves to a new release and how ready it was for every feature gate.
+- **`after_move.py`** - used by `validator_series.py` once an epoch, mainnet. What every validator earned
+  by voting before and after each of its moves, and those that stayed for comparison, into `after_move.json`
+  and `after_move_cases.json` in `epochs/mainnet-beta/`. The moves until 13 December 2026 (epoch 1113) are in `past/`.
 - **`pools_fetch.py`** - every 30 minutes, mainnet. Ranks, funded places and stake of
   Jito, xSHIN, SOL Strategies, JPool and JagPool into `pools_cache.json`. What a pool keeps
   on chain is read from the chain: the scores and shares of Jito come from the

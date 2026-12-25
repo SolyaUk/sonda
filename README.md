@@ -141,6 +141,20 @@ What one decision has given to a validator, one decision can take away. And a va
 
 Per validator `stake_sources`, for the network `metrics.stake_sources`, epoch by epoch since May 2024 `epochs/mainnet-beta/stake_sources.json` and `after_foundation.json`. The method: [`analyzer/stake_sources.py`](analyzer/stake_sources.py), [`automation/source_watch.py`](automation/source_watch.py).
 
+### What a move costs
+
+Does a validator earn less when it leaves Frankfurt? Every move is an experiment: the same validator, another place. For each one on mainnet since May 2024 SONDA compares what the validator earned by voting in the ten epochs before and in the ten after, always against the middle validator of the same epoch, and does the same with those that stayed where they were.
+
+| As of 25 December 2026 | Cases | Change in the middle, points of 100 | Half of them lie between |
+|---|---|---|---|
+| Validators that moved | 3,872 | 0.00 | -0.03 and +0.03 |
+| of these, those that left Europe | 555 | 0.00 | -0.04 and +0.02 |
+| Validators that stayed | 16,624 windows | 0.00 | -0.02 and +0.01 |
+
+So for the votes the place makes no difference. Validators that did badly before are counted apart: 86% of those that moved did much better afterwards, 57% of those that stayed. The move itself cost 13 minutes of votes in the middle in 2024 and less than half a minute in 2026.
+
+The summary is `epochs/mainnet-beta/after_move.json`, also by the way they went, by country, by city and by the rules of voting that were in force; all moves are in `after_move_cases.json`, and those of one validator in `after_moves` of its file in `series/`. The method: [`automation/after_move.py`](automation/after_move.py).
+
 ### Infrastructure Intelligence
 
 | Source | Data |
@@ -231,7 +245,7 @@ sonda/
 │   ├── release_history.py          How fast the stake moves to a new release, how ready it was for every feature
 │   ├── past_from_chain.py          Where validators stood from May 2024 to April 2026, rebuilt once from the chain
 │   ├── past_outages.py             When a whole place lost votes together before SONDA watched, from vote credits
-│   ├── past/                       The results of these two
+│   ├── past/                       The results of these two, and the moves of that time (after_move.py)
 │   ├── announced.json              What providers said about outages on their status pages, by hand
 │   ├── endpoint_history.py         When block engines, BAM nodes and entrypoints did not answer
 │   ├── validator_logos.py          Our own copies of the logos that validators publish
@@ -249,6 +263,7 @@ sonda/
 │   ├── source_watch.py             How much of the stake the Foundation and the pools gave since May 2024
 │   ├── pools_fetch.py              Stake pool ranks and on-chain pool stake
 │   ├── validator_series.py         Stake and performance of every validator, epoch by epoch, from the chain
+│   ├── after_move.py               What validators earned before and after every move since May 2024
 │   ├── series_upload.py            Many small files to R2, only those that have changed
 │   ├── steward_rules.py            Rules of the Jito stake pool, repeated from the chain
 │   ├── outage_from_credits.py      An outage counted from vote credits, for the time before SONDA saw it
@@ -617,6 +632,8 @@ data.sonda.network/
 │   │   ├── past_outages.json        ~60 KB, the same from December 2024 to May 2026, from vote credits (mainnet)
 │   │   ├── stake_sources.json       ~20 KB, mainnet only: stake of the Foundation, of all pools together and of all others since May 2024
 │   │   ├── after_foundation.json    ~60 KB, mainnet only: what became of the validators that the Foundation has left
+│   │   ├── after_move.json          ~15 KB, mainnet only: what validators earned before and after they moved, and those who stayed
+│   │   ├── after_move_cases.json    ~340 KB, mainnet only: every single move since May 2024
 │   │   ├── halts.json               Times when the cluster made no blocks, since April 2026
 │   │   ├── endpoints.json           ~35 KB, availability of public endpoints by day, and their outages
 │   │   ├── series/{vote}.json       ~10 KB, stake, performance, commissions and places of a validator since May 2024
@@ -733,6 +750,20 @@ SONDA has snapshots of its own since epoch 961, 24 April 2026. `past.json` and `
 
 The figures in these two examples are made up. "Together" are validators that did not vote any more by the next record after the Foundation had left: which of the two came first cannot be told, so they are not part of the shares.
 
+```json
+// after_move.json, mainnet only: the change of performance_pct against the middle validator, ten epochs after a move minus ten before
+{
+  "moved": { "cases": 3872, "median": 0.0, "p10": -0.095, "p25": -0.03, "p75": 0.025, "p90": 0.095, "much_worse_pct": 4.1, "much_better_pct": 1.7 },
+  "stayed": { "cases": 16624, "median": 0.0, "p10": -0.095, "p25": -0.02, "p75": 0.005, "p90": 0.035, "much_worse_pct": 3.6, "much_better_pct": 1.0 },
+  // the same for left_europe, came_to_europe, inside_europe, to_continent, by_way, to_country, to_city, by_rules
+  "had_a_problem": { "moved": { "cases": 338, "median": 1.355 }, "stayed": { "cases": 693, "median": 0.63 } },
+  // how many percent of the changes lie below -1, from -1 to -0.5 and so on
+  "bins": [-1, -0.5, -0.2, -0.1, -0.05, -0.02, 0.02, 0.05, 0.1, 0.2, 0.5, 1], "shape": { "moved": [1.4, 2.7, 2.4, 3.3, 5.3, 12.4, 43.5, 12.0, 7.1, 4.6, 3.7, 0.6, 1.1] },
+  // what the move itself cost, in minutes without votes
+  "minutes": { "moved": { "cases": 3867, "median": 1.1, "p75": 12.7, "p90": 80.6, "under_1_pct": 49.4 }, "by_year": [{ "year": 2026, "cases": 940, "median": 0.3 }] }
+}
+```
+
 Every endpoint is asked once a minute from one server: a TCP connection, an HTTPS request, or, for the BAM nodes of mainnet, the list that BAM publishes. An outage is at least two failed checks in a row, given as start and minutes. Checks in which half of all endpoints fail at once say something about our server and do not count. Services on UDP do not answer such questions and are not listed. The method: [`automation/endpoint_history.py`](automation/endpoint_history.py).
 
 ```json
@@ -740,7 +771,9 @@ Every endpoint is asked once a minute from one server: a TCP connection, an HTTP
 { "vote": "HwcVgFSg...", "from_epoch": 612, "to_epoch": 1123, "stake_sol": [33184, 33252], "performance_pct": [95.75, 95.85],
   "commission_pct": [7, 7], "mev_commission_pct": [100, 100],
   // where it stood before our own snapshots, first and last epoch; null = still there when they began, moves.json goes on
-  "stays": [[802, 804, "Edgevana", "DE", "Frankfurt am Main"], [805, null, "Edgevana", "BR", "São Paulo"]] }
+  "stays": [[802, 804, "Edgevana", "DE", "Frankfurt am Main"], [805, null, "Edgevana", "BR", "São Paulo"]],
+  // every move: the epoch, the distance to the middle validator before and after, minutes of votes that it cost
+  "after_moves": [[1045, 0.02, 0.0, 1.2]] }
 
 // series/axis.json: when every epoch began, and the validator in the middle to compare with
 { "from_epoch": 612, "to_epoch": 1123, "alpenglow_from_epoch": 1064, "starts": [1715085038, 1715282153], "validators": [300, 301],

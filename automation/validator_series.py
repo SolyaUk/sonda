@@ -4,7 +4,8 @@ validator_series.py - what the chain remembers about every validator, epoch by e
 
 Mainnet only, used by pools_fetch.py, which reads these accounts once an epoch anyway. Results:
   epochs/mainnet-beta/series/<vote>.json   stake, performance and commissions of one validator, and where it stood
-                                           before our own snapshots: "stays", see past_from_chain.py
+                                           before our own snapshots: "stays", see past_from_chain.py; what it
+                                           earned before and after every move: "after_moves", see after_move.py
   epochs/mainnet-beta/series/axis.json     dates of the epochs and the network to compare with
 
 The source is the validator history program of Jito: one account per validator with its last 512
@@ -30,6 +31,7 @@ import struct
 from datetime import datetime, timezone
 from pathlib import Path
 
+import after_move
 import series_upload
 import steward_rules as chain
 import validator_age
@@ -170,6 +172,15 @@ def stays_before():
     return {vote: [[a, b, *places[k]] for a, b, k in stays] for vote, stays in d["stays"].items()}
 
 
+def moves(docs, axis, migration, config):
+    """{vote: [[epoch, before, after, minutes], ...]}, and the two files about all moves, see after_move.py."""
+    try:
+        return after_move.publish(docs, axis, migration, config)
+    except Exception as e:
+        logger.warning(f"series: nothing about moves ({type(e).__name__})")
+        return {}
+
+
 def memory(config):
     """The file that remembers what has been uploaded."""
     return Path(config["paths"]["data_dir"]) / "series" / "uploaded.json"
@@ -207,8 +218,8 @@ def publish(raws, cluster, migration, epoch, config):
     rewards = staker_rewards(docs, cluster, migration)
     if rewards:
         (path.parent / "rewards.json").write_text(json.dumps(rewards, separators=(",", ":")))
-    stays = stays_before()
-    sent, failed = series_upload.send({**{vote: {**doc, "stays": stays.get(vote, [])} for vote, doc in docs.items()}, "axis": axis},
-                                      PREFIX, path, config)
+    stays, moved = stays_before(), moves({**kept["docs"], **docs}, axis, migration, config)
+    more = lambda vote: {"stays": stays.get(vote, []), "after_moves": moved.get(vote, [])}
+    sent, failed = series_upload.send({**{vote: {**doc, **more(vote)} for vote, doc in docs.items()}, "axis": axis}, PREFIX, path, config)
     logger.info(f"series: {sent} of {len(docs) + 1} files, epochs {axis['from_epoch']}..{axis['to_epoch']}"
                 + (f", {len(failed)} not uploaded ({failed[0]})" if failed else ""))

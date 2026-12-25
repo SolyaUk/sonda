@@ -5,6 +5,7 @@ source_watch.py - how much of the stake of mainnet the Foundation and the pools 
 Trillium keeps for every finished epoch since May 2024 how much of the stake of each validator came from the Solana
 Foundation and from the stake pools (see analyzer/stake_sources.py for how this is read). One file per epoch is kept in
 <data_dir>/stake_sources/<epoch>.json.gz with the labels as they came, so that better names can also be given to the past.
+In the same files are the blocks of every validator and what they brought: fees, tips, compute units.
 
 The analyzer writes the file of the epoch that has just ended, from the list that it reads anyway. This watch asks for
 what is missing: every epoch since DENSE_FROM, every EVERY-th one before, one request every four minutes, the latest

@@ -159,14 +159,31 @@ SETTLED = 2                      # records in a row without it, then the validat
 OWN = ((0, 1_000), (1_000, 10_000), (10_000, 25_000), (25_000, 50_000), (50_000, 100_000), (100_000, None))
 INDEPENDENT = 50_000             # SOL without the Foundation: from here on it calls a validator not dependent (its case study, January 2026)
 AFTER = {"30d": 30, "90d": 90, "365d": 365}
+# from the same rows, so that nobody has to be asked twice: the blocks of a validator and what they brought, under the names
+# of Trillium. SOL of the whole epoch, milliseconds, millions of compute units; what an epoch does not have is null
+BLOCKS = ("leader_slots", "blocks_produced", "total_block_rewards_after_burn", "total_priority_fees", "validator_signature_fees", "mev_earned", "total_jito_tips",
+          "gravity_payments", "total_rakurai_tips", "landx_fees", "bam_preconf_fees", "avg_cu_per_block", "avg_user_tx_per_block", "slot_duration_mean",
+          "shred_span_mean_ms", "votor_notar_latency_ms", "votor_finalize_latency_ms", "votor_finalize_ratio", "mean_vote_latency")
+
+
+def of_blocks(row):
+    """[the figures of BLOCKS], None for a validator without a leader slot. Some numbers come as texts."""
+    def number(key):
+        try:
+            x = round(float(row.get(key)) / (1e6 if key == "avg_cu_per_block" else 1), 4)
+            return int(x) if x == int(x) else x
+        except (TypeError, ValueError, OverflowError):
+            return None
+    return [number(k) for k in BLOCKS] if row.get("leader_slots") else None
 
 
 def keep(rows):
-    """What we keep of the rows of one epoch: {vote: [stake, 1 when it voted, {label: SOL}]}. Validators without votes are
-    not on the list of Trillium before Alpenglow, since then they have empty fields."""
+    """What we keep of the rows of one epoch: {vote: [stake, 1 when it voted, {label: SOL}, of_blocks() or nothing]}. Validators
+    without votes are not on the list of Trillium before Alpenglow, since then they have empty fields."""
     votes = lambda r: any(r.get(k) for k in ("vote_credits", "votor_votes_cast", "votes_cast"))
     known = any(votes(r) for r in rows)
-    return {r["vote_account_pubkey"]: [round(r["activated_stake"]), int(votes(r) or not known), {k: round(v, 1) for k, v in r["stake_pools"].items() if v and v >= 1}]
+    return {r["vote_account_pubkey"]: [round(r["activated_stake"]), int(votes(r) or not known), {k: round(v, 1) for k, v in r["stake_pools"].items() if v and v >= 1},
+                                       *(x for x in [of_blocks(r)] if x)]
             for r in rows if r.get("vote_account_pubkey") and r.get("activated_stake") and isinstance(r.get("stake_pools"), dict)}
 
 
@@ -176,7 +193,7 @@ def save(folder, epoch, rows):
     kept, path = keep(rows), Path(folder) / f"{int(epoch)}.json.gz"
     if len(kept) < FEW or not any(x[2] for x in kept.values()):
         return False
-    body = gzip.compress(json.dumps({"epoch": int(epoch), "rows": kept}, separators=(",", ":"), sort_keys=True).encode(), 9, mtime=0)
+    body = gzip.compress(json.dumps({"epoch": int(epoch), "blocks": BLOCKS, "rows": kept}, separators=(",", ":"), sort_keys=True).encode(), 9, mtime=0)
     if not path.exists() or path.read_bytes() != body:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(f".{os.getpid()}.tmp")
@@ -209,7 +226,7 @@ class Past:
     def add(self, epoch, date, rows, places=None):
         """rows: what keep() has kept; places: {vote: (provider, country code)} in that epoch, to say where the Foundation puts its stake."""
         sums, count, half, weak, i, placed = Counter(), Counter(), 0, 0, len(self.epochs), []
-        for vote, (stake, voted, labels) in rows.items():        # stake counts wherever it lies, also with somebody who is off
+        for vote, (stake, voted, labels, *_) in rows.items():    # stake counts wherever it lies, also with somebody who is off
             if voted:
                 self.track.setdefault(vote, array("q")).extend((i, round(stake), round(sum(labels.get(x, 0) for x in GROUPS[FOUNDATION]))))
             known = of_row({"activated_stake": stake, "stake_pools": labels})
