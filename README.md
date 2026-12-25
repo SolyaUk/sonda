@@ -170,7 +170,7 @@ The result is `epochs/mainnet-beta/block_income.json`, by continent, country, ci
 
 Since Alpenglow every epoch costs a validator the admission ticket, 0.8 SOL in December 2026, however small its stake is. SONDA adds up what an epoch brings to the operator: the commission on inflation, as the chain has paid it, the fees of the blocks, what is paid beside the blocks, and the commission on Jito tips.
 
-In the ten epochs until 23 December 2026 nine of ten validators earned more than the ticket costs; by commission alone it would be fewer than half of them, the others live on their blocks. It takes about 62,000 SOL of stake to pay for the ticket without any commission, and about 39,000 with a commission of 5%. What a server costs is not in these numbers.
+In the ten epochs until 23 December 2026 nine of ten validators earned more than the ticket costs; by commission alone it would be fewer than half of them, the others live on their blocks. It takes about 62,000 SOL of stake to pay for the ticket without any commission, and about 39,000 with a commission of 5%. What a server costs is not in these numbers. `at_other_prices` says how many validators would earn a ticket that costs a quarter, half or twice as much, for the [discussion](https://github.com/solana-foundation/solana-improvement-documents/discussions/730) about its price.
 
 Per validator `earnings`, for the network `metrics.earnings`, and all of it in `epochs/mainnet-beta/earnings.json`. The method: [`automation/earnings.py`](automation/earnings.py).
 
@@ -603,7 +603,8 @@ What an epoch brings to the operator is in `earnings` of the validator (averages
 "earnings": { "epochs": 10, "slots": 154.8, "commission_sol": 0.0, "blocks_sol": 1.858, "others_sol": 0.059, "tips_sol": 0.0, "net_sol": 1.117 }
 
 { "from_epoch": 1114, "to_epoch": 1123, "epochs": 10, "ticket_sol": 0.8, "validators": 646, "covered": 581, "covered_by_commission_alone": 291,
-  "not_covered": { "validators": 65, "stake_pct": 0.47 }, "per_100k_sol": { "blocks_sol": 1.242, "others_sol": 0.05, "tips_sol": 0.36, "inflation_sol": 14.78 },
+  "not_covered": { "validators": 65, "stake_pct": 0.47 },
+  "at_other_prices": [{ "ticket_sol": 0.4, "covered": 611, "not_covered": 35, "not_covered_stake_pct": 0.07 }], "per_100k_sol": { "blocks_sol": 1.242, "others_sol": 0.05, "tips_sol": 0.36, "inflation_sol": 14.78 },
   "needed": [{ "commission_pct": 0, "stake_sol": 61900 }, { "commission_pct": 5, "stake_sol": 39400 }, { "commission_pct": 10, "stake_sol": 28900 }],
   "by_stake": [{ "from_sol": 0, "to_sol": 25000, "validators": 47, "covered": 11, "median_income_sol": 0.13, "median_net_sol": -0.67 }] }
 ```

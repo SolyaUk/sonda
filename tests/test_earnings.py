@@ -67,6 +67,7 @@ def test_the_summary():
     assert doc["meta"]["from_epoch"] == 1100 and doc["meta"]["epochs"] == 10 and doc["meta"]["ticket_sol"] == 0.8
     stake = 505_000 + 2 * 1_000 / 10                                                                          # the young one had stake as well
     assert abs(doc["per_100k_sol"]["blocks_sol"] - 1e5 * 5 / stake) < 0.001 and abs(doc["per_100k_sol"]["others_sol"] - 1e5 * 1 / stake) < 0.001
+    assert [(x["ticket_sol"], x["covered"], x["not_covered"]) for x in doc["at_other_prices"]] == [(0.2, 3, 1), (0.4, 2, 2), (0.8, 2, 2), (1.6, 1, 3)]
     need = {x["commission_pct"]: x["stake_sol"] for x in doc["needed"]}
     assert abs(need[0] - 0.8 / (6 / stake)) < 100 and need[0] > need[5] > need[10]
     assert [(b["from_sol"], b["validators"], b["covered"]) for b in doc["by_stake"] if b["validators"]] == [(0, 2, 0), (50_000, 1, 1), (250_000, 1, 1)]

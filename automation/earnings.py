@@ -31,6 +31,7 @@ KEEP = 16                        # epochs in paid.json: the figures of the block
 PRICE = 0.8                      # SOL, when nobody has seen the price of a ticket (ticket_watch.py)
 BANDS = (0, 25_000, 50_000, 100_000, 250_000, 1_000_000, None)
 RATES = (0, 5, 10)               # per cent: with how much stake does such a commission pay for the ticket
+OTHER = (0.25, 0.5, 1, 2)        # times the price of today: operators have asked for a cheaper ticket (discussion 730 of the SIMDs)
 FIELDS = ("vote", "epochs", "stake_sol", "slots", "commission_sol", "blocks_sol", "others_sol", "tips_sol", "net_sol")
 
 
@@ -77,7 +78,10 @@ def build(paid, kept, price=PRICE):
         for name, sol in zip(("blocks", "tips", "others"), block_income.network(each)[2:]):
             gross[name] += sol
     per_sol = {k: gross[k] / gross["stake"] for k in ("blocks", "others", "tips", "inflation")}
-    stake, enough = sum(r[2] for r in rows), [r for r in rows if r[-1] >= 0]
+    stake = sum(r[2] for r in rows)
+    pays = lambda at: [r for r in rows if r[-1] + price >= at]
+    share = lambda some: round(100 * (1 - sum(r[2] for r in some) / stake), 2)
+    enough = pays(price)
     middle = lambda xs: round(statistics.median(xs), 2) if xs else None
     bands = []
     for low, high in zip(BANDS, BANDS[1:]):
@@ -88,7 +92,8 @@ def build(paid, kept, price=PRICE):
     return {
         "meta": {"cluster": "mainnet-beta", "format": 1, "from_epoch": kept[0][0], "to_epoch": kept[-1][0], "epochs": len(kept), "ticket_sol": price, "sources": ["ValidatorHistory of Jito", "Trillium"]},
         "validators": len(rows), "covered": len(enough), "covered_by_commission_alone": sum(r[4] >= price for r in rows),
-        "not_covered": {"validators": len(rows) - len(enough), "stake_pct": round(100 * (1 - sum(r[2] for r in enough) / stake), 2)},
+        "not_covered": {"validators": len(rows) - len(enough), "stake_pct": share(enough)},
+        "at_other_prices": [{"ticket_sol": round(k * price, 3), "covered": len(pays(k * price)), "not_covered": len(rows) - len(pays(k * price)), "not_covered_stake_pct": share(pays(k * price))} for k in OTHER],
         "per_100k_sol": {f"{k}_sol": round(1e5 * x, 3) for k, x in per_sol.items()},
         "needed": [{"commission_pct": c, "stake_sol": round(price / (per_sol["blocks"] + per_sol["others"] + per_sol["inflation"] * c / 100), -2)} for c in RATES],
         "by_stake": bands, "fields": list(FIELDS),
