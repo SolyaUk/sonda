@@ -46,8 +46,13 @@ def test_a_newcomer():
 def test_commissions():
     record = {"a": {"commission": [[1002, 5, 0], [1005, 0, 7]], "mev_commission": [[1005, 10, 0]]}}
     assert story(record=record) == [
-        (1005, "commission", "Raised the commission from 0% to 7%"), (1005, "mev_commission", "Lowered the commission on MEV from 10% to 0%"),
-        (1002, "commission", "Lowered the commission from 5% to 0%")]
+        (1005, "commission", "Raised the commission from 0% to 7%, for the rewards of epoch 1007 and later"),
+        (1005, "mev_commission", "Lowered the commission on MEV from 10% to 0%"),
+        (1002, "commission", "Lowered the commission from 5% to 0%, for the rewards of epoch 1004 and later")]
+
+
+def test_before_june_2026_a_new_commission_counted_at_once():
+    assert timeline.commission([[989, 5, 0]], "commission") == [(989, "commission", "Lowered the commission from 5% to 0%")]
 
 
 def test_a_common_outage_is_told_once_and_a_blink_not_at_all():
@@ -117,7 +122,8 @@ def test_the_feed():
     assert doc["fields"] == ["date", "epoch", "kind", "text"] and doc["name"] == "Alice & Bob <3" and [e[2] for e in doc["events"]] == ["moved", "commission"]
     feed = ET.fromstring(timeline.feed(doc, DATES))
     entries = [(e.find(ATOM + "title").text, e.find(ATOM + "updated").text[:10]) for e in feed.findall(ATOM + "entry")]
-    assert entries == [("Moved from Host 1 in Frankfurt am Main to Host 2 in Tokyo", DATES[1009]), ("Lowered the commission from 5% to 0%", DATES[1008])]      # a move is known one epoch later
+    assert entries == [("Moved from Host 1 in Frankfurt am Main to Host 2 in Tokyo", DATES[1009]),                                  # both are known one epoch later
+                       ("Lowered the commission from 5% to 0%, for the rewards of epoch 1010 and later", DATES[1009])]
     assert feed.find(ATOM + "updated").text[:10] == DATES[1009] and feed.find(ATOM + "title").text.startswith("Alice & Bob <3")
 
 

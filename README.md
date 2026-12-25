@@ -127,9 +127,10 @@ A list sorted by stake or by a performance score puts exchanges and private node
 | **Shared fate** | The share of stake at the same provider or in the same country: everything that would go dark together with this validator. It has happened: in November 2022 one provider took over 20% of Solana's stake offline in a day. The number of the network is the average over stake. Stake given to a validator below the average lowers it, stake given to one above it raises it, exactly |
 | **Time offline** | Minutes and outages in the last 30 and 90 days and since May 2026, from snapshots taken every minute. Checked against vote credits on the chain over 52,000 pairs of validator and epoch |
 | **Record of commission** | When a validator raised its commission or its share of MEV, on mainnet from the chain for up to 512 epochs |
+| **Commission ahead** | Since June 2026 ([SIMD-0249](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0249-delay-commission-updates.md)) the rewards of an epoch are paid with the commission that stood on chain when the epoch before began. So a raise is there to be seen at least one full epoch before it costs anything, and stake that is deactivated in that time does not pay it. SONDA shows it within a minute |
 | **Checks** | Misses less than 1% of votes, at least 99.9% online in 90 days, does not hold its leader slots for too long, takes 10% or less, has a name. Each one is passed, failed, or left open when there is nothing to judge by |
 
-Published per validator (`shared_fate`, `uptime`, `commission_record`, `checks`), per cluster (`metrics.validators.decentralization.shared_fate`, `metrics.validators.checks`) and per epoch since April 2026 (`trends.json`), where every change of shared fate is split into three parts: validators that moved, stake that was delegated somewhere else, validators that came and left.
+Published per validator (`shared_fate`, `uptime`, `commission_record`, `commission_ahead`, `checks`), per cluster (`metrics.validators.decentralization.shared_fate`, `metrics.validators.checks`) and per epoch since April 2026 (`trends.json`), where every change of shared fate is split into three parts: validators that moved, stake that was delegated somewhere else, validators that came and left.
 
 ### Who delegates the stake
 
@@ -586,6 +587,16 @@ What reaches the people who stake is in `rewards` of every validator and in `met
 ```
 
 `earned_pct` is the share of the inflation rewards that the stake of the validator could have earned in the last 30 epochs, `kept_pct` what the commission of each epoch left of it, `apy_pct` what that gives in a year, added to the stake every epoch. Inflation only: MEV gave the stakers less than 0.1% a year in December 2026. All of it is read from the chain, and what the validators got adds up to 99.9% of what the network paid. Validators with a commission of 100% are private or pay their customers themselves, so they are counted apart in `keep_everything`. The method: `staker_rewards()` in [`automation/validator_series.py`](automation/validator_series.py).
+
+A change of the commission that does not count yet is in `commission_ahead` of the validator and in `metrics.commission_ahead` (mainnet):
+
+```json
+"commission_ahead": { "from_pct": 0, "to_pct": 95, "from_epoch": 1125, "pays": [0, 95, 95] }    // null for everybody else
+
+{ "epoch": 1124, "raises": { "validators": 2, "stake_pct": 0.41 }, "cuts": { "validators": 1, "stake_pct": 0.02 } }
+```
+
+`pays` is the commission on the rewards of this epoch, of the next one and of the one after it, `from_epoch` the first epoch whose rewards pay `to_pct`: stake that is deactivated before it begins does not pay it.
 
 In `metrics.upgrades`, `queue` is the official order, the gates that mainnet gets next come first; `next` is the cluster on which a gate is opened next, `waits` = it is on this chain already and opens with the next epoch. `later` has the gates that are in the code and in no queue yet. `calendar` gives the planned day and the day on which it happened.
 

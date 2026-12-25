@@ -11,6 +11,12 @@ Changes in v3.26.0 (2026-12-25):
   stake_sources.py).
 - geolocation.since and since_exact on every validator: the day on which it came
   to the place where it is now, on mainnet back to May 2024.
+- record.commission_ahead, on mainnet: {from_pct, to_pct, from_epoch, pays} of a
+  validator that has changed its commission and is not paid by it yet. Since
+  SIMD-0249 the rewards of an epoch are paid with the commission that stood on
+  chain when the epoch before began, so whoever delegates can see a raise at
+  least one full epoch before it costs anything. metrics.commission_ahead: how
+  many raise and cut, and with how much stake.
 
 Changes in v3.25.0 (2026-12-25):
 - Two more proofs for nodes that ping cannot reach. geolocation.basis "route":
@@ -850,6 +856,7 @@ class NodeInfo:
     rewards: Optional[Dict] = None                   # v3.23: what of the inflation rewards reaches the stakers (validator_series.py)
     upgrades: Optional[Dict] = None                  # v3.21: for how many of the next activations its software is ready (upgrades.py)
     stake_sources: Optional[Dict] = None             # v3.26: on how few decisions its stake hangs (stake_sources.py), mainnet only
+    commission_ahead: Optional[Dict] = None          # v3.26: a change of the commission that does not count yet, mainnet only
     checks: Optional[Dict] = None                    # v3.16: see CHECK_LIMITS
     testnet_pubkey: Optional[str] = None
     icon_url: Optional[str] = None
@@ -2286,6 +2293,7 @@ class SolanaNetworkAnalyzer:
         self.rewards_doc = None                  # v3.23: series/rewards.json, mainnet
         self.stake_sources = self.stake_sources_file = None   # v3.26: metrics.stake_sources and stake_sources.json, mainnet
         self.since = {}                          # v3.26: {vote account: (date, exact)}, geolocation.since
+        self.commission_ahead = None             # v3.26: metrics.commission_ahead, mainnet
         self.jito_check = None                   # v3.20: the rules of the Jito steward applied by us (mainnet)
         self.records: List[NodeInfo] = []
         self.all_ips: Set[str] = set()
@@ -2384,6 +2392,7 @@ class SolanaNetworkAnalyzer:
         self._judge_validators()     # v3.16
         self._attach_stake_sources()  # v3.26, needs the places; non-critical
         self._attach_since()         # v3.26: epochs/<cluster>/since.json, non-critical
+        self._attach_commission_ahead()  # v3.26: epochs/<cluster>/rates.json, non-critical
         return True
 
     def _pick_rpc(self):
@@ -3975,6 +3984,34 @@ class SolanaNetworkAnalyzer:
         except Exception as e:                    # the snapshot does not wait for it
             logger.warning(f"⚠️  Stake sources: {type(e).__name__}: {e}")
 
+    def _attach_commission_ahead(self):
+        """v3.26: record.commission_ahead for those who have changed their commission in this epoch or in the one before. pays: the
+        commission on the rewards of this epoch, of the next one and of the one after it, by the rule of SIMD-0249: that of the vote
+        account when the epoch before began. rates.json (epochs.py) has both of these, the last one is what stands there now."""
+        if not self.data_dir or self.current_epoch is None:
+            return
+        try:
+            with open(os.path.join(self.data_dir, "epochs", self.cluster, "rates.json")) as f:
+                doc = json.load(f)
+            if doc["epoch"] != self.current_epoch or self.genesis_hash and doc["meta"]["genesis"] != self.genesis_hash:
+                return                            # an epoch has just begun, epochs.py is not ready yet
+            whole, share = lambda x: int(x) if x == int(x) else round(x, 2), {"raises": [], "cuts": []}
+            for r in self.records:
+                before, start = doc["commission"].get(r.vote_account) or (None, None)
+                if not r.is_validator or start is None or r.commission is None:
+                    continue
+                pays = [whole(start if before is None else before), whole(start), whole(r.commission)]
+                if len(set(pays)) > 1:
+                    first = next(i for i in range(3) if len(set(pays[i:])) == 1)
+                    r.commission_ahead = {"from_pct": pays[0], "to_pct": pays[2], "from_epoch": self.current_epoch + first, "pays": pays}
+                    if r.stake_percentage and pays[0] != pays[2]:
+                        share["raises" if pays[2] > pays[0] else "cuts"].append(r)
+            self.commission_ahead = {"epoch": self.current_epoch, **{k: {"validators": len(rs), "stake_pct": round(sum(r.stake_percentage for r in rs), 3)} for k, rs in share.items()}}
+        except FileNotFoundError:
+            return
+        except Exception as e:
+            logger.warning(f"⚠️  Commission ahead: {type(e).__name__}: {e}")
+
     def _attach_since(self):
         """v3.26: geolocation.since, the day on which a validator came to the place where it is, from since.json (epochs.py, at the
         start of every epoch). Who has moved after that is remembered in moved.json until the next epoch. A place counts as a new
@@ -5442,6 +5479,7 @@ class SolanaNetworkAnalyzer:
             "tickets": self._tickets_metrics(all_val),  # v3.19 (every cluster; null while ticket_watch.py is not running)
             "rewards": self._rewards_metrics(all_val),  # v3.23 (mainnet, null elsewhere)
             "stake_sources": self.stake_sources,   # v3.26 (mainnet, null elsewhere)
+            "commission_ahead": self.commission_ahead,  # v3.26 (mainnet, null elsewhere)
             "upgrades": self.upgrades,             # v3.21 (every cluster; null while upgrades.py has not run)
             "post_quantum": self._pq_metrics(),    # v3.13 step 7 (null without version 2 transactions)
             "doublezero": dz_metrics,
@@ -5976,6 +6014,7 @@ class SolanaNetworkAnalyzer:
                 "ticket": rec.ticket,                                    # v3.19
                 "rewards": rec.rewards,                                  # v3.23
                 "stake_sources": rec.stake_sources,                      # v3.26 (mainnet)
+                "commission_ahead": rec.commission_ahead,                # v3.26 (mainnet)
                 "upgrades": rec.upgrades,                                # v3.21
                 "checks": rec.checks,                                    # v3.16
                 "mev_commission": rec.mev_commission,

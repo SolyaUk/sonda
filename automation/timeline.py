@@ -34,7 +34,8 @@ DARK_MIN = 10
 REPEAT = 5
 BEGAN_SOL, NOTHING_SOL = 1000, 100       # with as much the Foundation has begun, with less than the second it has stopped
 IN_FEED = 30
-LATER = ("moved", "stake")               # known only when it has lasted into the next epoch, so the feed tells it then
+LATER = ("moved", "stake", "commission", "mev_commission")      # we know of it when the next epoch begins, so the feed tells it then
+DELAYED = 990                            # SIMD-0249: from here on a new commission counts for the rewards of the epoch after the next
 KINDS = ("warning", "outage", "dark", "moved", "commission", "mev_commission", "stake", "program", "software", "first")      # of one day in this order
 CLIENTS = {"JitoBAM": "Jito with BAM", "HarmonicAgave": "Harmonic on Agave", "HarmonicFiredancer": "Harmonic on Firedancer", "HarmonicFrankendancer": "Harmonic on Frankendancer"}
 
@@ -70,8 +71,8 @@ def moved(chain, record_from):
 
 
 def commission(rows, kind):
-    what = "the commission on MEV" if kind == "mev_commission" else "the commission"
-    return [(epoch, kind, f"{'Raised' if new > old else 'Lowered'} {what} from {percent(old)} to {percent(new)}") for epoch, old, new in rows]
+    what, since = "the commission on MEV" if kind == "mev_commission" else "the commission", lambda epoch: f", for the rewards of epoch {epoch + 2} and later" if kind == "commission" and epoch >= DELAYED else ""
+    return [(epoch, kind, f"{'Raised' if new > old else 'Lowered'} {what} from {percent(old)} to {percent(new)}{since(epoch)}") for epoch, old, new in rows]
 
 
 def software(seen):

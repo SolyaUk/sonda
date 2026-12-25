@@ -708,8 +708,10 @@ def read_chain(path, votes, urls, age):
 
 def commissions(chain, own):
     """What the commission was and when it changed. chain: rows of read_chain(), own: [(epoch, Row)] of our snapshots."""
-    # the epoch in which the accounts were read was not over, from there on our own snapshots count
+    # the epoch in which the accounts were read was not over, from there on our own snapshots count. They are taken when an epoch
+    # begins, so what is new in them has happened in the epoch before, and that is the one that the chain names
     last = chain[-1][0] - 1 if chain else -1
+    own = [(e - 1, r) for e, r in own] if chain else own
     known = [r for r in chain or [] if r[0] <= last]
     known += [[last] + known[-1][1:]] if known else []
     whole = lambda x: None if x is None else int(x) if x == int(x) else x
@@ -813,6 +815,13 @@ def on_map(places, spots):
         p["lat"], p["lon"] = spots.get((p["country_code"], p["city"])) or (None, None)
 
 
+def rates(cluster):
+    """The commission at the start of this epoch and of the one before it, for the analyzer (record.commission_ahead); not published."""
+    now, then = cluster.rows[-1], cluster.rows[-2] if len(cluster.epochs) > 1 and cluster.epochs[-2] == cluster.epochs[-1] - 1 else None
+    return {"meta": cluster.meta(), "epoch": cluster.epochs[-1], "commission": {
+        vote: [then[vote].commission if vote in then else None, row.commission] for vote, row in now.items() if row.commission is not None} if then is not None else {}}
+
+
 def software(cluster):
     """Which client every validator ran, for source_watch.py; not published. {"names": [...], "stays": {vote: [[first epoch, last epoch, number], ...]}}"""
     names, stays = {}, {}
@@ -906,6 +915,7 @@ def main():
     chain = {}
     if args.cluster == "mainnet-beta":
         save(out / "software.json", software(cluster))
+        save(out / "rates.json", rates(cluster))
         mine = (config.get("clusters") or {}).get(args.cluster) or {}
         chain = read_chain(out / "commissions.json", list(cluster.rows[-1]), mine.get("rpc_urls") or [mine.get("rpc_url")], validator_age)
     up = Uptime(conn, cluster)

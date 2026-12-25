@@ -18,7 +18,8 @@ On the same seven months these rules give some 170 messages, and one per epoch:
   endpoint    a block engine, BAM node, relayer, entrypoint or public RPC has not answered for ten minutes (half
               an hour on the test clusters); all that fails at one provider together is one message
   gate        a new rule of the protocol opens with the next epoch: how much of the stake is ready for it
-  epoch       once per epoch of mainnet: who came and went, votes, hosts, DoubleZero, BAM, software
+  epoch       once per epoch of mainnet: who came and went, votes, hosts, DoubleZero, BAM, software, and how many have
+              raised their commission while there is still time to leave (SIMD-0249)
 
 What is under way already when the service is started for the first time is taken as known. Whatever happens,
 nobody gets more than MOST messages a day: the rest goes to the private bot, with a note.
@@ -357,6 +358,18 @@ def rule(g):
     return esc(f"{simds} ({name})" if simds else name)
 
 
+def raised(now, before):
+    """A raise of the commission counts for the rewards of the epoch after the one in which it is first there at the start, so
+    whoever delegates has this whole epoch to leave. Nobody is named."""
+    old, new = before.get("fees") or {}, now.get("fees") or {}
+    up = sorted((fee, old[v][0], stake) for v, (fee, stake) in new.items() if v in old and fee > old[v][0])
+    if not up or before["epoch"] != now["epoch"] - 1:
+        return []
+    (top, was, _), many, stake = up[-1], len(up), sum(x[2] for x in up)
+    who = f"1 validator with {pct(stake)} of stake raised the commission from {was:g}% to {top:g}%" if many == 1 else f"{many} validators with {pct(stake)} of stake raised the commission, the highest to {top:g}%"
+    return [f"⚠️ {who}. The rewards of epoch {now['epoch'] + 1} are the first to pay it: stake that is deactivated during this epoch does not."]
+
+
 def epoch_begins(memory, now):
     """now: the figures of facts(). The first epoch that is seen says nothing: there is nothing to compare it with."""
     before = memory.get("figures")
@@ -387,6 +400,7 @@ def epoch_begins(memory, now):
         lines.append(f"Most common version: {esc(name)} on {x:.1f}% of stake{change(x, old)}.")
     if now.get("stoppers"):
         lines.append(f"The largest {now['stoppers']} validators hold 40% together, enough to stop finality{change(now['stoppers'], was('stoppers'), 0)}.")
+    lines += [x for line in raised(now, before) for x in ("", line)]
     return ["\n".join([*lines, "", link("The whole picture", "/", cluster=MAINNET)])]
 
 
@@ -430,6 +444,7 @@ def facts(snapshot, validators, firedancer):
     missed = [(r.get("votes") or {}).get("previous") or {} for r in validators if r["role"] != "validator-inactive"]
     missed = [p["missed_own_pct"] for p in missed if p.get("missed_own_pct") is not None]
     return {"epoch": snapshot["epoch"], "votes": sorted(r["vote_account"] for r in validators), "homes": {r["vote_account"]: home(r)[:2] for r in validators if home(r)},
+            "fees": {r["vote_account"]: [r["commission"], round(r.get("stake_percentage") or 0, 4)] for r in validators if r.get("commission") is not None},
             "voting": sum(not r.get("delinquent") for r in validators), "missed": [sum(x == 0 for x in missed), sum(x > 1 for x in missed)] if len(missed) >= 100 else None,
             "dz": (metrics.get("doublezero") or {}).get("validators_stake_percent") if (metrics.get("doublezero") or {}).get("source") in (None, "malbec") else None,
             "bam": (metrics.get("bam") or {}).get("stake_percentage"),
