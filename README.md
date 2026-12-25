@@ -632,7 +632,7 @@ SONDA has snapshots of its own since epoch 961, 24 April 2026. `past.json` and `
   "epochs": [961, 962], "dates": ["2026-04-24", "2026-04-26"],
   "lines": { "validators": [760, 757], "nakamoto_provider": [1, 1], "hhi_country": [1684, 1566], "dz_stake_pct": [51.13, 51.25],
              "centre": [[63.21, 1.84], [63.14, 1.82]], "half_km": [409, 364] },
-  "by": { "provider": { "TeraSwitch": { "stake_pct": [34.65, 34.52], "validators": [120, 118] } }, "country": {}, "city": {}, "client": {} }
+  "by": { "provider": { "TeraSwitch": { "stake_pct": [34.65, 34.52], "validators": [120, 118] } }, "continent": { "EU": {} }, "country": {}, "city": {}, "client": {} }
 }
 
 // releases.json: the share of the Agave stake on this line or a later one; gates that were opened, and those that are still closed

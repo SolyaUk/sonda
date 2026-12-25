@@ -57,7 +57,7 @@ python3 snapshot_watch.py --config config.yaml --cluster testnet
   (node_changes, ip_changes), tracks cluster_state (genesis_hash, slot)
   for rollback detection, builds epoch summaries when epoch wraps.
 - **`epochs.py`** - after a start and at the beginning of every epoch. Writes
-  `trends.json` (stake by country, provider, city and client, concentration,
+  `trends.json` (stake by continent, country, provider, city and client, concentration,
   adoption, shared fate), `moves.json` (where every validator was, when it moved,
   with how much stake; the coordinates of the places come from **`cities.json`**, a new
   city takes them from the validators that stand there), `outages.json` (validators of one provider that went dark

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-epochs.py - how a cluster has changed from epoch to epoch (v1.7, 2026-12-25)
+epochs.py - how a cluster has changed from epoch to epoch (v1.8, 2026-12-25)
 
 Reads timeseries.db (epoch_snapshots: one picture of all validators at the start of
 every epoch, since April 2026; ip_changes, node_changes) and writes for one cluster
-  <data_dir>/epochs/<cluster>/trends.json   per epoch: validators, stake by country, provider, city
+  <data_dir>/epochs/<cluster>/trends.json   per epoch: validators, stake by continent, country, provider, city
                                             and client, concentration, adoption of DoubleZero, BAM, Rakurai
   <data_dir>/epochs/<cluster>/moves.json    where every validator was, when it moved and with how much stake;
                                             every place with its coordinates (cities.json)
@@ -109,7 +109,7 @@ logger = logging.getLogger("epochs")
 FORMAT = 1
 SETTLED = 2            # epochs in a place before it counts
 AWAY = 2               # a stay that short between two stays in the same place is a switch to a spare server
-# a country, provider, city or client gets its own line when it ever had this much
+# a country, provider, city or client gets its own line when it ever had this much; every continent has one
 MIN_STAKE_PCT, MIN_VALIDATORS = 0.5, 3
 # clients before 2026-09-15 (v3.12) had other names, those before 2026-05-31 came from Trillium
 OLD_CLIENTS = {"JitoLabs": "Jito", "Jito_Labs": "Jito", "AgaveBam": "JitoBAM", "Jito_BAM": "JitoBAM", "Harmonic": "HarmonicAgave",
@@ -324,14 +324,14 @@ class Cluster:
         return line
 
     def trends(self, calc, spots=None):
-        by = {k: {"stake": [], "validators": []} for k in ("country", "provider", "city", "client")}
+        by = {k: {"stake": [], "validators": []} for k in ("continent", "country", "provider", "city", "client")}
         line = defaultdict(list)
         for snap, rows, homes in zip(self.snaps, self.rows, self.homes):
             stake, count = {k: Counter() for k in by}, {k: Counter() for k in by}
             for vote, r in rows.items():
                 pct, keys, place = r.stake, {"client": r.client}, homes.get(vote)
                 if place:
-                    keys.update(provider=place[0], country=place[1], city=f"{place[2]}, {place[1]}")
+                    keys.update(provider=place[0], country=place[1], city=f"{place[2]}, {place[1]}", continent=calc.continent_from_code(place[1]) or "??")
                 for k, name in keys.items():
                     stake[k][name] += pct; count[k][name] += 1
             for k in by:
@@ -360,7 +360,7 @@ class Cluster:
             top = Counter()
             for s, n in zip(d["stake"], d["validators"]):
                 for name in n:
-                    if s[name] >= MIN_STAKE_PCT or n[name] >= MIN_VALIDATORS:
+                    if k == "continent" or s[name] >= MIN_STAKE_PCT or n[name] >= MIN_VALIDATORS:
                         top[name] = max(top[name], s[name])
             groups[k] = {name: {"stake_pct": [round(s[name], 2) for s in d["stake"]], "validators": [n[name] for n in d["validators"]]}
                          for name, _ in top.most_common()}
