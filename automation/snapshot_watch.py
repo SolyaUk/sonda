@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-snapshot_watch.py - how to get into a cluster today, and who gives a snapshot (v1.0, 2026-12-25)
+snapshot_watch.py - how to get into a cluster today, and who gives a snapshot (v1.1, 2026-12-25)
 
 A node that starts does not replay the chain from its first block. It takes a snapshot of all accounts from
 another node and replays only what came after. For that its operator has to know three things, and all of
@@ -23,9 +23,10 @@ Nobody can check a snapshot before using it. But all nodes make the full ones at
 hash has to be the same too, so for every source it is counted how many others have the same file, and how
 many have another hash for that slot.
 
-Published as current/<cluster>/snapshots.json. On mainnet only the nodes that the documentation itself
-recommends are listed, the others are counted by city: they have opened a port, but did not ask for visitors
-from a web page.
+Published as current/<cluster>/snapshots.json, with every node that gives one: all of them announce their
+address to the whole cluster themselves, and a starting node picks from the same list. Since v1.1 this is so
+on mainnet as well. For a cluster in COUNTED_ONLY only the nodes that the documentation recommends are listed,
+the others are counted by city.
 
 Run by run_sonda.py, one thread per cluster. By hand (prints the report, writes and publishes nothing):
   python3 snapshot_watch.py --config config.yaml --cluster testnet
@@ -65,7 +66,7 @@ DOCS_URL = "https://raw.githubusercontent.com/anza-xyz/docs.anza.xyz/main/src/cl
 DOCS_PAGE = "https://docs.anza.xyz/clusters/available"
 DOCS_S = 6 * 3600
 DOCS_NAMES = {"Mainnet Beta": "mainnet-beta", "Testnet": "testnet", "Devnet": "devnet"}
-COUNTED_ONLY = {"mainnet-beta"}   # see above
+COUNTED_ONLY = frozenset()        # see above
 FULL = re.compile(r"/?snapshot-(\d+)-([1-9A-HJ-NP-Za-km-z]{32,44})\.tar(\.\w+)?$")
 INCREMENTAL = re.compile(r"/?incremental-snapshot-(\d+)-(\d+)-([1-9A-HJ-NP-Za-km-z]{32,44})\.tar(\.\w+)?$")
 
