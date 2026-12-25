@@ -60,6 +60,7 @@ python3 geo_watch.py --ip 64.130.37.11 --at 50.11,8.68
   `epochs/<cluster>/`. On mainnet it reads the ValidatorHistory account of every
   new validator once. The years before our own snapshots, May 2024 to April 2026, are in
   **`past/`**, rebuilt once from the chain by **`past_from_chain.py`**; common outages of that time by **`past_outages.py`**.
+  The first one also needs what is proven by ping: `--watched` with a copy of `watch/geo.json` from the server.
   When a provider writes about an outage on its status page, add the notice to **`announced.json`**: `start` is the start of the
   event in `outages.json`. **`provider_series.py`** adds a small file for every hosting
   provider, epoch by epoch, and **`series_upload.py`** sends only what has changed. **`release_history.py`** (mainnet)

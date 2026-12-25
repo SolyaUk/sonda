@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-past_from_chain.py - where the validators of mainnet stood before SONDA was there (v1.0, 2026-12-25)
+past_from_chain.py - where the validators of mainnet stood before SONDA was there (v1.1, 2026-12-25)
 
 SONDA has snapshots of its own since 24 April 2026, epoch 961. The ValidatorHistory program of Jito writes down for
 every validator and epoch, among other things, its stake, its address in gossip and its client, and keeps the last
@@ -12,12 +12,14 @@ for the whole time; the results are kept in past/ and epochs.py publishes them:
   past/stays.json.gz       where everybody stood and until when -> epochs/mainnet-beta/past_stays.json
   past/providers.json.gz   the years before for the files of the providers (provider_series.py)
   past/versions.json.gz    how much of the stake ran which release (release_history.py)
+  past/addresses.json.gz   the addresses of the first month of our own snapshots, which had none (epochs.py)
 
 How an address becomes a place:
   provider   the network that announced it in that month (iptoasn.com, public domain), under the name that SONDA uses
              for this network today
   country,   what our own snapshots say about the same address, or about its /24 when all known addresses there are in
-  city       one place (many of them were proven by ping since), otherwise the DB-IP Lite table of that month
+  city       one place (many of them were proven by ping since), otherwise the DB-IP Lite table of that month; then the
+             proven neighbours and the only site of the provider in that country correct the city, see proven_places.py
   client     the number of the client in gossip, the same list as in the analyzer
 
 An epoch without an address or a client (all of 645, 666, 825 and 826, single entries elsewhere) has those of the epoch
@@ -38,7 +40,9 @@ it, so between the epochs that meta.unsure names there is no figure for Jito and
 Needs: maxminddb, a copy of the database, npm packages of github.com/sapics/ip-location-db (old versions stay in the
 registry), and an RPC node that gives getVoteAccounts and accounts of 65 KB.
 
-  past_from_chain.py --db timeseries.db --work DIR [--rpc URL] [--check]
+  past_from_chain.py --db timeseries.db --work DIR [--rpc URL] [--watched geo.json] [--check]
+
+--watched is the file of geo_watch.py from the server, sonda_data/watch/geo.json.
 """
 
 import argparse
@@ -75,6 +79,7 @@ import validator_series                                                   # noqa
 
 logger = logging.getLogger("past")
 CLUSTER_HISTORY = "2FC547gLsf91DH83Ajs8xU32V18gNz5NEvdkSSptZ7t7"
+NO_ADDRESSES = 961, 977           # epochs whose snapshots of ours have no addresses
 REGISTRY = "https://registry.npmjs.org/@ip-location-db/"
 NETWORKS, PLACES = "iptoasn-asn", ("dbip-city-mmdb", "dbip-city")        # the second one for the months before August 2024
 ENTRY = struct.Struct("<QHHIBBBBH4sBBI96x")     # stake, epoch, MEV commission, credits, commission, client, version, address, .., .., rank
@@ -256,9 +261,10 @@ def locations(work, wanted):
 # ----- 3. from an address to a place -----
 
 class Places:
-    def __init__(self, names, networks, tables, own, table):
-        """own: Cluster of epochs.py, our own snapshots. Until 25 May 2026 they have no addresses, table has them."""
-        self.names, self.networks, self.tables = names, networks, tables
+    def __init__(self, names, networks, tables, own, table, proven):
+        """own: Cluster of epochs.py, our own snapshots. Until 25 May 2026 they have no addresses, table has them.
+        proven: Places of proven_places.py"""
+        self.names, self.networks, self.tables, self.proven = names, networks, tables, proven
         self.known, self.near = {}, defaultdict(Counter)
         for epoch, rows in zip(own.epochs, own.rows):
             for vote, r in rows.items():
@@ -306,7 +312,7 @@ class Places:
             provider = host
         if not place:
             place = (country, self.metro(city or "", country, latitude, longitude)) if country else None
-        return (provider, *place) if place else None
+        return (provider, *self.proven.then(socket.inet_ntoa(address), provider, *place, blind=blind)) if place else None
 
 
 # ----- 4. epochs as epochs.py knows them -----
@@ -361,6 +367,25 @@ def gaps(entries):
     return missing, lost
 
 
+def addresses(table, first, last):
+    """{vote: [[first epoch, last epoch, address], ...]} of these epochs."""
+    out = {}
+    for vote, rows in table.items():
+        line = []
+        for epoch in range(first, last + 1):
+            address = getattr(rows.get(epoch), "address", None)
+            if not address:
+                continue
+            address = socket.inet_ntoa(address)
+            if line and line[-1][1] == epoch - 1 and line[-1][2] == address:
+                line[-1][1] = epoch
+            else:
+                line.append([epoch, epoch, address])
+        if line:
+            out[vote] = line
+    return out
+
+
 class NoUptime:
     """Nobody has looked at that time, so provider_series.py finds no answer."""
 
@@ -396,6 +421,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--db", required=True); ap.add_argument("--work", required=True, type=Path)
     ap.add_argument("--rpc", default="https://solana-rpc.publicnode.com"); ap.add_argument("--out", type=Path, default=HERE / "past")
+    ap.add_argument("--watched", type=Path, help="geo.json of geo_watch.py: what is proven by ping")
     ap.add_argument("--check", action="store_true", help="compare with our own snapshots and stop")
     args = ap.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
@@ -403,20 +429,21 @@ def main():
     accounts, cluster = histories(args.work, args.rpc)
     starts, table = validator_series.epoch_starts(cluster), {vote: entries(raw) for vote, raw in accounts.items()}
     names = epochs.Names(analyzer, HERE.parent / "analyzer")
-    own = epochs.Cluster(sqlite3.connect(f"file:{args.db}?mode=ro", uri=True), "mainnet-beta", names)
+    proven, early = epochs.proven(names, analyzer, HERE.parent / "analyzer", args.watched or ""), addresses(table, *NO_ADDRESSES)
+    own = epochs.Cluster(sqlite3.connect(f"file:{args.db}?mode=ro", uri=True), "mainnet-beta", names, proven, early)
     first, last = min(e for rows in table.values() for e in rows if e in starts), own.epochs[0] - 1
     wanted = defaultdict(set)
     for rows in table.values():
         for epoch, e in rows.items():
             if e.stake and e.address and epoch in starts:
                 wanted[month(starts[epoch])].add(e.address)
-    places = Places(names, Networks(args.work), locations(args.work, wanted), own, table)
+    places = Places(names, Networks(args.work), locations(args.work, wanted), own, table, proven)
     if args.check:
         return check(table, starts, places, own)
 
     past = Past(table, starts, places, first, last)
     note = {"source": "chain", "own_from_epoch": own.epochs[0]}
-    trends = past.trends(analyzer)
+    trends = past.trends(analyzer, epochs.atlas())
     trends["meta"].update(note); trends["lines"]["covered_stake_pct"] = past.covered
     trends["lines"] = {k: v for k, v in trends["lines"].items() if any(x is not None for x in v)}
     if past.unsure:
@@ -435,7 +462,7 @@ def main():
     files, axis = provider_series.build(past, NoUptime([starts[e] for e in past.epochs]), earned)
     args.out.mkdir(exist_ok=True)
     for name, doc in (("trends", trends), ("stays", stays), ("providers", {"axis": axis, "files": files}),
-                      ("versions", versions(table, starts, first, last))):
+                      ("versions", versions(table, starts, first, last)), ("addresses", early)):
         body = json.dumps(doc, separators=(",", ":"), ensure_ascii=False).encode()
         (args.out / f"{name}.json.gz").write_bytes(gzip.compress(body, 9, mtime=0))
         logger.info(f"{name}: {len(body) // 1024} KB, packed {(args.out / f'{name}.json.gz').stat().st_size // 1024} KB")

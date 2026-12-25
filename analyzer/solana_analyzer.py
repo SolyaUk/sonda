@@ -405,6 +405,7 @@ import requests
 import subprocess
 import argparse
 import re
+import proven_places              # v3.23: neighbours of proven addresses, analyzer/proven_places.py
 try:
     import validator_age as vage  # v3.13: JIP-25 age helpers, analyzer/validator_age.py next to this script
 except ImportError:
@@ -498,7 +499,7 @@ DZ_LIST_TIMEOUT = 25
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.22.1"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.23.0"   # published in every snapshot; raise it with every change of the data
 
 CLUSTER_URLS = {
     "mainnet-beta": "https://api.mainnet-beta.solana.com",
@@ -1439,6 +1440,15 @@ def calc_nakamoto(shares, threshold=33.33):
 
 def calc_hhi(shares): return sum(s**2 for s in shares)
 
+def middle_of(weights):
+    """v3.23: [(latitude, longitude, weight)] -> (latitude, longitude) of the middle: the sum of the vectors from the center
+    of the globe, back on its surface. None when they cancel each other out."""
+    x = y = z = 0.0
+    for lat, lon, w in weights:
+        lat, lon = math.radians(lat), math.radians(lon)
+        x += w * math.cos(lat) * math.cos(lon); y += w * math.cos(lat) * math.sin(lon); z += w * math.sin(lat)
+    return (math.degrees(math.atan2(z, math.hypot(x, y))), math.degrees(math.atan2(y, x))) if max(map(abs, (x, y, z))) > 1e-9 else None
+
 def shared_fate(rows):
     """v3.16: [(stake, provider, country)] -> for every row the share of stake at the same provider or in the same country, and
     the average of these shares over stake. Stake given to a row below the average lowers it, given to one above it raises it."""
@@ -2108,6 +2118,11 @@ def distance_km(a, b):
     (la1, lo1), (la2, lo2) = (map(math.radians, a), map(math.radians, b))
     x = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
     return 12742 * math.asin(min(1.0, math.sqrt(x)))
+
+def basis_of(geo):
+    """v3.23: what a location rests on: ping, neighbours, only_site or databases."""
+    return "ping" if geo.sources.get("_measured") else geo.sources.get("_basis", "databases")
+
 
 def load_measured_locations(path):
     """v3.13.8: geo_measured.yaml -> [(network, entry)], the most specific network first."""
@@ -5007,6 +5022,19 @@ class SolanaNetworkAnalyzer:
         by_hand = load_measured_locations(os.path.join(os.path.dirname(os.path.abspath(__file__)), GEO_MEASURED_FILE))
         watched = self._watched_locations()
         moved = 0
+
+        def correct(geo, source, **to):
+            """The databases are wrong: their answer goes to the alternatives."""
+            before = {"country": geo.country_code, "city": geo.city, "region": geo.region, "latitude": geo.latitude,
+                      "longitude": geo.longitude, "org": geo.asn_name, "asn": geo.asn}
+            geo.discrepancy_alternatives = {**(geo.discrepancy_alternatives or {}), geo.primary_source: before}
+            geo.discrepancy_details = f"{source}={to['city']}, {to['country_code']}; {geo.primary_source}={geo.city}, {geo.country_code}"
+            geo.discrepancy = True
+            for k in ("city", "region", "country_code", "latitude", "longitude"):
+                setattr(geo, k, to[k])
+            geo.country, geo.continent_code = country_name_from_code(geo.country_code), continent_from_code(geo.country_code)
+            geo.primary_source = source
+
         for ip, geo in self.geo_data.items() if by_hand or watched else ():
             addr = ipaddress.ip_address(ip)
             e, w = next((e for net, e in by_hand if addr in net), None), watched.get(ip)
@@ -5021,19 +5049,35 @@ class SolanaNetworkAnalyzer:
             geo.sources["_measured"] = {"rtt_ms": e["rtt_ms"], "from": e.get("from", e["city"]),        # the city of the closest probe
                                         "networks": e["networks"], "checked": str(e["checked"])}
             if not same:
-                before = {"country": geo.country_code, "city": geo.city, "region": geo.region, "latitude": geo.latitude,
-                          "longitude": geo.longitude, "org": geo.asn_name, "asn": geo.asn}
-                geo.discrepancy_alternatives = {**(geo.discrepancy_alternatives or {}), geo.primary_source: before}
-                geo.discrepancy_details = f"ping={e['city']}, {e['country_code']}; {geo.primary_source}={geo.city}, {geo.country_code}"
-                geo.discrepancy = True
-                for k in ("city", "region", "country_code", "latitude", "longitude"):
-                    setattr(geo, k, e[k])
-                geo.country, geo.continent_code = country_name_from_code(geo.country_code), continent_from_code(geo.country_code)
-                geo.primary_source = "ping"
+                correct(geo, "ping", **{k: e[k] for k in ("city", "region", "country_code", "latitude", "longitude")})
                 moved += 1
             geo.confidence = "high"
-        if moved:
-            logger.info(f"Measured locations: {moved} addresses corrected")
+
+        # v3.23: those that do not answer, see proven_places.py
+        places = proven_places.Places(Metros(), self.dc_overrides)
+        for ip, w in watched.items():
+            places.add(ip, *(w["place"].get(k) for k in ("country_code", "city", "latitude", "longitude")))
+        for ip, geo in self.geo_data.items():
+            if geo.sources.get("_measured"):
+                places.add(ip, geo.country_code, geo.city, geo.latitude, geo.longitude)
+        basis = Counter()
+        for ip, geo in self.geo_data.items():
+            if geo.sources.get("_measured") or (geo.sources.get("_geo_override") or {}).get("matched_via"):
+                continue
+            now = geo.country_code, places.metros.of(geo.city, geo.country_code, geo.latitude, geo.longitude)
+            near, only = places.neighbours(ip), places.only.get(((self.dc_overrides.get(geo.asn) or {}).get("display_name"), geo.country_code))
+            if near:
+                to, geo.sources["_basis"], geo.sources["_neighbours"] = near[:2], "neighbours", near[2]
+            elif only:
+                to, geo.sources["_basis"] = (geo.country_code, only), "only_site"
+            else:
+                continue
+            at = places.spot(*to)
+            if to != now and at:
+                correct(geo, geo.sources["_basis"], city=to[1], region="", country_code=to[0], latitude=at[0], longitude=at[1])
+                basis[geo.sources["_basis"]] += 1
+        if moved or basis:
+            logger.info(f"Locations corrected: {moved} by ping, {basis['neighbours']} by proven neighbours, {basis['only_site']} by the only site of the provider")
 
     def _detect_co_hosted(self):
         c = 0
@@ -5494,6 +5538,12 @@ class SolanaNetworkAnalyzer:
         share = lambda rs: round(sum(r.stake_percentage or 0 for r in rs), 2)
         m["location_check"] = {"online": len(online), "proven": len(proven), "proven_stake_pct": share(proven),
                                "corrected": len(fixed), "corrected_stake_pct": share(fixed), "one_network": sum(networks(r) == 1 for r in online)}
+        # v3.23: what the location of every node rests on, see proven_places.py
+        rests = defaultdict(list)
+        for r in online:
+            if self.geo_data.get(r.ip_address):
+                rests[basis_of(self.geo_data[r.ip_address])].append(r)
+        m["location_check"]["basis"] = {k: {"validators": len(rests[k]), "stake_pct": share(rests[k])} for k in ("ping", "neighbours", "only_site", "databases")}
 
         # v3.16
         judged = [r for r in all_val if r.checks]
@@ -5711,6 +5761,9 @@ class SolanaNetworkAnalyzer:
                 d["geolocation"]["geo_override"] = geo.sources["_geo_override"]
             if geo.sources.get("_measured"):
                 d["geolocation"]["measured"] = geo.sources["_measured"]   # v3.13.8
+            d["geolocation"]["basis"] = basis_of(geo)                     # v3.23
+            if geo.sources.get("_neighbours"):
+                d["geolocation"]["neighbours"] = geo.sources["_neighbours"]
         else:
             d["geolocation"] = None
 

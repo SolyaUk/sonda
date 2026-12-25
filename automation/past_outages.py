@@ -180,10 +180,12 @@ class Votes:
         return out[::-1], places
 
 
-def homes_of(first, last):
+def homes_of(first, last, source=LIVE):
     """{epoch: {vote: place}}: until April 2026 from past_from_chain.py, then from our own snapshots."""
     def get(name):
-        with urllib.request.urlopen(urllib.request.Request(LIVE + name, headers={"User-Agent": "sonda/1.0"}), timeout=60) as r:
+        if not source.startswith("http"):
+            return json.loads((Path(source) / name).read_text())
+        with urllib.request.urlopen(urllib.request.Request(source + name, headers={"User-Agent": "sonda/1.0"}), timeout=60) as r:
             return json.load(r)
     out = defaultdict(dict)
     past = json.loads(gzip.decompress((HERE / "past" / "stays.json.gz").read_bytes()))
@@ -219,10 +221,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--work", required=True, type=Path); ap.add_argument("--rpc", default="https://solana-rpc.publicnode.com")
     ap.add_argument("--out", type=Path, default=HERE / "past"); ap.add_argument("--check", action="store_true")
+    ap.add_argument("--own", default=LIVE, help="where moves.json and outages.json are: an address or a folder")
     args = ap.parse_args()
     accounts, cluster = chain_past.histories(args.work, args.rpc)
     votes = Votes(accounts, validator_series.epoch_starts(cluster))
-    homes, own = homes_of(*CREDITS)
+    homes, own = homes_of(*CREDITS, args.own)
     if args.check:
         return check(votes, homes, own)
     announced = json.loads((HERE / "announced.json").read_text())

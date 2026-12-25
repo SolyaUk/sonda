@@ -47,6 +47,11 @@ from Solana clusters and produces JSON snapshots.
   automatic check (`automation/geo_watch.py`) has a newer measurement. How an
   address gets here is written at the top of the file.
 
+- **`proven_places.py`**: a node that does not answer to ping takes the place that
+  is proven for its neighbours in the same /24, or the only site that its provider
+  has in the country (`only_city` in `dc_overrides.yaml`, from the provider's own
+  list). Also used for the past, by `automation/epochs.py`.
+
 - **`metros.yaml`**: large cities with their districts, suburbs and data center
   towns. Everything that is counted by city is counted by metro.
 

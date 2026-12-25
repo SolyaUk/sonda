@@ -22,8 +22,9 @@ With --archive it also keeps the last full snapshot of a finished epoch, for goo
 What counts as a move:
   * the place is provider + country + city, a city with its suburbs is one place (metros.yaml);
   * the address must have changed. The same address in another place means that a database
-    or a measurement has corrected itself: the last known place of an address, a proven one
-    first, is used for all the time that the address was in use;
+    or a measurement has corrected itself: one place is used for all the time that the address
+    was in use, the first of these that is known: proven by ping, proven for its neighbours, the
+    only site of the provider in that country (proven_places.py), the last word of the databases;
   * at least SETTLED epochs in the new place and in the old one. A validator that is back
     within AWAY epochs was not moved but switched to its spare server.
 
@@ -31,6 +32,10 @@ Shared fate (trends.json): the share of stake at the provider or in the country 
 validator, everything that would go dark together with it, as an average over stake.
 Its change from epoch to epoch is split exactly into three parts: validators that moved,
 stake that was delegated somewhere else, validators that came and left.
+
+The middle of the stake (trends.json): centre, [latitude, longitude], is the point under which the
+stake would balance if every city were a weight on the globe, the way economists find the center of
+the world economy. half_km is the radius of the circle around Frankfurt that has half of the stake.
 
 Time offline (record.json): how long a validator with stake was delinquent in the
 snapshots that the service takes every minute (every five on testnet and devnet). The
@@ -89,6 +94,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "analyzer"))
 import endpoint_history
+import proven_places
 import provider_series
 import release_history
 import series_upload
@@ -118,6 +124,7 @@ CITY_MIN, CITY_PCT, PROVIDER_MIN = 3, 33, 7
 HALTS_SINCE = "2026-04-24"        # the first snapshot
 ALPENGLOW = {"mainnet-beta": 1064}           # from this epoch votes are paid in another way, see validator_series.py
 PLACES_DAYS, PLACES_MIN_DAYS = 90, 30      # steadiness of a place: over how long, and who has been there long enough to be asked
+FRANKFURT = 50.116, 8.684                  # center of the circles of half_km
 
 Row = namedtuple("Row", "identity ip place stake client delinquent commission mev")
 
@@ -176,11 +183,26 @@ def address_at(log, now, first, identity, ts):
     return new[k - 1] if k else old[0]
 
 
+def proven(names, analyzer, scripts, watched):
+    """proven_places.Places with all that ping has ever proven: geo_watch.py for every cluster, geo_measured.yaml by hand."""
+    places = proven_places.Places(names.metros, names.dc)
+    try:
+        addresses = json.loads(Path(watched).read_text(encoding="utf-8"))["addresses"]
+    except (OSError, ValueError, KeyError):
+        addresses = {}
+    by_hand = [(str(net.network_address), e) for net, e in analyzer.load_measured_locations(Path(scripts) / "geo_measured.yaml")]
+    for address, p in [*((a, x["place"]) for a, x in addresses.items() if x.get("place")), *by_hand]:
+        places.add(address, p["country_code"], p["city"], p.get("latitude"), p.get("longitude"))
+    return places
+
+
 class Cluster:
     """All recorded epochs of the current chain of one cluster."""
 
-    def __init__(self, conn, cluster, names):
+    def __init__(self, conn, cluster, names, places=None, before=None):
+        """places: proven() above; before: {vote: [[first epoch, last epoch, address], ...]} for the time when we did not write addresses down."""
         self.cluster = cluster
+        places = places or proven_places.Places(names.metros, names.dc)
         row = conn.execute("SELECT genesis_hash FROM cluster_state WHERE cluster=?", (cluster,)).fetchone()
         self.genesis = row[0] if row else None
         self.epochs, self.dates, self.snaps = [], [], []
@@ -189,23 +211,26 @@ class Cluster:
             self.epochs.append(epoch); self.dates.append(ts); self.snaps.append(json.loads(raw))
         log, now, first = address_log(conn, cluster)
         self.rows = []                        # per epoch: {vote: Row}, stake in % of all
-        known = {}                            # address -> (proven, place), the last word wins
-        for ts, snap in zip(self.dates, self.snaps):
+        known = {}                            # address -> place, the last word wins
+        for epoch, ts, snap in zip(self.epochs, self.dates, self.snaps):
             rows = {}
             for v in snap["validator_locations"]:
                 place = names.place(v)
-                ip = (v.get("ip") or address_at(log, now, first, v["id"], ts)) if place else None
-                proven = bool(v.get("measured"))
-                if ip and (proven or not known.get(ip, (False,))[0]):
-                    known[ip] = proven, place
+                ip = (v.get("ip") or address_at(log, now, first, v["id"], ts)
+                      or next((x for a, b, x in (before or {}).get(v["vote"], ()) if a <= epoch <= b), None)) if place else None
+                if ip:
+                    known[ip] = place
+                    if v.get("measured"):
+                        places.add(ip, *place[1:])
                 if v["vote"] and (v["vote"] not in rows or rows[v["vote"]].place is None):
                     rows[v["vote"]] = Row(v["id"], ip, place, v["stake_pct"] or 0, client_name(v["client"], ts), bool(v.get("delinquent")),
                                           v.get("commission"), v.get("mev_commission"))
             self.rows.append(rows)
         for rows in self.rows:
             for vote, r in rows.items():
-                if r.ip in known:
-                    rows[vote] = r._replace(place=known[r.ip][1])
+                if r.place:
+                    provider, country, metro = known.get(r.ip, r.place)
+                    rows[vote] = r._replace(place=(provider, *places.then(r.ip, provider, country, metro)))
         self.settle()
 
     def settle(self):
@@ -271,7 +296,25 @@ class Cluster:
 
     # trends
 
-    def trends(self, calc):
+    def middle(self, spots, calc):
+        """The point where the stake balances, and how far around Frankfurt half of it stands. spots: {(country, city): (lat, lon)}"""
+        line = {"centre": [], "half_km": []}
+        far = {place: calc.distance_km(FRANKFURT, at) for place, at in spots.items()}
+        for rows, homes in zip(self.rows, self.homes):
+            by = Counter()
+            for vote, place in homes.items():
+                if place[1:] in spots:
+                    by[place[1:]] += rows[vote].stake
+            half, reached, km = sum(by.values()) / 2, 0, None
+            for place in sorted(by, key=far.get) if half else ():
+                reached, km = reached + by[place], round(far[place])
+                if reached >= half:
+                    break
+            centre = calc.middle_of((*spots[place], stake) for place, stake in by.items())
+            line["centre"].append(centre and [round(x, 2) for x in centre]); line["half_km"].append(km)
+        return line
+
+    def trends(self, calc, spots=None):
         by = {k: {"stake": [], "validators": []} for k in ("country", "provider", "city", "client")}
         line = defaultdict(list)
         for snap, rows, homes in zip(self.snaps, self.rows, self.homes):
@@ -301,6 +344,8 @@ class Cluster:
                 line[f"{name}_stake_pct"].append(get(part, "stake_percent"))
                 line[f"{name}_validators"].append(get(part, "validators"))
         line.update(self.fate(calc))
+        if spots:
+            line.update(self.middle(spots, calc))
         groups = {}
         for k, d in by.items():
             top = Counter()
@@ -697,9 +742,9 @@ def archive(snapshot, out, cluster, upload):
     return upload(out / "index.json", "index.json") if upload else True
 
 
-def on_map(places, current=None, before=None):
-    """Gives every place its latitude and longitude: from cities.json (December 2026), and a city that is not there takes them
-    from the validators that stand in it now (current) or from what we wrote the last time (before)."""
+def atlas(current=None, before=None):
+    """{(country, city): (latitude, longitude)}: cities.json (December 2026), and a city that is not there takes them from the
+    validators that stand in it now (current) or from what we wrote the last time (before)."""
     known = {}
 
     def rows(path, key):
@@ -720,12 +765,17 @@ def on_map(places, current=None, before=None):
     for country, cities in json.loads(Path(__file__).with_name("cities.json").read_text(encoding="utf-8")).items():
         for city, at in cities.items():
             add(country, city, *at)
+    return known
+
+
+def on_map(places, spots):
     for p in places:
-        p["lat"], p["lon"] = known.get((p["country_code"], p["city"])) or (None, None)
+        p["lat"], p["lon"] = spots.get((p["country_code"], p["city"])) or (None, None)
 
 
 def past(name):
-    """A result of past_from_chain.py or past_outages.py: mainnet before our own first snapshot."""
+    """A result of past_from_chain.py or past_outages.py: mainnet before our own first snapshot.
+    addresses: {vote: [[first epoch, last epoch, address], ...]} until we wrote them down ourselves, 25 May 2026."""
     with gzip.open(Path(__file__).with_name("past") / f"{name}.json.gz", "rt") as f:
         return json.load(f)
 
@@ -763,12 +813,15 @@ def main():
     import solana_analyzer as analyzer
 
     conn = sqlite3.connect(f"file:{Path(paths['data_dir']) / 'timeseries.db'}?mode=ro", uri=True, timeout=60)
-    cluster = Cluster(conn, args.cluster, Names(analyzer, paths["sonda_scripts"]))
+    names = Names(analyzer, paths["sonda_scripts"])
+    cluster = Cluster(conn, args.cluster, names, proven(names, analyzer, paths["sonda_scripts"], Path(paths["data_dir"]) / "watch" / "geo.json"),
+                      past("addresses") if args.cluster == "mainnet-beta" else None)
     if not cluster.epochs:
         logger.info(f"{args.cluster}: no epochs recorded yet")
         return
-    trends, moves = cluster.trends(analyzer), cluster.moves()
-    on_map(moves["places"], Path(paths["data_dir"]) / "current" / args.cluster / "validators.json", out / "moves.json")
+    spots = atlas(Path(paths["data_dir"]) / "current" / args.cluster / "validators.json", out / "moves.json")
+    trends, moves = cluster.trends(analyzer, spots), cluster.moves()
+    on_map(moves["places"], spots)
     chain = {}
     if args.cluster == "mainnet-beta":
         mine = (config.get("clusters") or {}).get(args.cluster) or {}
@@ -802,7 +855,7 @@ def main():
     if args.cluster == "mainnet-beta" and not args.no_upload:       # they never change, so this uploads them once
         try:
             stays = past("stays")
-            on_map(stays["places"])
+            on_map(stays["places"], spots)
             sent, failed = series_upload.send({"past": past("trends"), "past_stays": stays, "past_outages": past("outages")}, "epochs/mainnet-beta/",
                                               out / "past_uploaded.json", config)
             logger.info(f"{args.cluster}: the years before, {sent} files" + (f", {len(failed)} not uploaded ({failed[0]})" if failed else ""))

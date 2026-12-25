@@ -87,8 +87,7 @@ metros:
 - {name: "Raleigh", country: "US", at: [35.772, -78.639], also: ["Youngsville"]}
 - {name: "Ashburn", country: "US", at: [39.044, -77.488], also: ["Sterling", "Herndon", "Leesburg", "Reston"]}
 - {name: "Washington D.C.", country: "US", at: [38.895, -77.036], also: ["Washington", "Arlington"]}
-- {name: "Salt Lake City", country: "US", at: [40.761, -111.891], also: ["Bluffdale", "Herriman", "Draper", "Midvale", "Sandy", "West Jordan"]}
-- {name: "Ogden", country: "US", at: [41.223, -111.974], also: ["Pleasant View", "Layton"]}
+- {name: "Salt Lake City", country: "US", at: [40.761, -111.891], radius: 65, also: ["Bluffdale", "Herriman", "Draper", "Midvale", "Sandy", "West Jordan", "Ogden", "Pleasant View", "Layton"]}   # WebNX is in Ogden, 52 km north: ping cannot tell them apart
 - {name: "Denver", country: "US", at: [39.739, -104.985], also: ["Boulder"]}
 - {name: "Las Vegas", country: "US", at: [36.175, -115.137], also: ["Henderson", "North Las Vegas"]}
 - {name: "Phoenix", country: "US", at: [33.448, -112.074]}

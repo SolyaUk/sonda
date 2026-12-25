@@ -91,6 +91,8 @@ A location counts as proven when probes of two different networks in one city ge
 
 Published per validator (`geolocation.measured`: the shortest answer, the city it came from, number of networks, date) and per cluster (`metrics.validators.location_check`: proven locations, their share of stake, how many the databases had wrong). Every location is measured again once a week. The method: [`automation/geo_watch.py`](automation/geo_watch.py). Probes: [Globalping](https://globalping.io/).
 
+About one node in fourteen on mainnet does not answer to ping. Then its neighbours speak for it: the internet has no routes smaller than 256 addresses in a row, so such a block stands in one place. On 25 December 2026 there were 446 proven addresses with proven neighbours in the same block, and these named the right city 442 times and a town 55 km away 4 times. After the neighbours comes the list of the provider: when it has data centers in only one city of a country, a database that names another town there shows where the addresses were registered. What a location rests on is in `geolocation.basis`: `ping`, `neighbours`, `only_site` or `databases`, and for the whole cluster in `location_check.basis`. The same rules correct the places of the past, see [`analyzer/proven_places.py`](analyzer/proven_places.py).
+
 ### Decentralization Metrics
 
 | Metric | Dimensions | What it reveals |
@@ -175,6 +177,7 @@ sonda/
 │   ├── network_names.yaml          Network names in epochs recorded before December 2026
 │   ├── geo_overrides.yaml          DZ-verified location overrides
 │   ├── geo_measured.yaml           Locations measured by ping and checked by hand
+│   ├── proven_places.py            Where a node stands that does not answer to ping
 │   └── README.md                   Detailed usage and reference
 │
 ├── automation/                     Orchestration and pipeline glue
@@ -579,13 +582,16 @@ The files are written again at the start of every epoch. `epochs` and `dates` ar
 
 SONDA has snapshots of its own since epoch 961, 24 April 2026. `past.json` and `past_stays.json` have the form of `trends.json` and of `stays` in `moves.json` and end one epoch before, so the lists can be put one after the other. `lines.covered_stake_pct` says how much of the stake could be found: validators whose vote account was closed since are missing, 3.5% of the stake in May 2024 and less than 1% from September 2025 on. `meta.unsure` names the epochs in which the Jito client said that it runs BAM whether it did or not; they have only the sum of both. How it was done and how right it is: [`automation/past_from_chain.py`](automation/past_from_chain.py). The location tables of the past are [DB-IP](https://db-ip.com) Lite, CC BY 4.0.
 
+`lines.centre` is the middle of the stake, `[latitude, longitude]`: the point under which it would balance if every city were a weight on the globe, the way economists find the center of the world economy. `lines.half_km` is the radius of the circle around Frankfurt with half of the stake in it.
+
 `past_outages.json` begins with epoch 709, December 2024, because since then every minute without votes costs a validator vote credits that can be counted, and ends where our own record by the minute begins. An event needs at least three operators of a place that lost votes in the same epoch, at least half of all that stood there, and a chance of less than one in a million that this is a coincidence; with a notice of the provider about that day one in a thousand is enough. Nodes whose software always changes in the same epochs count as one operator, because somebody who restarts ten servers one after another is not an outage. With all places mixed up at random the method finds nothing. `minutes_of_votes` is the loss of the validator in the middle; at what time of the epoch it happened the credits do not tell. A place where fewer than three operators stood could not be judged, that is what `days` is for. The method: [`automation/past_outages.py`](automation/past_outages.py).
 
 ```json
 // trends.json
 {
   "epochs": [961, 962], "dates": ["2026-04-24", "2026-04-26"],
-  "lines": { "validators": [760, 757], "nakamoto_provider": [1, 1], "hhi_country": [1684, 1566], "dz_stake_pct": [51.13, 51.25] },
+  "lines": { "validators": [760, 757], "nakamoto_provider": [1, 1], "hhi_country": [1684, 1566], "dz_stake_pct": [51.13, 51.25],
+             "centre": [[63.21, 1.84], [63.14, 1.82]], "half_km": [409, 364] },
   "by": { "provider": { "TeraSwitch": { "stake_pct": [34.65, 34.52], "validators": [120, 118] } }, "country": {}, "city": {}, "client": {} }
 }
 

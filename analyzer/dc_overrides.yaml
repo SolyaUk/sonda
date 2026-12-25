@@ -66,6 +66,7 @@
 # has referral program (for example cvk https://www.latitude.sh/r/DB11B9AB)
 "AS396356":
   display_name: "Latitude.sh"
+  only_city: {AR: Buenos Aires, AU: Sydney, BR: São Paulo, CL: Santiago, DE: Frankfurt am Main, GB: London, JP: Tokyo, NL: Amsterdam}   # https://www.latitude.sh/locations, 2026-12-25
   website: "https://www.latitude.sh/features"
   incidents: "https://status.latitude.sh"
   tags: ["solana-focused", "DZ-partner"]
@@ -262,6 +263,7 @@
 # Validators: 34 | Stake: 4%
 "AS262287":
   display_name: "Latitude.sh"
+  only_city: {AR: Buenos Aires, AU: Sydney, BR: São Paulo, CL: Santiago, DE: Frankfurt am Main, GB: London, JP: Tokyo, NL: Amsterdam}   # https://www.latitude.sh/locations, 2026-12-25
   website: "https://www.latitude.sh/features"
   incidents: "https://status.latitude.sh"
   tags: ["solana-focused", "DZ-partner"]

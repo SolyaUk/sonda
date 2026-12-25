@@ -5,7 +5,6 @@
  },
  "looked_on": "2026-12-25",
  "notices": [
-  {"provider": "Latitude.sh", "epoch": 712, "cities": ["Frankfurt am Main"], "title": "Frankfurt - Core Layer Maintenance", "kind": "maintenance", "from": "2024-12-17T02:00+00:00", "to": "2024-12-17T06:00+00:00", "url": "https://status.latitude.sh/incidents/76v2tpgnq3gs"},
   {"provider": "Latitude.sh", "epoch": 717, "cities": ["Tokyo"], "title": "Tokyo - Border Layer Maintenance", "kind": "maintenance", "from": "2024-12-26T15:00+00:00", "to": "2024-12-26T23:00+00:00", "url": "https://status.latitude.sh/incidents/rpb76241f38z"},
   {"provider": "TeraSwitch", "epoch": 749, "cities": ["Salt Lake City"], "title": "SLC1 - Edge Router Availability Issue", "kind": "incident", "from": "2025-02-28T19:27+00:00", "to": "2025-02-28T19:36+00:00", "url": "https://www.teraswitchstatus.com/incidents/1hlgbllw6k1l"},
   {"provider": "Latitude.sh", "epoch": 755, "cities": ["Miami"], "title": "Miami Maintenance", "kind": "maintenance", "from": "2025-03-13T05:00+00:00", "to": "2025-03-13T13:00+00:00", "url": "https://status.latitude.sh/incidents/tkw9mf94yzcf"},
