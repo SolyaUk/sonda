@@ -102,6 +102,8 @@ Last comes what the provider says itself. Amazon and Google publish which addres
 
 What a location rests on is in `geolocation.basis`: `ping`, `neighbours`, `route`, `only_site` (the provider's own word) or `databases`, and for the whole cluster in `location_check.basis`. The same rules correct the places of the past, see [`analyzer/proven_places.py`](analyzer/proven_places.py).
 
+`geolocation.since` is the day on which a validator came to the place where it is now, on mainnet back to May 2024. A new address at the same provider in the same city does not count as a move. `since_exact: false` means that it was there already when the record began.
+
 ### Decentralization Metrics
 
 | Metric | Dimensions | What it reveals |
@@ -177,7 +179,7 @@ A node that starts takes a snapshot of all accounts from another node. What its 
 |---|---|
 | **Shred version** | It is new after every restart of a cluster, and nodes with another one are not heard. Taken from what most of the stake runs on |
 | **Validators from the documentation** | Agave recommends a few for `--known-validator`. Which of them are still online, and which give a snapshot now |
-| **Who gives a snapshot** | How many slots a node would have to replay after it, the size, how often it was there in the last seven days. On mainnet counted by city, not listed |
+| **Who gives a snapshot** | Every node that does, on all four clusters: how many slots one would have to replay after it, the size, how often it was there in the last seven days |
 | **The same file elsewhere** | Nobody can check a snapshot before using it, but all nodes make the full ones at the same slots. How many others have the same hash for that slot, and how many another one |
 | **Entrypoints** | Which of them answer |
 

@@ -77,7 +77,7 @@ def cards(validators, meta):
 # jagpool.json: one row per validator of the pool, group by group, in the order of its rank
 JAGPOOL_FIELDS = ("vote", "identity", "name", "logo_v", "group", "rank", "score", "stake_sol", "target_sol", "parts", "country_code", "city", "provider", "asn",
                   "basis", "rtt_ms", "from", "checked", "shared_fate_pct", "total_stake_sol", "commission_pct", "mev_commission_pct", "online_90d_pct",
-                  "delinquent", "metro", "lat", "lon", "finality_pct")
+                  "delinquent", "metro", "lat", "lon", "finality_pct", "since")
 
 
 def jagpool(validators, pool, meta):
@@ -85,7 +85,8 @@ def jagpool(validators, pool, meta):
     basis: ping, neighbours, route, only_site or databases, see proven_places.py; rtt_ms, from, checked: the shortest answer to a ping, where
     it was sent from and when. finality_pct: in how many of the certificates that made blocks final its signature was, in the last
     whole epoch. They are closed as soon as they have enough stake, so a node far from Europe is seldom in them: a second witness
-    of the place that does not depend on the address. metro: the city together with its suburbs, as in cards.json."""
+    of the place that does not depend on the address. metro: the city together with its suburbs, as in cards.json. since: the
+    day on which the node came to this place."""
     table = {r["vote"]: r for r in (dict(zip(CARD_FIELDS, row)) for row in cards(validators, meta)["rows"])}
     rows, parts, groups = [], Counter(), Counter()
     for r in validators:
@@ -100,7 +101,7 @@ def jagpool(validators, pool, meta):
                      j.get("parts"), geo.get("country_code"), geo.get("city"), geo.get("provider"), geo.get("asn"), geo.get("basis"),
                      ping.get("rtt_ms"), ping.get("from"), ping.get("checked"), card["shared_fate_pct"], card["stake_sol"], card["commission_pct"],
                      card["mev_commission_pct"], card["online_90d_pct"], card["delinquent"], card["metro"], geo.get("latitude"), geo.get("longitude"),
-                     ((r.get("votes") or {}).get("previous") or {}).get("finality_pct")])
+                     ((r.get("votes") or {}).get("previous") or {}).get("finality_pct"), geo.get("since")])
     if not rows:
         return None
     rows.sort(key=lambda x: (x[4] or "~", x[5] if x[5] is not None else 1e9, x[0]))

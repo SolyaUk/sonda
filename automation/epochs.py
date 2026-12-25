@@ -780,6 +780,26 @@ def atlas(current=None, before=None):
     return known
 
 
+def here_since(cluster, moves, before=None):
+    """{vote: [address, provider, country code, city, date, exact]}: since when everybody in the current set has been where it is.
+    before: past("stays"), what came before our own first snapshot. exact: False = it was there already when the record began."""
+    day, out = dict(zip(moves["epochs"], moves["dates"])), {}
+    place = lambda doc, k: tuple(doc["places"][k][x] for x in ("provider", "country_code", "city"))
+    for vote, stays in moves["stays"].items():
+        start, end, k = stays[-1]
+        if end is not None or vote not in cluster.rows[-1]:
+            continue
+        date, exact, old = day[start], start != moves["epochs"][0], ((before or {}).get("stays") or {}).get(vote)
+        if not exact and old:
+            first, last, j = old[-1]
+            if last is None and place(before, j) == place(moves, k):
+                date, exact = before["dates"][before["epochs"].index(first)], first != before["epochs"][0]
+            else:                             # just before our first snapshot it was somewhere else, or nowhere
+                exact = True
+        out[vote] = [cluster.rows[-1][vote].ip, *place(moves, k), date, exact]
+    return out
+
+
 def on_map(places, spots):
     for p in places:
         p["lat"], p["lon"] = spots.get((p["country_code"], p["city"])) or (None, None)
@@ -833,6 +853,8 @@ def main():
         return
     spots = atlas(Path(paths["data_dir"]) / "current" / args.cluster / "validators.json", out / "moves.json")
     trends, moves = cluster.trends(analyzer, spots), cluster.moves()
+    save(out / "since.json", {"meta": cluster.meta(),             # for the analyzer, geolocation.since; not published
+                              "validators": here_since(cluster, moves, past("stays") if args.cluster == "mainnet-beta" else None)})
     on_map(moves["places"], spots)
     chain = {}
     if args.cluster == "mainnet-beta":

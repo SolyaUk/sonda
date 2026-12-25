@@ -9,6 +9,8 @@ Changes in v3.26.0 (2026-12-25):
   sorts by their authorities; how large the largest source of a validator is;
   what the stake of the Foundation does to the shared fate of the network (see
   stake_sources.py).
+- geolocation.since and since_exact on every validator: the day on which it came
+  to the place where it is now, on mainnet back to May 2024.
 
 Changes in v3.25.0 (2026-12-25):
 - Two more proofs for nodes that ping cannot reach. geolocation.basis "route":
@@ -2283,6 +2285,7 @@ class SolanaNetworkAnalyzer:
         self.tickets_doc = None                  # v3.19: ticket_watch.py file of this cluster
         self.rewards_doc = None                  # v3.23: series/rewards.json, mainnet
         self.stake_sources = self.stake_sources_file = None   # v3.26: metrics.stake_sources and stake_sources.json, mainnet
+        self.since = {}                          # v3.26: {vote account: (date, exact)}, geolocation.since
         self.jito_check = None                   # v3.20: the rules of the Jito steward applied by us (mainnet)
         self.records: List[NodeInfo] = []
         self.all_ips: Set[str] = set()
@@ -2380,6 +2383,7 @@ class SolanaNetworkAnalyzer:
         self._detect_co_hosted(); self._determine_version_status(); self._calculate_superminority()
         self._judge_validators()     # v3.16
         self._attach_stake_sources()  # v3.26, needs the places; non-critical
+        self._attach_since()         # v3.26: epochs/<cluster>/since.json, non-critical
         return True
 
     def _pick_rpc(self):
@@ -3970,6 +3974,46 @@ class SolanaNetworkAnalyzer:
             logger.info(f"✅ Stake sources: epoch {max(epochs)}, the Foundation {summary['foundation']['stake_pct']}%, pools {summary['pools']['stake_pct']}%")
         except Exception as e:                    # the snapshot does not wait for it
             logger.warning(f"⚠️  Stake sources: {type(e).__name__}: {e}")
+
+    def _attach_since(self):
+        """v3.26: geolocation.since, the day on which a validator came to the place where it is, from since.json (epochs.py, at the
+        start of every epoch). Who has moved after that is remembered in moved.json until the next epoch. A place counts as a new
+        one only with another address: the same address in another city is a database that has corrected itself."""
+        if not self.data_dir:
+            return
+        folder = os.path.join(self.data_dir, "epochs", self.cluster)
+        try:
+            with open(os.path.join(folder, "since.json")) as f:
+                doc = json.load(f)
+            if self.genesis_hash and doc["meta"]["genesis"] != self.genesis_hash:
+                return
+            path, first, moved = os.path.join(folder, "moved.json"), False, {}
+            try:
+                with open(path) as f:
+                    moved = json.load(f)
+            except FileNotFoundError:
+                first = True                  # who had moved before anybody looked: the day is not known
+            today, now = datetime.now(timezone.utc).strftime("%Y-%m-%d"), {}
+            for r in self.records:
+                g, row = self.geo_data.get(r.ip_address) if r.is_validator and r.ip_address else None, doc["validators"].get(r.vote_account)
+                if not g or not row or not g.country_code or g.country_code == "??":
+                    continue
+                here = [g.provider or g.asn_name, g.country_code, g.metro or g.city]
+                if r.ip_address == row[0] or here == row[1:4]:
+                    self.since[r.vote_account] = (row[4], row[5])
+                    continue
+                old = moved.get(r.vote_account)
+                now[r.vote_account] = old if old and (old[0] == r.ip_address or old[1:4] == here) else [r.ip_address, *here, None if first else today]
+                if now[r.vote_account][4]:
+                    self.since[r.vote_account] = (now[r.vote_account][4], True)
+            if first or now != moved:
+                with open(path + ".tmp", "w") as f:
+                    json.dump(now, f, separators=(",", ":"))
+                os.replace(path + ".tmp", path)
+        except FileNotFoundError:
+            return
+        except Exception as e:
+            logger.warning(f"⚠️  Since: {type(e).__name__}: {e}")
 
     def _vote_metrics(self, all_val):
         """v3.13 step 7: metrics.votes. Who misses votes, and whose signatures finalize the chain."""
@@ -5893,6 +5937,8 @@ class SolanaNetworkAnalyzer:
                 d["geolocation"]["route"] = geo.sources["_route"]         # v3.25
             if geo.sources.get("_region"):
                 d["geolocation"]["cloud_region"] = geo.sources["_region"]
+            if rec.is_validator and rec.vote_account in self.since:
+                d["geolocation"]["since"], d["geolocation"]["since_exact"] = self.since[rec.vote_account]     # v3.26
         else:
             d["geolocation"] = None
 
