@@ -128,6 +128,7 @@ Published per validator (`shared_fate`, `uptime`, `commission_record`, `checks`)
 | **Stake pools** | Ranks and stake in Jito, xSHIN, SOL Strategies, JPool and JagPool, the pool's own reasons, number of funded places. Scores and shares of Jito come from the account of its steward program on chain |
 | **Outlook for the Jito pool** | The rules of the steward applied to the same accounts by SONDA, every six hours: who keeps a place at the next scoring if everybody goes on as now, what the last place takes now, took in the past epochs and will take, and for everybody without a place the smallest change that gives one, with the epoch in which it does. The last scoring is repeated every time, and the outlook is published only while at least 98% of its scores come out the same as on chain; a forecast made as many epochs before it is compared with what came |
 | **Validator age** | Epochs with vote credits, counted the way Jito does it (JIP-25) from on-chain ValidatorHistory |
+| **Where validators stood since May 2024** | The ValidatorHistory program of Jito keeps the stake, the address and the client of every validator for 512 epochs. With the routing tables (iptoasn.com) and location tables (DB-IP Lite) of those months SONDA turned the addresses into providers, countries and cities, back to 9 May 2024. For the epochs that we have seen ourselves the provider comes out right for 99.4 to 100% of the stake |
 | **Protocol** | Consensus mode, feature gates, BLS pubkeys, genesis hash, rollback detection, cluster status from every configured RPC |
 
 ### Voting under Alpenglow
@@ -183,6 +184,8 @@ sonda/
 │   ├── timeseries.py               SQLite state tracking, event detection
 │   ├── epochs.py                   Trends, moves, records and the archive of epochs
 │   ├── provider_series.py          Every hosting provider, epoch by epoch
+│   ├── past_from_chain.py          Where validators stood from May 2024 to April 2026, rebuilt once from the chain
+│   ├── past/                       Its results
 │   ├── endpoint_history.py         When block engines, BAM nodes and entrypoints did not answer
 │   ├── validator_logos.py          Our own copies of the logos that validators publish
 │   ├── vote_watch.py               Missed votes and share in finalization, every 20 s
@@ -521,12 +524,14 @@ data.sonda.network/
 │   ├── mainnet-beta/
 │   │   ├── trends.json              ~200 KB, one number per epoch since April 2026
 │   │   ├── moves.json               ~350 KB, where every validator was and when it moved
+│   │   ├── past.json                ~580 KB, the same as trends.json from May 2024 to April 2026
+│   │   ├── past_stays.json          ~250 KB, where every validator was in that time
 │   │   ├── record.json              ~400 KB, outages and changes of commission
 │   │   ├── outages.json             ~45 KB, common outages of a provider, steadiness of every place
 │   │   ├── halts.json               Times when the cluster made no blocks, since April 2026
 │   │   ├── endpoints.json           ~35 KB, availability of public endpoints by day, and their outages
 │   │   ├── series/{vote}.json       ~8 KB, stake, performance and commissions of a validator since May 2024
-│   │   ├── providers/{slug}.json    ~6 KB, stake, validators, arrivals and time offline of a hosting provider
+│   │   ├── providers/{slug}.json    ~10 KB, stake, validators, arrivals and time offline of a hosting provider since May 2024
 │   │   ├── index.json               List of the archived snapshots
 │   │   └── 5eykt4Us/epoch-N.json.gz Last full snapshot of epoch N
 │   ├── testnet/
@@ -542,6 +547,8 @@ data.sonda.network/
 ### Epochs: trends, moves, records, outages, endpoints and series
 
 The files are written again at the start of every epoch. `epochs` and `dates` are the axis; every list next to them has one value per epoch.
+
+SONDA has snapshots of its own since epoch 961, 24 April 2026. `past.json` and `past_stays.json` have the form of `trends.json` and of `stays` in `moves.json` and end one epoch before, so the lists can be put one after the other. `lines.covered_stake_pct` says how much of the stake could be found: validators whose vote account was closed since are missing, 3.5% of the stake in May 2024 and less than 1% from September 2025 on. `meta.unsure` names the epochs in which the Jito client said that it runs BAM whether it did or not; they have only the sum of both. How it was done and how right it is: [`automation/past_from_chain.py`](automation/past_from_chain.py). The location tables of the past are [DB-IP](https://db-ip.com) Lite, CC BY 4.0.
 
 ```json
 // trends.json
@@ -601,6 +608,7 @@ Every endpoint is asked once a minute from one server: a TCP connection, an HTTP
 
 ```json
 // providers/{slug}.json: a hosting provider, one value per epoch from its first to its last epoch with a validator
+// (two epochs here), on mainnet since epoch 613
 { "provider": "Latitude.sh", "from_epoch": 961, "to_epoch": 1123, "stake_pct": [9.072, 9.021], "stake_sol": [38521262, 38604253], "rank": [3, 3],
   "validators": [126, 126], "cities": [19, 19], "came": [null, 0], "left": [null, 0], "offline_pct": [null, null], "performance_pct": [99.96, 99.98] }
 
@@ -638,7 +646,7 @@ A move needs a new address, a new provider or city, and at least two epochs in b
 | BLS pubkey tracking | Live | All clusters |
 | Validator age, stake pool ranks | Live | Age on all clusters, pool ranks on mainnet |
 | Missed votes, share in finalization | Live | All clusters, in the public JSON |
-| Trends, moves, archive of epochs | Live | Every epoch since April 2026, in the public JSON |
+| Trends, moves, archive of epochs | Live | Trends and places for every epoch since May 2024, moves since April 2026, in the public JSON |
 | Shared fate, time offline, checks | Live | All clusters, in the public JSON; record of commission on mainnet |
 | systemd service | Live | 4 workers, auto-restart, daily log rotation |
 | Cloudflare R2 publishing | Live | data.sonda.network, public read |
@@ -659,7 +667,7 @@ The same phases as on [sonda.network](https://sonda.network/#about).
 
 **Phase 2, in progress.** Validator table and profiles, validator age, stake pool ranks, datacenters by provider, cluster status and chain vitals are done. Next: range and region filters, validator profile redesign, methodology page.
 
-**Phase 3, started.** Historical analytics. The data is public already: decentralization trends and moves of validators for every epoch since April 2026, an archive of full snapshots since December 2026. Next: pages for it, location history since 2021, per-epoch performance for validators and datacenters, endpoint availability history.
+**Phase 3, started.** Historical analytics. The data is public already: decentralization trends, places of validators and hosting providers for every epoch since May 2024, moves since April 2026, an archive of full snapshots since December 2026, per-epoch performance of validators and providers, availability of endpoints. Next: pages for all of it, and the years from 2021 to May 2024, as far as a source for them can be found.
 
 **Phase 4, planned.** Public API, JSON exports, attribution program for downstream tools.
 

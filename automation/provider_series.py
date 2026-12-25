@@ -1,9 +1,12 @@
 """
-provider_series.py - a hosting provider epoch by epoch (v1.0, 2026-12-25)
+provider_series.py - a hosting provider epoch by epoch (v1.1, 2026-12-25)
 
 Used by epochs.py, for every cluster. Results:
   epochs/<cluster>/providers/<slug>.json   one provider, from its first to its last epoch with a validator
   epochs/<cluster>/providers/axis.json     dates of the epochs, the whole network to compare with, all files
+
+On mainnet the files begin in May 2024: the epochs before our own snapshots come from past/, see past_from_chain.py.
+axis.own_from_epoch is the first of our own, came and left are not known for it.
 
 The slug is the one of the site: lower case, everything that is not a letter or a digit becomes one "-".
 All rows have one value per epoch, null = not known:
@@ -71,6 +74,29 @@ def offline(cluster, up):
                             out[k][name][part] += running(x, y)
                     k += 1
     return out
+
+
+def prepend(docs, axis, past):
+    """Puts the epochs before our own snapshots in front of the files. past: {"axis", "files"} as from build()."""
+    before, own = past["axis"], axis["from_epoch"]
+    if before["to_epoch"] != own - 1:
+        raise ValueError(f"the past ends with epoch {before['to_epoch']}, our own snapshots begin with {own}")
+    nobody = {"stake_pct": 0, "stake_sol": 0, "validators": 0, "cities": 0}
+    for key, old in past["files"].items():
+        new = docs.get(key)
+        if new and new["provider"] != old["provider"]:
+            logger.warning(f"no past for {new['provider']!r}: the file {key!r} belonged to {old['provider']!r}")
+            continue
+        if not new:
+            docs[key] = old
+        else:
+            between = new["from_epoch"] - old["to_epoch"] - 1
+            docs[key] = {**new, "from_epoch": old["from_epoch"], **{row: old[row] + [nobody.get(row)] * between + new[row] for row in ROWS}}
+        axis["files"][key] = {k: docs[key][k] for k in ("provider", "from_epoch", "to_epoch")}
+    for name, line in axis.items():
+        if isinstance(line, list):
+            line[:0] = before[name]
+    axis.update(from_epoch=before["from_epoch"], own_from_epoch=own)
 
 
 def build(cluster, up, performance=None, alpenglow=None):

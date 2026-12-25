@@ -196,6 +196,10 @@ class Cluster:
             for vote, r in rows.items():
                 if r.ip in known:
                     rows[vote] = r._replace(place=known[r.ip][1])
+        self.settle()
+
+    def settle(self):
+        """Where everybody stood and until when, from the rows of all epochs."""
         self.runs = {vote: self.stays(vote) for vote in dict.fromkeys(v for rows in self.rows for v in rows)}
         self.homes = [{} for _ in self.epochs]     # per epoch: {vote: place}, short switches to a spare server left out
         for vote, runs in self.runs.items():
@@ -663,6 +667,12 @@ def archive(snapshot, out, cluster, upload):
     return upload(out / "index.json", "index.json") if upload else True
 
 
+def past(name):
+    """A result of past_from_chain.py: mainnet from May 2024 until our own first snapshot."""
+    with gzip.open(Path(__file__).with_name("past") / f"{name}.json.gz", "rt") as f:
+        return json.load(f)
+
+
 def save(path, doc):
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(f"{path}.tmp", "w") as f:
@@ -720,6 +730,8 @@ def main():
             for vote, (first, line) in series_upload.remembered(Path(paths["data_dir"]) / "series" / "performance.json").items():
                 rewards[vote] = {first + k: x for k, x in enumerate(line) if x is not None}
         files, axis = provider_series.build(cluster, up, rewards, ALPENGLOW.get(args.cluster))
+        if args.cluster == "mainnet-beta":
+            provider_series.prepend(files, axis, past("providers"))
         if args.no_upload:
             for name, doc in {**files, "axis": axis}.items():
                 save(out / "providers" / f"{name}.json", doc)
@@ -728,6 +740,13 @@ def main():
             logger.info(f"{args.cluster}: providers, {sent} of {len(files) + 1} files" + (f", {len(failed)} not uploaded ({failed[0]})" if failed else ""))
     except Exception as e:
         logger.warning(f"{args.cluster}: no files of providers: {type(e).__name__}: {e}")
+
+    if args.cluster == "mainnet-beta" and not args.no_upload:       # they never change, so this uploads them once
+        try:
+            sent, failed = series_upload.send({"past": past("trends"), "past_stays": past("stays")}, "epochs/mainnet-beta/", out / "past_uploaded.json", config)
+            logger.info(f"{args.cluster}: the years before, {sent} files" + (f", {len(failed)} not uploaded ({failed[0]})" if failed else ""))
+        except Exception as e:
+            logger.warning(f"{args.cluster}: no past: {type(e).__name__}")
 
     # last, because the first run takes minutes on mainnet; without it everything else is still published
     try:
