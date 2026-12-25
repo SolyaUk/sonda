@@ -15,6 +15,8 @@ first; then it has nothing more to ask. Whenever a file has come it writes and p
   epochs/mainnet-beta/after_foundation.json   what became of the validators to which the Foundation stopped delegating
   epochs/mainnet-beta/block_income.json       what a leader slot brings, by place and by software, see block_income.py
   epochs/mainnet-beta/earnings.json           does a validator pay for itself, see earnings.py
+  epochs/mainnet-beta/closed_accounts.json    vote accounts that had stake once and that nobody lists any more, with the first and
+                                              the last epoch in which they were seen: past_from_chain.py can ask for their history
 
 A thread of run_sonda.py; `source_watch: false` at the top level of the config turns it off. By hand:
   python3 source_watch.py --config config.yaml [--epochs 613,617] [--no-upload]
@@ -109,15 +111,19 @@ class SourceWatch(threading.Thread):
 
     def build(self, have):
         """Both documents, or None when the epochs have no dates yet."""
-        days, homes, past = self.days(), self.homes(), stake_sources.Past()
+        days, homes, past, closed = self.days(), self.homes(), stake_sources.Past(), {}
         for e, rows in stake_sources.read(self.folder, [e for e in have if e in days]):
             past.add(e, days[e], rows, {vote: place[:2] for vote, stays in homes.items() for a, b, place in stays if a <= e <= b})
+            for vote in rows:
+                if vote not in homes:
+                    closed.setdefault(vote, [e, e])[1] = e
         if len(past.epochs) <= stake_sources.SETTLED:
             return None
         meta = {"cluster": CLUSTER, "source": "Trillium", "updated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 "from_epoch": past.epochs[0], "to_epoch": past.epochs[-1], "still_missing": len(self.missing(have) or [])}
         day = {e: date.fromisoformat(d[:10]).toordinal() for e, d in days.items()}
-        out = {"stake_sources": {"meta": meta, **past.history()}, "after_foundation": {"meta": meta, **past.left_alone(day.get)}}
+        out = {"stake_sources": {"meta": meta, **past.history()}, "after_foundation": {"meta": meta, **past.left_alone(day.get)},
+               "closed_accounts": {"meta": meta, "votes": closed}}
         for name, make in (("block_income", lambda: self.income([e for e in have if e in days], days, homes)), ("earnings", lambda: self.earned(have, homes))):
             try:
                 doc = make()

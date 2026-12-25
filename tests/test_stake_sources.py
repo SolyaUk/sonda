@@ -1,6 +1,11 @@
 """Who delegates the stake, and does it go where others are not."""
 
+import gzip
+import json
+import threading
+
 import pytest
+import source_watch
 import stake_sources
 
 
@@ -64,3 +69,14 @@ def test_a_part_of_an_epoch_is_not_kept(tmp_path):
     assert not stake_sources.save(tmp_path, 1123, [{**row, "vote_account_pubkey": f"v{i}"} for i in range(100)])
     assert stake_sources.save(tmp_path, 1123, [{**row, "vote_account_pubkey": f"v{i}"} for i in range(500)])
     assert stake_sources.kept(tmp_path) == [1123]
+
+
+def test_the_watch_lists_the_accounts_that_are_closed_today(root, tmp_path):
+    """Who had stake once and is in no other list: with these keys the history of the past can be completed."""
+    known = next(iter(json.loads(gzip.decompress((root / "automation" / "past" / "stays.json.gz").read_bytes()))["stays"]))
+    row = lambda vote: {"vote_account_pubkey": vote, "activated_stake": 80_000, "stake_pools": {"JITO": 500}, "vote_credits": 1}
+    for i in range(12):
+        there = [known, "gone"] if 2 <= i <= 5 else [known]
+        assert stake_sources.save(tmp_path / "stake_sources", 613 + 4 * i, [row(vote) for vote in there + [f"other{k}" for k in range(320)]])
+    doc = source_watch.SourceWatch(tmp_path, threading.Event()).build([613 + 4 * i for i in range(12)])["closed_accounts"]
+    assert doc["votes"]["gone"] == [621, 633] and doc["votes"]["other7"] == [613, 657] and known not in doc["votes"] and len(doc["votes"]) == 321
