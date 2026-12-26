@@ -3811,7 +3811,7 @@ class SolanaNetworkAnalyzer:
             own, size = row["missed"] - row["shared"], (self.votes_doc.get("lamports_per_vote") or {}).get(vote)
             return {
                 "epoch": ep["epoch"], "admitted": row["admitted"], "possible": row["seen"], "missed": row["missed"], "missed_own": own,
-                "missed_own_pct": round(100.0 * own / row["seen"], 3) if row["seen"] >= VOTES_MIN_POSSIBLE else None,
+                "missed_own_pct": round(100.0 * own / row["seen"], 4) if row["seen"] >= VOTES_MIN_POSSIBLE else None,       # one of 432,000 is not none
                 # v3.28: what it was not paid for all votes that it has missed, by the lamports per vote of this epoch
                 "missed_sol": round(row["missed"] / row["seen"] * ep["possible"] * size / 1e9, 4) if row["seen"] >= VOTES_MIN_POSSIBLE and size else None,
                 "finality_pct": round(100.0 * row["fin"] / row["n"], 1) if row["n"] >= FINALITY_MIN_SAMPLES else None,

@@ -209,7 +209,7 @@ Who misses votes is in `votes` of every validator, the epoch so far and, under `
 }
 ```
 
-The figures of the cluster are in `metrics.votes.now.on_the_way`, all pairs in `current/<cluster>/unheard.json`, one row for each in the order of `fields` (`leader, validator, lost, of`), for the epoch so far (`now`) and the one before it (`previous`). A pair is in it when at least half of the votes were lost since the first loss, in two turns or more, and chance can be ruled out.
+The figures of the cluster are in `metrics.votes.now.on_the_way`, all pairs in `current/<cluster>/unheard.json`, one row for each in the order of `fields` (`leader, validator, lost, of`), for the epoch so far (`now`) and the one before it (`previous`). A pair is in it when at least half of the votes were lost since the first loss, in two turns or more, and chance can be ruled out. A row is one direction, the votes of one server in the blocks of the other; `couples` counts every two servers once, `pairs` the rows.
 
 What reaches the people who stake is in `rewards` of every validator and in `metrics.rewards` (mainnet):
 

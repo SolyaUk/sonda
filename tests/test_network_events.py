@@ -71,7 +71,7 @@ def test_a_rule_that_fails_does_not_silence_the_others(monkeypatch, tmp_path):
 
 def test_the_message_of_an_epoch_counts_the_pairs_that_do_not_hear_each_other():
     row = {"vote_account": "V", "identity_pubkey": "I", "role": "validator", "activated_stake_lamports": 10, "stake_percentage": 1.0}
-    snapshot = lambda epoch, turns: {"epoch": epoch, "metrics": {"votes": {"previous": {"on_the_way": {"turns": turns, "pairs": 212, "cost_sol": 41.7}}}}}
+    snapshot = lambda epoch, turns: {"epoch": epoch, "metrics": {"votes": {"previous": {"on_the_way": {"turns": turns, "pairs": 212, "couples": 131, "cost_sol": 41.7}}}}}
     said = lambda turns: network_events.epoch_begins({"figures": network_events.facts(snapshot(1125, turns), [row], ())}, network_events.facts(snapshot(1126, turns), [row], ()))[0]
-    assert "212 pairs of servers do not hear each other, which cost them 42 SOL of vote rewards." in said(86000)
+    assert "131 pairs of servers do not hear each other, which cost them 42 SOL of vote rewards." in said(86000)       # two servers once
     assert "hear each other" not in said(5000)                                                     # the service was off for most of the epoch

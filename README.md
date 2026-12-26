@@ -287,13 +287,13 @@ The method and how it was checked: [`automation/vote_watch.py`](automation/vote_
 
 ### Who does not hear whom
 
-A vote goes to all validators, but only one can put it into a block and have it paid: the leader of the eighth slot after it. When it does not reach this one, it is lost, although everybody else has it. An operator sees that votes are missing, and has no way to find out where. SONDA names the leaders, for every validator on every cluster:
+A vote goes to all validators, but only one can put it into a block and have it paid: the leader of the eighth slot after it. When it does not reach this one, it is lost, although everybody else has it. Operators call it a vote blackhole: the validator that loses them sees that votes are missing, but not with whom. SONDA names the leaders, for every validator on every cluster:
 
 - For a vote in its block a leader is paid as much as the voter. So its credits say how much was in its blocks, to the lamport.
 - Nine turns of ten have every vote there is, and all these leaders get the same sum.
 - Whoever gets less has left out votes. Every validator is paid another amount per vote, so the difference says whose they were.
 
-What comes out is seldom a late vote. In the first 80 minutes on mainnet, on 26 December 2026, 4,509 of 5,078 turns had every vote, and in nearly all the others the missing votes could be named. Four of five belong to 51 pairs of servers, most of which do not hear each other at all, turn after turn, while both are fine with everybody else: a firewall, a broken route, an identity that was changed and not noticed. The others were lost here and there, or by validators that were just going off or coming back. Distance plays a small part: apart from these pairs the leaders in Europe lack 0.005% of the votes, and those in Asia 0.02%.
+What comes out is seldom a late vote. In the first 80 minutes on mainnet, on 26 December 2026, 4,509 of 5,078 turns had every vote, and in nearly all the others the missing votes could be named. Four of five belong to 45 pairs of servers, most of which do not hear each other at all, turn after turn, while both are fine with everybody else: a firewall, a broken route, an identity that was changed and not noticed. The others were lost here and there, or by validators that were just going off or coming back. Distance plays a small part: apart from these pairs the leaders in Europe lack 0.005% of the votes, and those in Asia 0.02%.
 
 Some pairs come in groups: five servers at one provider and five at another, in five cities, that do not hear each other in either direction; two servers in Amsterdam and seven in Asia, nearly all of them at the same provider. One pair were two servers of the same operator in the same data centre, and it cost them 27 SOL in every epoch, half of it as voters and half as leaders. Twice since October one of the two had stood in another city for some days: neither lost a vote then, and both did again as soon as it was back.
 

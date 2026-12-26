@@ -71,6 +71,7 @@ def test_the_summary():
     need = {x["commission_pct"]: x["stake_sol"] for x in doc["needed"]}
     assert abs(need[0] - 0.8 / (6 / stake)) < 100 and need[0] > need[5] > need[10]
     assert [(b["from_sol"], b["validators"], b["covered"]) for b in doc["by_stake"] if b["validators"]] == [(0, 2, 0), (50_000, 1, 1), (250_000, 1, 1)]
+    assert [sum(b[k] for b in doc["by_stake"]) for k in ("validators", "covered")] == [doc["validators"], doc["covered"]]      # the table and the whole are the same people
 
 
 def test_what_the_foundation_means():

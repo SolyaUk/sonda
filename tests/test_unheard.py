@@ -97,3 +97,10 @@ def test_what_the_page_of_a_validator_gets():
     assert "unheard" not in rows["C"] and rows["C"]["leaves_out"]["pct"] == 0.0
     assert (figures["turns"], figures["complete_pct"], figures["pairs"], figures["validators"], figures["leaders"]) == (162, 67.9, 1, 1, 1)
     assert unheard.report({}, {}, {}, {}) == ({}, None, [])
+
+
+def test_two_servers_that_do_not_hear_each_other_both_ways_are_one_couple():
+    one_way = {"leaders": {"A": [52, 0.5, 52, 0], "B": [30, 0.3, 30, 0], "C": [40, 0.4, 40, 0]}, "pairs": {"A": {"B": [208, 52, 0]}, "C": {"A": [160, 40, 0]}}}
+    both_ways = {**one_way, "pairs": {**one_way["pairs"], "B": {"A": [120, 30, 0]}}}
+    count = lambda way: [unheard.report(way, dict.fromkeys("ABC", 0.02), {}, dict.fromkeys("ABC", 0.3))[1][k] for k in ("pairs", "couples")]
+    assert count(one_way) == [2, 2] and count(both_ways) == [3, 2]

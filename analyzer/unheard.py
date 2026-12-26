@@ -3,7 +3,8 @@ unheard.py - which leader leaves out whose votes (v1.0, 2026-12-26)
 
 Under Alpenglow a validator sends its vote for a slot to everybody, and the leader of the eighth slot after it writes the
 votes that have come to him into his block. Only these are paid. So a vote can be lost although everybody else has it: it was
-enough that it did not reach this one leader. An operator sees that votes are missing, and has no way to find out where.
+enough that it did not reach this one leader. Operators call it a vote blackhole. The validator that loses them sees that votes
+are missing, but not with whom.
 
 It can be read from the same samples of getVoteAccounts from which vote_watch.py counts the missed votes, every 20 seconds:
 
@@ -16,7 +17,8 @@ It can be read from the same samples of getVoteAccounts from which vote_watch.py
 
 First tried on 80 minutes of mainnet on 26 December 2026: 5078 turns of four blocks, 4509 of them complete, 548 of the others
 solved, 21 not. What is behind it is mostly the same: not a slow block now and then, but a pair of servers that do not hear each
-other at all, turn after turn, while both are fine with everybody else. Four of five missing votes belong to 51 such pairs.
+other at all, turn after turn, while both are fine with everybody else. Four of five missing votes belong to 45 such couples of
+servers.
 
 The proof does not depend on the method. Two servers of one operator in one data centre lost each other's votes, 2.5% and 0.9% of
 all, which is just the share of the slots that the other one leads. By the vote rewards of every epoch since October both had lost
@@ -213,7 +215,8 @@ def report(way, missed, sizes, leads):
       unheard      {lost_pct, leaders, cost_sol, by: [{vote, lost, of}]}: leaders that do not get its votes; lost_pct: of all its
                    votes, cost_sol: what the voter does not get for them in an epoch. None when there is no such leader
       leaves_out   {turns, pct, validators, cost_sol, whose: [{vote, lost, of}]}: the same from the side of the leader; pct: of all votes
-                   by stake, cost_sol: his own part of the reward. None when none of its turns has been looked at"""
+                   by stake, cost_sol: his own part of the reward. None when none of its turns has been looked at
+    A pair is one direction, the votes of one in the blocks of the other; couples in the figures counts every two servers once"""
     if not (way or {}).get("leaders"):
         return {}, None, []
     pairs, out, all_ = regular(way, missed), {}, sum(sizes.values())
@@ -233,5 +236,6 @@ def report(way, missed, sizes, leads):
     total = [sum(row[i] for row in way["leaders"].values()) for i in range(4)]
     costs = [r[k]["cost_sol"] for r in out.values() for k in ("unheard", "leaves_out") if (r.get(k) or {}).get("cost_sol")]
     return out, {"turns": total[0], "complete_pct": round(100 * (1 - total[2] / total[0]), 2), "left_out_pct": round(100 * total[1] / total[0], 4),
-                 "unsolved_pct": round(100 * total[3] / total[0], 2), "pairs": len(pairs), "validators": len(by), "leaders": len(whose),
+                 "unsolved_pct": round(100 * total[3] / total[0], 2), "pairs": len(pairs), "couples": len({frozenset(p[:2]) for p in pairs}),
+                 "validators": len(by), "leaders": len(whose),
                  "cost_sol": round(sum(costs), 2) if all_ else None}, pairs

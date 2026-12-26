@@ -551,7 +551,7 @@ def facts(snapshot, validators, firedancer):
     return {"epoch": snapshot["epoch"], "votes": sorted(r["vote_account"] for r in validators), "homes": {r["vote_account"]: home(r)[:2] for r in validators if home(r)},
             "fees": {r["vote_account"]: [r["commission"], round(r.get("stake_percentage") or 0, 4)] for r in validators if r.get("commission") is not None},
             "voting": sum(not r.get("delinquent") for r in validators), "missed": [sum(x == 0 for x in missed), sum(x > 1 for x in missed)] if len(missed) >= 100 else None,
-            "unheard": [way["pairs"], way["cost_sol"]] if way.get("turns", 0) >= WAY_TURNS and way["pairs"] > 1 and way.get("cost_sol") else None,
+            "unheard": [way["couples"], way["cost_sol"]] if way.get("turns", 0) >= WAY_TURNS and way.get("couples", 0) > 1 and way.get("cost_sol") else None,
             "dz": (metrics.get("doublezero") or {}).get("validators_stake_percent") if (metrics.get("doublezero") or {}).get("source") in (None, "malbec") else None,
             "bam": (metrics.get("bam") or {}).get("stake_percentage"),
             "firedancer": round(sum(r.get("stake_percentage") or 0 for r in validators if any(f in (r.get("client_type") or "").lower() for f in firedancer)), 2),

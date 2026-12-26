@@ -33,6 +33,7 @@ Changed:
 - **The number of validators in the past counts who voted.** Before, accounts with a forgotten stake went in and out. 1 January 2026: 789 instead of 808.
 - 730 closed validators have been found on the chain, so the record since May 2024 is complete but for ten names in an epoch at most.
 - Suburbs belong to their city in the past as well, and more networks have their usual names.
+- One lost vote of 400,000 is no longer shown as none: `missed_own_pct` and `missed_votes_pct` have four digits.
 
 ## 25 December 2026 (3.18.1 to 3.25.0)
 
