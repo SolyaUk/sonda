@@ -274,10 +274,10 @@ Under Alpenglow a leader may begin when validators with 60% of the stake have si
 
 | A turn led from | is longer by | |
 |---|---|---|
-| North America | 55 ms (44 to 66) | than a turn led from Europe |
-| Asia | 148 ms (135 to 161) | |
-| Amsterdam, London, New York, Chicago | 20, 32, 36, 51 ms | than one led from Frankfurt |
-| Singapore, Hong Kong, Tokyo | 150, 171, 175 ms | |
+| North America | 54 ms (43 to 64) | than a turn led from Europe |
+| Asia | 149 ms (136 to 162) | |
+| Amsterdam, London, New York, Chicago | 19, 29, 35, 47 ms | than one led from Frankfurt |
+| Singapore, Hong Kong, Tokyo | 148, 168, 175 ms | |
 
 A turn is four blocks and lasts 866 ms on average. All together this takes 2.7% of the time of the chain (2.4 to 2.9), against a chain with all its leaders in Europe: that is the price of a network that does not stand in one place. The leader itself pays nothing: a move out of Europe costs no votes, and blocks are not skipped more often after a distant leader. The Solana Foundation measured the [first block of a turn](https://solana.com/news/lowering-slot-time-and-validators-economic) in the summer, before Alpenglow: 28 ms late when the leader before stood within 500 km, 122 ms beyond 8,000 km.
 

@@ -16,7 +16,7 @@ answer is good to 6 milliseconds for a continent. The software of the leaders is
 from place to place and makes a turn longer or shorter by itself; what is published is the place, on the same software.
 
 First result, epochs 1123 and 1124 of mainnet, 24 to 26 December 2026 (past/pace_*.json.gz): a turn led from North America is
-55 ms longer than one led from Europe, from Asia 148 ms. The wait is before the first block of the distant leader, where the
+54 ms longer than one led from Europe, from Asia 149 ms. The wait is before the first block of the distant leader, where the
 signatures have to come, and it hardly gets shorter when the leader before stands near as well: that one is just as far from
 the stake. When "fast leader handover" is switched on (SIMD-0337), a leader begins on a block that is not certified yet, and
 most of this should go away. The next epoch will show it.
