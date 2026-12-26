@@ -1,4 +1,5 @@
 """The pages of the repository: every link between them leads somewhere, and what they say about files is true."""
+import json
 import re
 from pathlib import Path
 
@@ -45,3 +46,17 @@ def test_the_version_is_the_same_everywhere():
     newest = re.search(r"(?m)^## .*\((?:[\d.]+ to )?([\d.]+)\)$", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")).group(1)
     cited = re.search(r"(?m)^version: ([\d.]+)$", (ROOT / "CITATION.cff").read_text(encoding="utf-8")).group(1)
     assert version == newest == cited
+
+
+def test_the_notebook_draws_from_tables_that_are_there():
+    import datasets
+    book = json.loads((ROOT / "examples/where_solana_stands.ipynb").read_text(encoding="utf-8"))
+    code = ["".join(cell["source"]) for cell in book["cells"] if cell["cell_type"] == "code"]
+    for source in code:
+        compile(source, "notebook", "exec")
+    asked = set(re.findall(r'table\("(\w+)"\)', "\n".join(code)))
+    assert asked == {"countries", "providers", "network", "outages"} and asked <= set(datasets.TABLES)
+    columns = {column for name in asked for column in datasets.TABLES[name][2]}
+    for column in ("continent", "stake_pct", "provider", "validators", "nakamoto_validators", "half_within_km", "begin", "cities", "minutes", "announced"):
+        assert column in columns and f'"{column}"' in "\n".join(code), column
+    assert not [o for cell in book["cells"] for o in cell.get("outputs", []) if o["output_type"] == "error"]

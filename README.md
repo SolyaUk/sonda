@@ -234,9 +234,11 @@ Where the stake of mainnet stood, epoch by epoch since May 2021:
 | Largest country | Germany 20% | Germany 23% | United States 23% | Germany 36% |
 | Shared fate | 25.6 | 22.4 | 18.1 | 29.5 |
 
+![The share of six hosting providers in the stake of Solana from May 2021 to December 2026: Hetzner falls from 23 per cent to nothing in November 2022, TeraSwitch grows to 31 per cent](docs/pictures/providers_since_2021.png)
+
 From July 2021 to June 2022 Amazon alone had more than a third of the stake, enough to stop the network. At the beginning of November 2022 Hetzner, where 23% of the stake and half of all validators were, blocked Solana, and within a few days they were gone from there. The stake was spread best in January 2023 and in May 2024. Since then it has gathered again: in February 2026 the shared fate was 31, the highest of all these years, and Germany has never had as much of the stake as in 2026.
 
-The files are `epochs/mainnet-beta/past_2021.json`, `past.json` (from May 2024) and `trends.json` (from April 2026). The first one is put together from public records of the time; the provider is reliable, the country is right for about nine tenths of the stake. Validator Health Reports of the Solana Foundation from 2022 and 2023 name the same numbers of validators to within 1.5%. The method: [`automation/past_from_records.py`](automation/past_from_records.py), [`automation/past_from_chain.py`](automation/past_from_chain.py).
+[A notebook](examples/where_solana_stands.ipynb) draws this picture and four more from the public tables; it runs in the browser, without a key. The files are `epochs/mainnet-beta/past_2021.json`, `past.json` (from May 2024) and `trends.json` (from April 2026). The first one is put together from public records of the time; the provider is reliable, the country is right for about nine tenths of the stake. Validator Health Reports of the Solana Foundation from 2022 and 2023 name the same numbers of validators to within 1.5%. The method: [`automation/past_from_records.py`](automation/past_from_records.py), [`automation/past_from_chain.py`](automation/past_from_chain.py).
 
 ### What followed
 
@@ -458,6 +460,7 @@ sonda/
 │   └── README.md                   Installation and troubleshooting
 │
 ├── docs/DATA.md                    Which public file has what, and what its fields mean
+├── examples/                       A notebook that draws five years of Solana from the public tables
 ├── tests/                          What SONDA says, checked against small networks where the answer is known
 ├── requirements.txt                Python packages
 ├── .github/workflows/tests.yml     Runs the tests on every push

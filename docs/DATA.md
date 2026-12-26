@@ -124,6 +124,8 @@ providers = pd.read_csv(url, storage_options={"User-Agent": "pandas"})      # wi
 providers.pivot(index="date", columns="provider", values="stake_pct")[["Amazon", "Hetzner", "TeraSwitch"]].plot()
 ```
 
+A notebook that begins where this ends: [`examples/where_solana_stands.ipynb`](../examples/where_solana_stands.ipynb), [in the browser](https://colab.research.google.com/github/SolyaUk/sonda/blob/main/examples/where_solana_stands.ipynb).
+
 In a spreadsheet: `=IMPORTDATA("https://data.sonda.network/datasets/network.csv")` in Google Sheets, or Data, From Web in Excel. Please name SONDA (https://sonda.network) as the source. The places contain [DB-IP](https://db-ip.com) Lite data, CC BY 4.0.
 
 ## Real-time snapshot (`solana_analyzer.py`)
