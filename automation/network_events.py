@@ -60,6 +60,7 @@ NAMES = {MAINNET: "Mainnet", "testnet": "Testnet", "devnet": "Devnet"}
 MOST = 12                         # messages a day
 DAY = 86400
 SAVE_S = 300
+WAY_TURNS = 60000                 # of 108,000 in an epoch: so many must have been looked at before the pairs are counted in a message
 PROGRAM_S = 2 * DAY               # so long before the first epoch that needs a newer release
 
 HALTED_S = 600
@@ -488,6 +489,8 @@ def epoch_begins(memory, now):
         lines.append(f"Moved: {both([f'{n} to {what}' for n, what in moved if n])}.")
     if now.get("missed"):
         lines.append(f"In the last epoch {now['missed'][0]} missed no votes and {now['missed'][1]} missed more than 1%.")
+    if now.get("unheard"):
+        lines.append(f"{now['unheard'][0]} pairs of servers do not hear each other, which cost them {now['unheard'][1]:.0f} SOL of vote rewards.")
     lines.append("")
     networks = [f"{name} {now[key]:.1f}%{change(now[key], was(key))}" for key, name in (("dz", "DoubleZero"), ("bam", "BAM"), ("firedancer", "Firedancer and its forks")) if now.get(key)]
     if networks:
@@ -543,9 +546,11 @@ def facts(snapshot, validators, firedancer):
             break
     missed = [(r.get("votes") or {}).get("previous") or {} for r in validators if r["role"] != "validator-inactive"]
     missed = [p["missed_own_pct"] for p in missed if p.get("missed_own_pct") is not None]
+    way = ((metrics.get("votes") or {}).get("previous") or {}).get("on_the_way") or {}          # see unheard.py; of a whole epoch only
     return {"epoch": snapshot["epoch"], "votes": sorted(r["vote_account"] for r in validators), "homes": {r["vote_account"]: home(r)[:2] for r in validators if home(r)},
             "fees": {r["vote_account"]: [r["commission"], round(r.get("stake_percentage") or 0, 4)] for r in validators if r.get("commission") is not None},
             "voting": sum(not r.get("delinquent") for r in validators), "missed": [sum(x == 0 for x in missed), sum(x > 1 for x in missed)] if len(missed) >= 100 else None,
+            "unheard": [way["pairs"], way["cost_sol"]] if way.get("turns", 0) >= WAY_TURNS and way["pairs"] > 1 and way.get("cost_sol") else None,
             "dz": (metrics.get("doublezero") or {}).get("validators_stake_percent") if (metrics.get("doublezero") or {}).get("source") in (None, "malbec") else None,
             "bam": (metrics.get("bam") or {}).get("stake_percentage"),
             "firedancer": round(sum(r.get("stake_percentage") or 0 for r in validators if any(f in (r.get("client_type") or "").lower() for f in firedancer)), 2),
