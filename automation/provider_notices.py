@@ -8,9 +8,10 @@ in the way that these pages offer to programs:
 
   atom       the feed of a page made with Atlassian Statuspage or something like it: TeraSwitch, OVHcloud, Latitude.sh
   statusio   the public interface of Status.io: Cherry Servers, Servers.com
+  vultr      the alerts of Vultr, on whose network all servers of Edgevana stand
 
 notices.json (for all clusters): {"meta": {"updated", "pages": {provider: {"url", "read", "ok"}}}, "notices": [
-  {"id", "provider", "kind": "maintenance" | "incident", "state": "now" | "ahead" | "over", "part", "title", "from", "to", "cities": [{"city", "country_code"}],
+  {"id", "provider", "by", "kind": "maintenance" | "incident", "state": "now" | "ahead" | "over", "part", "title", "from", "to", "cities": [{"city", "country_code"}],
    "validators": {cluster: how many stand there now}, "note", "warning", "url", "changed"}, ...]}, what goes on now first, then what is ahead, then the last 60 days.
 
   part   site      the network or the power of a place: a validator there can lose votes
@@ -18,6 +19,7 @@ notices.json (for all clusters): {"meta": {"updated", "pages": {provider: {"url"
          backbone  a line between places: the way of the packets gets longer
          service   the panel, the interface for programs, virtual servers and the like: a server that runs does not care
   cities empty: the provider names none
+  by     the company that says it, when that is not the provider itself
   note, warning   by SONDA, from notices_by_hand.json: what it means for a validator, and what its operator has to do now
 
 The words are those of the provider, the place and the part are read out of the title by the rules below. What was seen once is
@@ -56,7 +58,9 @@ PAGES = {
     "Latitude.sh": ("atom", "https://status.latitude.sh", "https://status.latitude.sh/history.atom"),
     "Cherry Servers": ("statusio", "https://status.cherryservers.com", "https://api.status.io/1.0/status/5a7d5ffb7f1f9904e159a3de"),
     "Servers.com": ("statusio", "https://status-servers.com", "https://api.status.io/1.0/status/5d5c057aa53b160f21cce2ec"),
+    "Edgevana": ("vultr", "https://status.vultr.com", "https://status.vultr.com/alerts.json"),
 }
+BY = {"Edgevana": "Vultr"}
 CLUSTERS = ("mainnet-beta", "testnet", "devnet", "alpenglow-community")
 AGENT = {"User-Agent": "SONDA (https://sonda.network)"}
 SHOWN_DAYS = 60                  # how long something that is over stays in notices.json
@@ -71,6 +75,7 @@ WORK, OVER = ("scheduled", "in progress", "verifying", "completed"), ("completed
 UPDATE = re.compile(rf"\b({MONTH})[a-z]*\.?\s+(\d{{1,2}})\s*,?\s*(?:(\d{{4}})\s*,?\s*(?:at\s*)?)?(\d{{1,2}}):(\d{{2}})(?::\d{{2}})?\s*({ZONE})\W+"
                     r"(Completed|In progress|Scheduled|Verifying|Resolved|Monitoring|Identified|Investigating|Update|Postmortem)\b")
 POINT = rf"(?:({MONTH})\s+(\d{{1,2}})\s*,\s*(?:(\d{{4}})\s*,\s*)?)?(\d{{1,2}}):(\d{{2}})(?:\s*({ZONE}))?"
+WINDOW = re.compile(r"\b(Start|End) Time:\s*(\d{4}-\d{2}-\d{2} \d{2}:\d{2})(?::\d{2})?\s*UTC")
 PLANNED = re.compile(rf"SCHEDULED EVENT\s+{POINT}\s*-\s*{POINT}")
 
 SERVICE = re.compile(r"\b(portal|api|dashboard|panel|manager|vps|virtual|storage|backups?|cloud|kubernetes|images?|website|billing|support|e-?mail|dns|domains?|hosting|sql|databases?|vmware|"
@@ -186,16 +191,29 @@ def from_statusio(doc, page):
     return out
 
 
+def from_vultr(doc, page):
+    """The same out of the alerts of Vultr. It lists what goes on and what is ahead; what is no longer there is over, see remember()"""
+    out, when = [], lambda x: datetime.fromisoformat(x.replace("Z", "+00:00")) if x else None
+    for x in doc["service_alerts"]:
+        said = sorted(x.get("entries") or (), key=lambda e: e.get("updated_at") or "")                 # the last word on the time counts
+        plan = {which: datetime.fromisoformat(time).replace(tzinfo=timezone.utc) for e in said for which, time in WINDOW.findall(e.get("message") or "")}
+        over = x.get("status") == "resolved"
+        out.append((x["id"], re.sub(r"\s*-\s*\d{4}-\d{2}-\d{2}$", "", x["subject"]), "maintenance" if plan else "incident", plan.get("Start") or when(x["start_date"]),
+                    plan.get("End") or (when(said[-1]["updated_at"]) if over and said else None), over, page, (x.get("region") or "").upper()))
+    return out
+
+
 def read(provider, places, get, now):
     """{id: notice} of one page. get(url) -> text"""
     way, home, address = PAGES[provider]
-    rows = from_atom(get(address), now) if way == "atom" else from_statusio(json.loads(get(address)), address)
+    text = get(address)
+    rows = from_atom(text, now) if way == "atom" else from_statusio(json.loads(text), address) if way == "statusio" else from_vultr(json.loads(text), home)
     out = {}
     for key, title, kind, begin, end, over, url, *where in rows:
         url = url if isinstance(url, str) else f"{home}/pages/{url[0]}/{url[1]}/{key}"
         cities = places.named(provider, title) or places.named(provider, " ".join(where))
         iso = lambda t: t and t.astimezone(timezone.utc).isoformat(timespec="minutes")
-        out[key] = {"id": key, "provider": provider, "kind": kind, "part": part(title), "title": title, "from": iso(begin), "to": iso(end), "over": over,
+        out[key] = {"id": key, "provider": provider, "by": BY.get(provider), "kind": kind, "part": part(title), "title": title, "from": iso(begin), "to": iso(end), "over": over,
                     "cities": [{"city": city, "country_code": country} for country, city in cities], "url": url}
     return out
 
@@ -241,7 +259,7 @@ def document(seen, pages, places, by_hand, now):
             cities = [(c["country_code"], c["city"]) for c in n["cities"]]
             n["validators"] = places.validators(provider, cities or places.homes.get(provider) or ())
             n["note"], n["warning"] = (hand.get(k) if n["state"] == "now" else None for k in ("note", "warning"))
-            out.append({k: n[k] for k in ("id", "provider", "kind", "state", "part", "title", "from", "to", "cities", "validators", "note", "warning", "url", "changed")})
+            out.append({k: n.get(k) for k in ("id", "provider", "by", "kind", "state", "part", "title", "from", "to", "cities", "validators", "note", "warning", "url", "changed")})
     order = {"now": 0, "ahead": 1, "over": 2}
     late = sorted((n for n in out if n["state"] != "ahead"), key=lambda n: n["from"], reverse=True)
     out = sorted([*late, *sorted((n for n in out if n["state"] == "ahead"), key=lambda n: n["from"])], key=lambda n: order[n["state"]])

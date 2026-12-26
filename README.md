@@ -369,7 +369,7 @@ The method: [`automation/snapshot_watch.py`](automation/snapshot_watch.py).
 
 ### What the providers announce
 
-Planned work can take a validator down as surely as an accident, and it is public days before, on a page where no operator looks every morning. Once an hour SONDA reads the status pages of TeraSwitch, Cherry Servers, OVHcloud, Servers.com and Latitude.sh, in the way these pages offer to programs. `notices.json` has what is going on now, what is ahead and what was in the last 60 days, each with its time, the cities it names, how many validators stand there and what it is about:
+Planned work can take a validator down as surely as an accident, and it is public days before, on a page where no operator looks every morning. Once an hour SONDA reads the status pages of TeraSwitch, Cherry Servers, OVHcloud, Servers.com, Latitude.sh and of Vultr, on whose network the servers of Edgevana stand, in the way these pages offer to programs. `notices.json` has what is going on now, what is ahead and what was in the last 60 days, each with its time, the cities it names, how many validators stand there and what it is about:
 
 | `part` | Means |
 |---|---|

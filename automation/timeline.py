@@ -169,7 +169,8 @@ def of_providers(records, notices, today):
         if n["kind"] == "maintenance" and n["state"] == "ahead" and n["part"] == "site" and there and n["from"][:10] <= until:
             for vote, place in places[n["provider"]]:
                 if place in there:
-                    out[vote][f"work {n['id']} {n['from']}"] = f"{n['provider']} has announced work in {place[1]} for {span_of_time(n['from'], n['to'])}: {n['title']}"
+                    who = f"{n['by']}, whose network {n['provider']} uses," if n.get("by") else n["provider"]
+                    out[vote][f"work {n['id']} {n['from']}"] = f"{who} has announced work in {place[1]} for {span_of_time(n['from'], n['to'])}: {n['title']}"
         elif n["state"] == "now" and n.get("warning"):
             for vote, place in places[n["provider"]]:
                 if not there or place in there:

@@ -172,7 +172,7 @@ def from_providers(notices):
             cities = ", ".join(c["city"] for c in n["cities"])
             out.setdefault(provider_series.slug(n["provider"]), (n["provider"], []))[1].append({
                 "id": f"work-{n['id']}", "cluster": n["provider"], "kind": "work", "start": n["from"], "end": n["to"], "title": n["title"], "url": n["url"], "done": n["state"] == "over",
-                "text": f"Announced by {n['provider']}" + (f" for {cities}." if cities else ".") + (" It concerns single racks." if n["part"] == "rack" else "")})
+                "text": f"Announced by {n.get('by') or n['provider']}" + (f" for {cities}." if cities else ".") + (" It concerns single racks." if n["part"] == "rack" else "")})
     return out
 
 

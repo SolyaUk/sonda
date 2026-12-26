@@ -6,13 +6,16 @@ from datetime import datetime, timezone
 
 import pytest
 
+import calendar_feed
 import provider_notices as notices
+import timeline
 
 NOW = datetime(2026, 12, 26, 1, 0, tzinfo=timezone.utc)
 HOMES = {"TeraSwitch": {("NL", "Amsterdam"): Counter({"mainnet-beta": 21, "testnet": 9}), ("JP", "Tokyo"): Counter({"mainnet-beta": 14}), ("SG", "Singapore"): Counter({"mainnet-beta": 6})},
          "OVHcloud": {("DE", "Frankfurt am Main"): Counter({"mainnet-beta": 12}), ("PL", "Warsaw"): Counter({"mainnet-beta": 1})},
          "Cherry Servers": {("LT", "Šiauliai"): Counter({"mainnet-beta": 30}), ("NL", "Amsterdam"): Counter({"mainnet-beta": 7})},
-         "Latitude.sh": {("BR", "São Paulo"): Counter({"mainnet-beta": 4})}}
+         "Latitude.sh": {("BR", "São Paulo"): Counter({"mainnet-beta": 4})},
+         "Edgevana": {("US", "Atlanta"): Counter({"mainnet-beta": 2}), ("SG", "Singapore"): Counter({"mainnet-beta": 2, "testnet": 1})}}
 
 
 def entry(title, content, link="https://www.teraswitchstatus.com/incidents/abc123", published="2026-12-16T20:56:36Z", updated="2026-12-16T20:56:36Z"):
@@ -124,3 +127,31 @@ def test_the_order_of_the_document(places):
     doc = notices.document(seen, {}, places, {}, "2026-12-26T01:00+00:00")
     assert [(n["id"], n["state"]) for n in doc["notices"]] == [("open", "now"), ("soon", "ahead"), ("later", "ahead"), ("passed", "over"), ("was", "over")]
     assert doc["notices"][0]["validators"] == {"mainnet-beta": 41, "testnet": 9}                                                    # no place named: all of the provider
+
+
+def alert(subject, message, key="c239ab44-37f1", region="atl", status="ongoing", said="2026-12-16T19:09:46+00:00", more=()):
+    """As https://status.vultr.com/alerts.json gives it"""
+    return {"id": key, "region": region, "subject": subject, "start_date": said, "updated_at": "", "status": status, "entries": [{"updated_at": said, "message": message}, *more]}
+
+
+def test_the_alerts_of_vultr(places):
+    window = "Event Type: Network Upgrade\r\n\r\nWe are performing system changes in the Atlanta location.\r\n\r\nStart Time: 2027-01-{0} 05:00:00 UTC\r\nEnd Time: 2027-01-{0} 09:00:00 UTC\r\n"
+    doc = {"service_alerts": [alert("Atlanta Scheduled Maintenance - 2027-01-19", window.format(19)),
+                              alert("Singapore Object Storage Outage - 2026-12-23", "Event Type: Service Degraded Performance", "d812", "sgp", said="2026-12-23T09:41:37+00:00"),
+                              alert("Network Outage - 2026-12-25", "We are investigating", "77", "sgp", said="2026-12-25T04:00:00+00:00"),
+                              alert("Network Outage", "It is over", "78", "sgp", "resolved", "2026-12-24T04:00:00+00:00")]}
+    found = notices.read("Edgevana", places, lambda url: json.dumps(doc), NOW)
+    work, storage, now, done = found.values()
+    assert (work["kind"], work["part"], work["title"], work["from"], work["to"], work["by"]) == ("maintenance", "site", "Atlanta Scheduled Maintenance", "2027-01-19T05:00+00:00", "2027-01-19T09:00+00:00", "Vultr")
+    assert work["cities"] == [{"city": "Atlanta", "country_code": "US"}] and notices.state(work, NOW.isoformat(timespec="minutes")) == "ahead" and work["url"] == "https://status.vultr.com"
+    assert (storage["part"], storage["kind"]) == ("service", "incident") and now["cities"] == [{"city": "Singapore", "country_code": "SG"}] and now["part"] == "site"      # out of the region, the title has no town
+    assert (done["over"], done["to"]) == (True, "2026-12-24T04:00+00:00")
+    later = {"service_alerts": [alert("Atlanta Scheduled Maintenance - 2027-01-19", window.format(19), more=[{"updated_at": "2027-01-02T10:00:00+00:00", "message": window.format(21)}])]}
+    assert notices.read("Edgevana", places, lambda url: json.dumps(later), NOW)["c239ab44-37f1"]["from"] == "2027-01-21T05:00+00:00"                     # put off
+    doc = notices.document({"Edgevana": found}, {}, places, {}, NOW.isoformat(timespec="minutes"))
+    first = next(n for n in doc["notices"] if n["state"] == "ahead")
+    assert first["by"] == "Vultr" and first["validators"] == {"mainnet-beta": 2}
+    records = [{"vote_account": "a", "geolocation": {"provider": "Edgevana", "country_code": "US", "metro": "Atlanta"}}, {"vote_account": "b", "geolocation": {"provider": "Edgevana", "country_code": "SG", "metro": "Singapore"}}]
+    said = timeline.of_providers(records, doc["notices"], "2027-01-06")
+    assert list(said) == ["a"] and next(iter(said["a"].values())).startswith("Vultr, whose network Edgevana uses, has announced work in Atlanta for ")
+    assert calendar_feed.from_providers(doc["notices"])["edgevana"][1][0]["text"] == "Announced by Vultr for Atlanta."
