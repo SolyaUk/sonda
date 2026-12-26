@@ -11,11 +11,11 @@ It can be read from the same samples of getVoteAccounts from which vote_watch.py
      two samples have grown by its own votes and by all the votes in its blocks.
   2. Most blocks have all the votes there are. Their leaders get the same sum, to the lamport.
   3. Whoever gets less has left out votes, and the difference is the sum of exactly these. Every validator has its own amount
-     per vote, from its stake, and only those come into question whose votes are missing in this interval. Nearly always one
-     combination fits, and only one.
+     per vote, from its stake, and only those come into question whose votes are missing in this interval. Whoever is not heard
+     loses all four votes of a turn, so there is not much to choose from: nearly always one combination fits, and only one.
 
-First tried on 20 minutes of mainnet on 26 December 2026: 560 turns of four blocks, 512 of them complete, 45 of the others
-solved, 3 not. What is behind it is nearly always the same: not a slow block now and then, but a pair of servers that do not
+First tried on 40 minutes of mainnet on 26 December 2026: 2430 turns of four blocks, 2208 of them complete, 221 of the others
+solved, one not. What is behind it is nearly always the same: not a slow block now and then, but a pair of servers that do not
 hear each other at all, turn after turn, while both are fine with everybody else.
 
 The proof does not depend on the method. Two servers of one operator in one data centre lost each other's votes, 2.5% and 0.9% of
@@ -28,15 +28,14 @@ Pure functions, no network and no clock. vote_watch.py feeds them and keeps the 
 votes.unheard and votes.leaves_out of it for every validator, see report().
 """
 
-from bisect import bisect_left, bisect_right
 from collections import Counter
 
 TURN = 4                   # slots in a row that one leader has
 EDGE = 2                   # a turn this close to the end of an interval is left out
 LONGEST = 300              # slots; in a longer interval most leaders have several turns
 ALIKE = 3                  # so many leaders must have got the same sum before it is taken for that of a complete block
-NODES = 6000               # steps of the search for one leader; after that nobody can tell
-MOST, FEW = 40, 150        # votes that one validator can lose in the turns of one leader; so many possibilities at most are tried three by three
+NODES, PAIRS = 6000, 300   # steps of one search, and how many pairs of others are tried; after that nobody can tell
+TINY = 20                  # lamports per vote: hard to tell from what is rounded, so it is asked last
 THIN = 0.3                 # a block that lacks more than this share of all votes: too many to be found one by one
 MOST_PAIRS = 6000          # of one epoch; beyond that the pairs that were seen once go
 REGULAR = 0.5              # a pair that does not work: this share of the votes is lost since the first loss
@@ -68,59 +67,60 @@ class Turns:
         return whole, cut
 
 
-def solve(missing, measured, guesses=()):
-    """[(who, votes)] that make up this many lamports; None when nothing fits, or more than one choice of equally few validators.
-    measured: [(who, lamports per vote, votes that it has lost in this interval)], guesses: [(who, lamports per vote, numbers of votes
-    to try)] of those of whom that is not known. For a vote of r lamports the leader gets r or r + 1."""
-    rows = sorted((c for c in measured if 0 < c[1] <= missing and c[2] > 0), key=lambda c: -c[1])
-    found = exact(missing, rows)
-    if not found and guesses:
-        one = [(k * size, k, who) for who, size, most in rows for k in range(1, most + 1)]
-        one = sorted(e for e in one + [(k * size, k, who) for who, size, ks in guesses for k in ks if size > 0] if e[0] <= missing)
-        found = few(missing, one)
-    return found[0] if found and len(found) == 1 else None
+def solve(missing, own, measured, usual=(), others=(), turns=1):
+    """[(who, votes)] that make up this many lamports, or None when nothing fits or more than one choice does. For a vote of r lamports
+    the leader gets r or r + 1.
+    own: (leader, lamports per vote): votes of its own can be missing too, others have left them out, measured: [(who, lamports per
+    vote, votes that it has lost in this interval)], usual, others: [(who, lamports per vote)] of those for whom that is not known,
+    because they have led as well: whom this leader has left out before, and the rest."""
+    whole = TURN * turns
+    mine, sure = (*own, tuple(range(TURN, 4 * TURN + 1, TURN))), [(v, r, (whole,)) for v, r, lost in measured if lost >= whole] + [(v, r, (whole,)) for v, r in usual]
+    large = [x for x in sure if x[1] > TINY]
+    found = combinations(missing, [mine, *large])                        # whoever is not heard loses all votes of a turn
+    if found == [] and len(large) < len(sure):
+        found = combinations(missing, [mine, *sure])
+    if found == []:                                                      # one or two of the others
+        rest = [(v, r) for v, r in others if r > TINY and whole * r <= missing]
+        for few in ([[a] for a in rest], [[a, b] for i, a in enumerate(rest) for b in rest[i + 1:]]):
+            if found or len(few) > PAIRS:
+                break
+            for some in few:
+                left = missing - sum(whole * r for _, r in some)
+                more = combinations(left, [mine, *large], votes=whole * len(some)) if left >= 0 else []
+                if more is None:
+                    return None
+                found += [[*x, *((v, whole) for v, _ in some)] for x in more]
+    if found == []:                                                      # and here and there a single vote
+        found = combinations(missing, [(*own, tuple(range(1, 4 * TURN + 1)))] + [(v, r, tuple(range(1, min(whole, lost) + 1))) for v, r, lost in measured if r > TINY]
+                             + [(v, r, (whole,)) for v, r in usual if r > TINY])
+    if not found:
+        return None
+    fewest = min(map(len, found))
+    best = [x for x in found if len(x) == fewest]
+    return best[0] if len(best) == 1 else None
 
 
-def exact(missing, rows):
-    """All combinations of the fewest validators, [] when there is none, None when there is too much to try."""
+def combinations(missing, rows, votes=0):
+    """All the ways to make up this sum, None when there is too much to try. rows: [(who, lamports per vote, numbers of votes to
+    choose from)], votes: how many of the others are in it already"""
+    rows = sorted((r for r in rows if r[1] > 0), key=lambda r: -r[1])
     rest = [0] * (len(rows) + 1)
     for i in range(len(rows) - 1, -1, -1):
-        rest[i] = rest[i + 1] + (rows[i][1] + 1) * rows[i][2]
-    found, steps, todo = [], 0, [(0, missing, (), 0)]
+        rest[i] = rest[i + 1] + (rows[i][1] + 1) * max(rows[i][2], default=0)
+    found, steps, todo = [], 0, [(0, missing, (), votes)]
     while todo:
-        i, left, used, votes = todo.pop()
+        i, left, used, n = todo.pop()
         steps += 1
         if steps > NODES:
             return None
-        if used and 0 <= left <= votes:
-            if found and len(used) < len(found[0]):
-                found = []
-            if not found or len(used) == len(found[0]):
-                found.append(list(used))
+        if 0 <= left <= n:
+            found.append(list(used))
             continue
-        if i == len(rows) or left <= 0 or left > rest[i] or (found and len(used) >= len(found[0])):
+        if i == len(rows) or left <= 0 or left > rest[i] + n:
             continue
-        who, size, most = rows[i]
-        for k in range(min(most, left // size) + 1):                  # the last one is looked at first: as many votes as possible
-            todo.append((i + 1, left - k * size, used + ((who, k),) if k else used, votes + k))
-    return found
-
-
-def few(missing, one):
-    """The same for up to three validators out of many. one: [(lamports, votes, who)], in order."""
-    sums = [e[0] for e in one]
-
-    def last(left, votes, before):
-        """Everything that fills what is left, by one more validator that comes later in the list."""
-        a, b = bisect_left(sums, left - votes - MOST), bisect_right(sums, left)
-        return [e for e in one[a:b] if 0 <= left - e[0] <= votes + e[1] and all(e[2] != x[2] and e > x for x in before)]
-
-    found = [[(e[2], e[1])] for e in last(missing, 0, ())]
-    if not found:
-        found = [[(x[2], x[1]), (e[2], e[1])] for x in one for e in last(missing - x[0], x[1], (x,))]
-    if not found and len(one) <= FEW:
-        found = [[(x[2], x[1]), (y[2], y[1]), (e[2], e[1])] for i, x in enumerate(one) for y in one[i + 1:] if y[2] != x[2] and x[0] + y[0] <= missing
-                 for e in last(missing - x[0] - y[0], x[1] + y[1], (x, y))]
+        who, size, choice = rows[i]
+        todo.append((i + 1, left, used, n))
+        todo.extend((i + 1, left - k * size, used + ((who, k),), n + k) for k in choice if k * size <= left)
     return found
 
 
@@ -153,11 +153,10 @@ def interval(turns, first, last, growths, sizes, votes, possible, pairs=None):
             continue
         share, found = rest / (n * full), None
         if share < THIN:
-            most = TURN * n
             before = (pairs or {}).get(u) or {}
-            measured = [(v, sizes[v], min(most, k)) for v, k in missers.items() if v != u and sizes.get(v)] + [(v, sizes[v], most) for v in unknown if v != u and v in before]
-            guesses = [(v, sizes[v], range(TURN, most + 1, TURN)) for v in unknown if v != u and v not in before]       # they miss whole turns
-            found = solve(round(rest), measured, guesses + [(u, sizes[u], range(TURN, 4 * TURN + 1, TURN))])
+            measured = [(v, sizes[v], k) for v, k in missers.items() if v != u and sizes.get(v)]
+            usual, others = ([(v, sizes[v]) for v in unknown if v != u and (v in before) == known] for known in (True, False))
+            found = solve(round(rest), (u, sizes[u]), measured, usual, others, n)
             if found and any(v == u for v, _ in found):                # votes of its own that others have left out
                 share -= sum(k * sizes[v] for v, k in found if v == u) / (n * full)
                 found = [(v, k) for v, k in found if v != u]

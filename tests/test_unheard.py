@@ -76,12 +76,16 @@ def test_two_with_the_same_stake_are_not_mixed_up():
 
 
 def test_the_search():
-    rows = [("a", 1000, 4), ("b", 300, 4), ("c", 7, 8)]
-    assert unheard.solve(4000 + 4, rows) == [("a", 4)] and unheard.solve(4000 + 1200 + 6, rows) == [("a", 4), ("b", 4)]
-    assert unheard.solve(555, rows) is None                                                    # nothing makes this sum
-    assert unheard.solve(4000, [("a", 1000, 4), ("twin", 1000, 4)]) is None                     # either of them may be meant
-    others = [("x", 503, range(4, 9, 4)), ("y", 901, range(4, 9, 4))]                           # those who have led: they miss whole turns
-    assert unheard.solve(4000 + 2012, [("a", 1000, 4)], others) == [("x", 4), ("a", 4)]
+    me, rows = ("me", 5003), [("a", 1000, 4), ("b", 300, 7), ("c", 77, 2)]
+    assert unheard.solve(4000 + 4, me, rows) == [("a", 4)] and sorted(unheard.solve(4000 + 1200 + 6, me, rows)) == [("a", 4), ("b", 4)]
+    assert unheard.solve(4 * 5003 + 4000, me, rows) == [("me", 4), ("a", 4)]                      # votes of its own that others have left out
+    assert unheard.solve(154, me, rows) == [("c", 2)]                                          # a vote here and there
+    assert unheard.solve(555, me, rows) is None                                                # nothing makes this sum
+    assert unheard.solve(4000, me, [("a", 1000, 4), ("twin", 1000, 4)]) is None                 # either of them may be meant
+    others = [("x", 503), ("y", 901)]                                                          # they have led as well
+    assert sorted(unheard.solve(4000 + 2012, me, rows, others=others)) == [("a", 4), ("x", 4)]
+    assert sorted(unheard.solve(2012 + 3604, me, rows, others=others)) == [("x", 4), ("y", 4)]
+    assert sorted(unheard.solve(8000 + 4024, me, [("a", 1000, 9)], usual=[("x", 503)], turns=2)) == [("a", 8), ("x", 8)]
 
 
 def test_what_the_page_of_a_validator_gets():
