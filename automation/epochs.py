@@ -115,6 +115,7 @@ import stake_sources
 import survival
 import timeline
 import unheard
+import update_cost
 import upgrades
 import validator_age
 import weeks
@@ -1031,7 +1032,7 @@ def main():
             docs["unheard.json"] = doc
     except Exception as e:
         logger.warning(f"{args.cluster}: nothing about who does not hear whom: {type(e).__name__}: {e}")
-    if args.cluster == "mainnet-beta":                            # without these two everything else is still published
+    if args.cluster == "mainnet-beta":                            # without these everything else is still published
         try:
             docs["halts.json"]["skipped"] = skipped_slots.explained(skipped_slots.of_database(conn, args.cluster), by_hand("halts_past.json")[args.cluster]["skipped"])
         except Exception as e:
@@ -1041,6 +1042,12 @@ def main():
             save(out / "operators.json", together)                # who moves together: for our own counting only
         except Exception as e:
             logger.warning(f"{args.cluster}: nothing about departures: {type(e).__name__}: {e}")
+        try:
+            found = update_cost.of_database(conn, args.cluster, {r.identity: vote for vote, r in cluster.rows[-1].items() if not r.delinquent})
+            if found:
+                docs["updates.json"] = {"meta": cluster.meta(), **found}
+        except Exception as e:
+            logger.warning(f"{args.cluster}: nothing about updates: {type(e).__name__}: {e}")
     for name, doc in docs.items():
         save(out / name, doc)
     logger.info(f"{args.cluster}: epochs {cluster.epochs[0]}..{cluster.epochs[-1]}, {len(moves['moves'])} moves, {len(outages['events'])} common outages, shared fate {trends['lines']['shared_fate'][-1]}%")

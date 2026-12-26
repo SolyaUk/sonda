@@ -72,6 +72,7 @@ data.sonda.network/
 │   │   ├── after_move_cases.json    ~340 KB, mainnet only: every single move since May 2024
 │   │   ├── what_followed.json       ~10 KB, mainnet only: the stake 30, 90 and 180 days after a move, a change of commission or an outage
 │   │   ├── survival.json            ~40 KB, mainnet only: how many validators are still there after 90, 180 and 365 days, by stake and by place
+│   │   ├── updates.json             ~150 KB, mainnet only: what an update of the software costs, and the last ones of every validator
 │   │   ├── week.json                ~20 KB, mainnet only: what has changed in the last seven days
 │   │   ├── weeks/{year}-W{nn}.json  The same for every week from Monday to Monday since 27 April 2026; index.json is the list
 │   │   ├── halts.json               ~15 KB, times when the cluster made no blocks, since April 2026, when mainnet skipped many, and the stake offline at the worst moment of every day
@@ -410,6 +411,18 @@ The figures in these two examples are made up. "Together" are validators that di
 { "meta": { "from": "2024-05-09", "to": "2026-12-23", "least_stake_sol": 5000, "peers_within": 1.4 },
   "rows": [{ "key": "move/SA", "title": "Moved to South America", "validators": 44, "after": {
     "30d": { "cases": 46, "own_pct": 34, "peers_pct": -1, "better_than_pct": 82, "low": 73, "high": 89, "closed_pct": 0, "peers_closed_pct": 5, "more_stake_pct": 89 } } }] }
+```
+
+```json
+// updates.json, mainnet only: how long the validators that vote today were offline when they updated their software, since 25 May 2026
+{ "validators": 631, "updates_of_a_validator": 15,             // in the middle
+  "all": { "updates": 9247, "spare_pct": 79.1,                 // over_a_spare: the address changed within half an hour of the release
+    "over_a_spare": { "updates": 7315, "unseen_pct": 95.8, "minutes": 3.2, "tenth_longest_min": 32.8 },    // unseen: no minute offline; minutes: in the middle of the others
+    "in_place": { "updates": 1932, "unseen_pct": 3.6, "minutes": 4.4, "tenth_longest_min": 21.0 } },
+  "months": [{ "month": "2026-06" }],                          // the same for every month with 30 restarts in place or more
+  "over_a_spare": { "of": 593, "always": 353, "sometimes": 145, "never": 95 },                             // validators with four updates or more
+  "fields": ["time", "before", "after", "minutes", "over_a_spare"],
+  "last": { "HwcVgFSg...": [[1797969890, "4.5.0", "4.5.1", 0.0, true]] } }                                 // the last four of every validator, the newest first
 ```
 
 ```json

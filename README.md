@@ -190,6 +190,19 @@ In the ten epochs until 23 December 2026 nine of ten validators earned more than
 
 Per validator `earnings`, for the network `metrics.earnings`, and all of it in `epochs/mainnet-beta/earnings.json`. The method: [`automation/earnings.py`](automation/earnings.py).
 
+### What an update costs
+
+A validator that is started again with a new release does not vote before it has caught up. Whoever has a second server lets it do that there, and moves the identity over when it is ready. SONDA writes down every minute which release a validator runs, at which address, and whether it votes, so it can compare the two ways. The validators that vote today, from 25 May to 24 December 2026:
+
+| | Updates | Not seen offline at all | The others were offline, in the middle | One in ten longer than |
+|---|---|---|---|---|
+| Over a spare server | 7,315 | 96% | 3 minutes | 33 minutes |
+| Restarted in place | 1,932 | 4% | 4.4 minutes | 21 minutes |
+
+A validator updates every two weeks. Of 593 that have done it four times or more 353 always go over a spare server, and 95 never do. A restart took 6.6 minutes in June and 3.2 in December. In votes that is little, 0.02% of them, so nobody earns the price of a second server with updates: it is there for the day on which the first one dies. An interruption of less than a minute is not seen.
+
+All of it by month, with the last updates of every validator: `epochs/mainnet-beta/updates.json`. The method: [`automation/update_cost.py`](automation/update_cost.py).
+
 ### The program of the Foundation
 
 Half of the validators get stake from the Solana Foundation, and its [delegation program](https://solana.org/delegation-criteria) takes it back from everybody who does not meet its rules. The lowest release is set for every epoch, some days ahead, so an operator can know in time. On 26 December 2026 106 of the 331 validators in the program ran something older than what it takes from epoch 1129 on.
@@ -440,6 +453,7 @@ sonda/
 │   ├── earnings.py                 Does a validator pay for its admission ticket, and out of what
 │   ├── survival.py                 Who is still there after 90, 180 and 365 days, by stake and by place
 │   ├── what_followed.py            What became of the stake after a move, a new commission or an outage
+│   ├── update_cost.py              How long validators are offline when they update, with a spare server and without
 │   ├── series_upload.py            Many small files to R2, only those that have changed
 │   ├── steward_rules.py            Rules of the Jito stake pool, repeated from the chain
 │   ├── outage_from_credits.py      An outage counted from vote credits, for the time before SONDA saw it
