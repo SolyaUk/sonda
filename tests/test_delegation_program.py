@@ -110,6 +110,9 @@ def test_what_the_foundation_has_written_down():
     a, b = doc["validators"]["A"], doc["validators"]["B"]
     assert (a["without"], a["silent"], a["votes_pct"], a["issues"]) == (3, 0, None, ["INELIGIBLE_VERSION"]) and "C" not in doc["validators"]
     assert (b["votes"], b["votes_pct"], b["silent"], b["without"], b["given_sol"], b["others_sol"]) == ([100, 100, 90], 90, 2, 0, 70_000, 30_000)
+    assert (b["misses"], b["states"], a["states"]) == ([0, 25, 6], ["Bonus"] * 3, ["None"] * 3)
+    metrics, _ = report([person("a"), person("b"), person("c")], official={"mainnet-beta": doc})
+    assert metrics["official"]["epochs"] == [{"epoch": e, "validators": 2, "states": {"None": 1, "Bonus": 1}, "too_few_metrics": m, "too_few_votes": v} for e, m, v in ((1121, 0, 0), (1122, 1, 0), (1123, 1, 1))]
     assert program.of_limits({**about(), "votes_landed": {"min_votes_landed_percent": "0.95"}})["votes_pct"] == 95
 
 
@@ -183,7 +186,7 @@ def test_the_operator_hears_what_only_the_foundation_knows():
     assert now["edge"] == {"program testnet epochs": "Its node on testnet did not pass in epoch 900 of testnet, because its release was too old and it had skipped too many of its blocks. It has passed in 6 of the last 10 epochs there. "
                                                      "The delegation program of the Solana Foundation asks for 5, so its stake on mainnet can be gone in two more epochs"}
     assert now["gone"] == {"program testnet lost": "Its node on testnet has passed in 4 of the last 10 epochs there. With fewer than 5 the delegation program of the Solana Foundation gives no stake on mainnet",
-                           "program idle 1": "It has got no stake from the delegation program of the Solana Foundation for 7 epochs in a row, the last time because its node on testnet had not passed often enough. After 10 the program ends for a validator"}
+                           "program idle 1": "It has got no stake from the delegation program of the Solana Foundation for 7 epochs in a row, the last time because its node on testnet had not passed often enough. By its rules a validator is out of the program after 10"}
     assert "large" not in now                                                                             # it has grown out of the program
     assert "hours without them, and it takes its stake away" in said("2027-01-04")["mute"]["program metrics 2026-12"]
     assert [x["kind"] for x in timeline.to_do(now)["mute"]] == ["program", "program"]

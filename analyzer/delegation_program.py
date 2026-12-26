@@ -47,7 +47,7 @@ AHEAD = 5                                            # so many epochs after the 
 VOTES_FROM, VOTES_SOL = "2027-01-04", 25000
 METRICS_FROM, METRICS_MISSED = "2027-01-04", 5         # so many hours of an epoch may be without metrics
 TESTNET_OF = 10                                        # the node on testnet has to pass in some of so many epochs
-IDLE_EPOCHS = 10                                       # who gets nothing for so many epochs in a row is thrown out of the program
+IDLE_EPOCHS = 10                                       # who gets nothing for so many epochs in a row is out of the program, by its rules: in December 2026 three had had nothing for longer
 LARGEST = 5                                            # so many providers and data centres are named
 # What the program asked for on 26 December 2026. The Foundation gives these limits with every epoch that it has judged, see of_limits()
 LIMITS = {"commission_pct": 5, "mev_commission_pct": 10, "votes_pct": 95, "provider_pct": 25, "site_pct": 15, "others_sol": 1_000_000, "testnet_passes": 5}
@@ -231,7 +231,8 @@ def in_a_row(pages, bad):
 
 def together(epochs):
     """One cluster of official.json, which the analyzer reads: {"epoch", "begun", "limits", "hours", "epochs", "validators": {identity: of_page() of
-    the last epoch, and "votes": votes_pct epoch by epoch, "without": epochs in a row without stake, "silent": epochs in a row without enough metrics}}.
+    the last epoch, "votes", "misses", "states": votes_pct, missed and state epoch by epoch, "without": epochs in a row without stake, "silent": the
+    same without enough metrics}}.
     epochs: {epoch: (what the Foundation says about it, {identity: stats or None})}; what comes before a gap is left out."""
     span = [max(epochs)]
     while span[0] - 1 in epochs and len(span) < IDLE_EPOCHS:
@@ -243,8 +244,8 @@ def together(epochs):
     hours = Counter(rows[-1]["missed"] + rows[-1]["reported"] for rows in pages.values() if rows[-1]["missed"] is not None)
     return {"epoch": span[-1], "begun": datetime.fromtimestamp(int(begun), timezone.utc).isoformat(timespec="minutes") if begun else None, "limits": of_limits(last),
             "hours": hours.most_common(1)[0][0] if hours else None, "epochs": span,
-            "validators": {key: {**rows[-1], "votes": [x and x["votes_pct"] for x in rows], "without": in_a_row(rows, lambda x: x["state"] not in GOT), "silent": in_a_row(rows, silent)}
-                           for key, rows in pages.items()}}
+            "validators": {key: {**rows[-1], **{to: [x and x[k] for x in rows] for to, k in (("votes", "votes_pct"), ("misses", "missed"), ("states", "state"))},
+                                 "without": in_a_row(rows, lambda x: x["state"] not in GOT), "silent": in_a_row(rows, silent)} for key, rows in pages.items()}}
 
 
 def in_force(announced, today, begun, asked):
@@ -267,11 +268,13 @@ def of_everybody(mainnet, testnet, pairs):
     if not here:
         return None
     codes, late, given = Counter(code for x in here for code in x["issues"]), [x for x in here if silent(x)], sum(x["given_sol"] for x in here)
+    before = [(e, [(x["states"][i], x["misses"][i], x["votes"][i]) for x in here if x["states"][i]]) for i, e in enumerate(mainnet["epochs"])]
     return {"epoch": mainnet["epoch"], "begun": mainnet["begun"], "testnet_epoch": testnet["epoch"] if nodes else None, "validators": len(here), "states": dict(Counter(x["state"] for x in here).most_common()),
             "testnet_states": dict(Counter(x["state"] for x in nodes).most_common()), "issues": [{"code": code, "text": ISSUES.get(code), "validators": n} for code, n in codes.most_common()],
             "metrics": {"hours": mainnet["hours"], "too_few": len(late), "none": sum(not x["reported"] for x in late), "testnet_too_few": sum(silent(x) for x in nodes),
                         "stake_sol": sum(x["given_sol"] for x in late), "stake_pct": round(100 * sum(x["given_sol"] for x in late) / given, 1) if given else None},
-            "url": PAGES_URL}
+            "epochs": [{"epoch": e, "validators": len(rows), "states": dict(Counter(state for state, _, _ in rows).most_common()), "too_few_metrics": sum((missed or 0) > METRICS_MISSED for _, missed, _ in rows),
+                        "too_few_votes": sum(pct is not None and pct < LIMITS["votes_pct"] for _, _, pct in rows)} for e, rows in before], "url": PAGES_URL}
 
 
 # ----- together with what we see ourselves -----

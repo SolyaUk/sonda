@@ -16,7 +16,7 @@ class Foundation:
     """It has judged mainnet up to 1123 and testnet up to 900, and it notes what it was asked"""
 
     def __init__(self):
-        self.asked, self.judged, self.broken = [], {"mainnet-beta": range(1100, 1124), "testnet": range(890, 901)}, set()
+        self.asked, self.judged, self.broken, self.half = [], {"mainnet-beta": range(1100, 1124), "testnet": range(890, 901)}, set(), set()
 
     def __call__(self, path, **p):
         self.asked.append((path.split("/")[-1], p.get("cluster") or p.get("pk"), p.get("epoch")))
@@ -25,7 +25,7 @@ class Foundation:
         if path.endswith("sfdp_participants"):
             return PEOPLE
         if path.endswith("epoch-stats"):
-            return {"stats": about()} if p["epoch"] in self.judged[p["cluster"]] else None
+            return {"stats": about(), "have_stakebot_data": p["epoch"] not in self.half} if p["epoch"] in self.judged[p["cluster"]] else None
         return {"stats": page()} if p["pk"] in ("A", "TA") else None
 
 
@@ -93,6 +93,12 @@ def test_one_that_never_answers_does_not_hold_the_others_up(watch):
             watch.step()
     steps(watch, 2)
     assert watch.have("mainnet-beta") == [1123]
+
+
+def test_an_epoch_that_is_half_done_over_there(watch):
+    watch.get.half = {1123}
+    steps(watch, 12)
+    assert watch.have("mainnet-beta") == [1122] and not any(x[2] == 1123 for x in watch.get.asked if x[0] == "details")
 
 
 def test_an_epoch_that_is_not_ready(watch, monkeypatch):

@@ -285,7 +285,7 @@ Who is in the delegation program of the Solana Foundation has `sfdp`, everybody 
     "issues": [],                    // why it was less than all, the codes of the Foundation; what they mean is in metrics.sfdp.official.issues
     "metrics_missed": 21,            // hours of the epoch without metrics, five are accepted
     "metrics_epochs": 3,             // in so many epochs in a row, up to this one, there were too few
-    "without": 0,                    // epochs in a row without stake: after ten the program ends for a validator
+    "without": 0,                    // epochs in a row without stake, 10 = ten or more: by the rules of the program that ends it
     "votes_pct": 99.92,              // votes_pct by the count of the Foundation, which it takes out of the rewards
     "testnet": { "state": "Bonus", "issues": [], "metrics_missed": 0, "metrics_epochs": 0, "passed": 10 }
   }                                  // its node on testnet in the epoch metrics.sfdp.official.testnet_epoch; passed: in how many of the last ten
@@ -297,10 +297,11 @@ In `metrics.sfdp`, `fail` and `will_fail` count the validators by rule, `rules` 
 ```json
 "official": { "epoch": 1123, "begun": "2026-12-23T20:43+00:00", "testnet_epoch": 1124, "validators": 331, "states": { "Bonus": 326, "None": 5 }, "testnet_states": { "Bonus": 322, "None": 7, "Baseline": 2 },
   "issues": [{ "code": "HIGH_THIRD_PARTY_STAKE", "text": "it had more stake from others than the program allows", "validators": 3 }],
-  "metrics": { "hours": 25, "too_few": 31, "none": 21, "testnet_too_few": 25, "stake_sol": 2058807, "stake_pct": 9.4 }, "url": "https://solana.org/sfdp-validators/" }
+  "metrics": { "hours": 25, "too_few": 31, "none": 21, "testnet_too_few": 25, "stake_sol": 2058807, "stake_pct": 9.4 },
+  "epochs": [{ "epoch": 1123, "validators": 331, "states": { "Bonus": 326, "None": 5 }, "too_few_metrics": 31, "too_few_votes": 0 }], "url": "https://solana.org/sfdp-validators/" }
 ```
 
-`too_few` missed more than five of the `hours`, `none` all of them; `stake_sol` is what these validators have from the program together, `stake_pct` its share of all that the program gives. `url` and the identity of a validator lead to its page at the Foundation. The Foundation judges an epoch about a day after its end, so what only it knows is one or two epochs old.
+`epochs` has the same validators in the last ten epochs, one entry for each. `too_few` missed more than five of the `hours`, `none` all of them; `stake_sol` is what these validators have from the program together, `stake_pct` its share of all that the program gives. `url` and the identity of a validator lead to its page at the Foundation. The Foundation judges an epoch about a day after its end, so what only it knows is one or two epochs old.
 
 `pays` is the commission on the rewards of this epoch, of the next one and of the one after it, `from_epoch` the first epoch whose rewards pay `to_pct`: stake that is deactivated before it begins does not pay it.
 

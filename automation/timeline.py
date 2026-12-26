@@ -247,7 +247,7 @@ def of_official(own, everybody, rules, missed, name, from_day):
             out["program testnet epochs"] = f"{said}. The delegation program of the Solana Foundation asks for {need}, so its stake on mainnet can be gone in {('one more epoch', 'two more epochs')[passed - need]}"
     if own.get("without", 0) >= IDLE_FROM and "HIGH_THIRD_PARTY_STAKE" not in own["issues"]:
         out[f"program idle {min(own['without'], rules['idle_epochs']) // IDLE_FROM}"] = (f"It has got no stake from the delegation program of the Solana Foundation for {own['without']} epochs in a row, "
-                                                                                        f"the last time{why(own)[1:] or ' in epoch ' + str(everybody['epoch'])}. After {rules['idle_epochs']} the program ends for a validator")
+                                                                                        f"the last time{why(own)[1:] or ' in epoch ' + str(everybody['epoch'])}. By its rules a validator is out of the program after {rules['idle_epochs']}")
     return out
 
 

@@ -94,8 +94,9 @@ class ProgramWatch(threading.Thread):
         if path.exists():
             lines = [x for x in map(parsed, path.read_text().splitlines()) if x]             # the last one can be half a line
         else:
-            about = (self.get("validators/epoch-stats", cluster=cluster, epoch=epoch) or {}).get("stats")
-            if not about:
+            answer = self.get("validators/epoch-stats", cluster=cluster, epoch=epoch) or {}
+            about = answer.get("stats")
+            if not about or answer.get("have_stakebot_data") is False:
                 self.looked[cluster, epoch] = time.time()
                 return False
             people = [p[IDENTITY[cluster]] for p in self.get("community/v1/sfdp_participants") if p["state"] == "Approved" and p.get(IDENTITY[cluster])]
