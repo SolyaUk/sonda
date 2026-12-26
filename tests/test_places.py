@@ -1,9 +1,12 @@
 """Where does a node stand, and what is that based on."""
 
+from types import SimpleNamespace
+
 import cloud_regions
 import geo_route
 import geo_watch
 import pytest
+import solana_analyzer
 from proven_places import Places
 from solana_analyzer import Metros
 
@@ -138,3 +141,28 @@ def test_a_cloud_says_itself_where_an_address_is():
     assert city("198.51.100.5") is None                                                  # a site in another city than its region
     assert city("203.0.113.5") == "Frankfurt am Main"
     assert city("8.8.8.8") is None and regions.of("not an address") is None
+
+
+# ----- the databases -----
+
+def test_db_ip_answers_about_one_address_in_another_form(monkeypatch):
+    """https://db-ip.com/api/doc.php: several addresses come as {address: answer}, one address as the answer itself."""
+    here = {"continentCode": "EU", "countryCode": "DE", "city": "Frankfurt am Main"}
+    said = {"192.0.2.1": here, "192.0.2.2": {**here, "countryCode": "NL"}, "192.0.2.3": {"errorCode": "INVALID_ADDRESS", "error": "invalid address"}}
+    web = {"k/192.0.2.1": {"ipAddress": "192.0.2.1", **here}, "k/192.0.2.1,192.0.2.2,192.0.2.3": said, "k/192.0.2.3": said["192.0.2.3"]}
+    monkeypatch.setattr(solana_analyzer.requests, "get", lambda url, timeout: SimpleNamespace(status_code=200, json=lambda: web[url.split("/v2/")[1]]))
+    assert solana_analyzer._q_dbip(["192.0.2.1"], "k")["192.0.2.1"]["city"] == "Frankfurt am Main"
+    assert set(solana_analyzer._q_dbip(["192.0.2.1", "192.0.2.2", "192.0.2.3"], "k")) == {"192.0.2.1", "192.0.2.2"}
+    with pytest.raises(solana_analyzer.PrimarySourceError):
+        solana_analyzer._q_dbip(["192.0.2.3"], "k")
+
+
+def test_places_that_db_ip_was_never_heard_about_are_asked_again_little_by_little(tmp_path):
+    cache = solana_analyzer.GeoCache(str(tmp_path))
+    place = lambda k, source, days: solana_analyzer.GeolocationData(ip=f"198.51.100.{k}", country_code="DE", primary_source=source, ttl_days=days)
+    cache.save_batch([place(k, "ipinfo", 30) for k in range(100)] + [place(200 + k, "dbip", 30) for k in range(20)] + [place(230 + k, "ipinfo", solana_analyzer.DBIP_FAILED_DAYS) for k in range(20)])
+    asked = [f"198.51.100.{k}" for k in (*range(100), *range(200, 220), *range(230, 250))]
+    known = cache.get_batch(asked)
+    assert len(asked) - len(known) == solana_analyzer.ASK_AGAIN and all(f"198.51.100.{k}" in known for k in (*range(200, 220), *range(230, 250)))         # who did not answer has its three days
+    cache.save_batch([place(int(ip.rsplit(".", 1)[1]), "dbip", 30) for ip in asked if ip not in known])
+    assert len(cache.get_batch(asked)) == len(asked) - solana_analyzer.ASK_AGAIN                                          # the next ones

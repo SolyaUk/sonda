@@ -11,6 +11,10 @@ New:
 - **How close a cluster has come to stopping.** The largest share of the stake that was offline at one moment, for every day since May 2026: 0.9% on an ordinary day of mainnet, and it takes 40% to end finality. `offline` in `epochs/<cluster>/halts.json`
 - **Since when two servers do not hear each other,** and how many such pairs there are in every epoch. That tells an operator what to look for: what was changed in that epoch. `since_epoch` in `votes` of every validator, `epochs/<cluster>/unheard.json`
 
+Corrected:
+
+- **DB-IP is asked and heard about every address again.** Its answer about a single address has another form than the one about several, and SONDA had thrown it away. So for about half of the addresses the place came from IPInfo alone. Places proven by ping were right all the time.
+
 ## 26 December 2026 (3.28.0)
 
 New:

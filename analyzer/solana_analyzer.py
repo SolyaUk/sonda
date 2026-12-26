@@ -515,6 +515,8 @@ LAMPORTS_PER_SOL = 1_000_000_000
 DEFAULT_CACHE_DAYS = 15
 CACHE_TTL_HIGH = 30
 CACHE_TTL_LOW = 7
+DBIP_FAILED_DAYS = 3
+ASK_AGAIN = 25             # so many addresses in one cycle that are in the cache without DB-IP
 DBIP_BATCH_SIZE = 100
 CONCURRENT_WORKERS = 20
 RPC_RETRIES = 3
@@ -1712,7 +1714,7 @@ class GeoCache:
         try:
             from dataclasses import fields as dc_fields
             valid_fields = {f.name for f in dc_fields(GeolocationData)}
-            now = time.time()
+            now, again = time.time(), 0
             with sqlite3.connect(self.db_path) as c:
                 for i in range(0, len(ips), 500):
                     chunk = ips[i:i+500]; ph = ",".join("?"*len(chunk))
@@ -1720,6 +1722,9 @@ class GeoCache:
                         if (now-cat)/86400 <= ttl:
                             try:
                                 d = json.loads(ds)
+                                if ttl > DBIP_FAILED_DAYS and d.get("primary_source") != "dbip" and again < ASK_AGAIN:
+                                    again += 1    # v3.28: before, an answer of DB-IP about one address alone was thrown away
+                                    continue
                                 # Migrate old field names (v3.2 → v3.3)
                                 if 'org' in d and 'asn_name' not in d:
                                     d['asn_name'] = d.pop('org')
@@ -1876,6 +1881,8 @@ def _q_dbip(ips, key):
             if "queries left" in err_msg or "exceeded" in err_msg or "quota" in err_msg:
                 raise DBIPQuotaError(f"DB-IP quota: {data.get('error')}")
             raise PrimarySourceError(f"DB-IP: {data.get('error')}")
+        if len(ips) == 1 and isinstance(data, dict) and "countryCode" in data:
+            data = {ips[0]: data}                 # v3.28: about one address the answer comes as it is, not under that address
         return {ip: data[ip] for ip in ips if ip in data and isinstance(data.get(ip), dict) and "errorCode" not in data[ip]}
     except DBIPQuotaError: raise
     except PrimarySourceError: raise
@@ -1964,6 +1971,7 @@ class GeolocationService:
                 result = _q_dbip(batch, self.dbip_key)
                 all_r.update(result)
                 self.stats["dbip"] += len(batch)
+                transient_failed.extend(ip for ip in batch if ip not in result)
             except DBIPQuotaError as e:
                 logger.warning(f"  ⚠️  DB-IP quota exhausted, stopping further fetches: {e}")
                 quota_hit = True
@@ -2133,7 +2141,7 @@ class GeolocationService:
         if not (dbip or ipinfo or geojs):
             geo.ttl_days = 1
         elif dbip_failed and not dbip:
-            geo.ttl_days = 3
+            geo.ttl_days = DBIP_FAILED_DAYS
         else:
             jitter = random.randint(-3, 3) if base_ttl >= CACHE_TTL_HIGH else random.randint(-2, 2)
             geo.ttl_days = max(1, base_ttl + jitter)
