@@ -497,10 +497,10 @@ run_sonda.py (systemd)
         │     ├── BLS pubkeys, validator age      │
         │     ├── External APIs (BAM, DZ, etc.)   │
         │     ├── 4-source geolocation engine     │
-        │     └── Write snapshot JSON (~5MB)      │
+        │     └── Write snapshot JSON (~6MB)      │
         │                                          │
         │  2. automation/split_snapshot.py        │
-        │     └── 4 role-specific JSON files      │
+        │     └── The files of current/<cluster>/ │
         │                                          │
         │  3. automation/r2_upload.py             │
         │     └── Push to data.sonda.network      │
@@ -520,14 +520,14 @@ What does not belong into every cycle runs at its own pace, so that a slow answe
 
 | When | What |
 |---|---|
-| Every 20 seconds | Who votes: `vote_watch.py` |
+| Every 20 seconds | Who votes, and whose votes do not reach which leader: `vote_watch.py` |
 | Every minute, every 5 minutes | Post-quantum signatures, the money for the admission tickets: `pq_watch.py`, `ticket_watch.py` |
 | All the time, slowly | Every address is measured again once a week: `geo_watch.py`, `geo_route.py` |
 | Every 10 minutes | Who gives a snapshot: `snapshot_watch.py` |
 | Every hour | Pictures of links, what providers announce, the calendars, the lists of upgrades: `link_cards.py`, `provider_notices.py`, `calendar_feed.py`, `upgrades.py` |
 | Every 6 hours | The rules of the Jito pool and the series of every validator, from the chain: `steward_rules.py`, `validator_series.py` |
 | Every day, every week | Copies of the database, logos: `timeseries.py`, `validator_logos.py`, `dc_logos.py` |
-| Once an epoch | Trends, moves, outages, weeks, timelines, feeds, tables, what a block brings, who is still there: `epochs.py` and the modules that it calls, `source_watch.py` |
+| Once an epoch | Trends, moves, outages, weeks, timelines, feeds, tables, what a block brings, who is still there, what the way costs: `epochs.py` and the modules that it calls, `source_watch.py`, `pace_watch.py` |
 
 ### Cluster rollback detection
 
@@ -664,7 +664,7 @@ Detailed operational instructions: [`systemd/README.md`](systemd/README.md), [`a
 | GeoJS | Tertiary geo (no key needed) | Unlimited |
 | ip-api | Discrepancy resolution (no key needed) | 45 req/min |
 | RIPE Stat | ASN name lookup (no key needed) | Unlimited |
-| [Cloudflare R2](https://cloudflare.com/products/r2/) | Public data hosting (automation only) | 10 GB storage free |
+| [Cloudflare R2](https://cloudflare.com/products/r2/) | Public data hosting (automation only) | 10 GB of storage and 1M writes a month, SONDA needs about 0.7M |
 | [Helius](https://helius.dev/) | Recommended mainnet and devnet RPC (automation) | 1M credits/month on free tier, SONDA needs about 0.65M; the public RPC takes over when they run out |
 | [Telegram BotFather](https://t.me/BotFather) | Notification bots (automation only) | Free |
 
