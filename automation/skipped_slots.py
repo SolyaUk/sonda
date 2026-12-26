@@ -12,7 +12,9 @@ the day around it: that morning it said 3.8%. What the last ten minutes were lik
 Tried on every minute from 25 May to 24 December 2026:
 
   - at 10% and more for seven minutes without a break: once, on 14 December. network_events.py tells the public channel then;
-  - at 5% and more: sixteen stretches. Nine of them are the beginning of an epoch in the two weeks after Alpenglow was switched
+  - at 5% and more: seventeen stretches. The worst was on 12 August, when validators with 28.9% of the stake were dark together:
+    every fourth block was missing for half an hour. SONDA itself was off the network in these 32 minutes, so only their average is
+    known, from the last look before and the first one after ("blind_min"), and nobody could have been told. Nine of them are the beginning of an epoch in the two weeks after Alpenglow was switched
     on: Agave and its forks skipped most of the blocks of their first turn, a bug that was repaired in 4.4. The last was on
     1 November.
 
@@ -27,6 +29,7 @@ STILL_S = 150                     # and it still goes on
 ENDS, CALM_S = 3, 900             # so few, for a quarter of an hour: over
 LISTED = 5                        # a stretch above ENDS that has reached this is in the list
 SAME_S = 1800                     # shorter pauses do not end a stretch
+BLIND_S = 7200                    # nobody looked for up to this long: the average of that time is known all the same
 FIRST_LOOK_S = 1200               # nobody looked for so long when an epoch began: its first minutes are not known, so none of it is
 
 
@@ -61,8 +64,8 @@ def ends(first, last, most):
 
 
 def stretches(rows):
-    """[{"start", "minutes", "max_pct", "offline_pct", "epoch", "epoch_minute"}], the newest first; epoch_minute: how long after
-    the beginning of the epoch. rows: [(time, epoch, per cent skipped since the epoch began, per cent of stake offline)] in the order of time."""
+    """[{"start", "minutes", "max_pct", "offline_pct", "epoch", "epoch_minute", "blind_min"}], the newest first; epoch_minute: how long
+    after the beginning of the epoch, blind_min: for so long nobody looked, and max_pct is at least the average of that time. rows: [(time, epoch, per cent skipped since the epoch began, per cent of stake offline)] in the order of time."""
     found, looks, begun, last = [], [], {}, None
     for ts, epoch, rate, offline in rows:
         if epoch not in begun:                          # the first look at an epoch is where it began, when somebody was looking
@@ -70,6 +73,10 @@ def stretches(rows):
         last = ts
         if begun[epoch] is None:
             continue
+        if looks and looks[-1][1] == epoch and WINDOW_S < ts - looks[-1][0] <= BLIND_S:
+            since, share = looks[-1][0], between(looks[-1], (ts, epoch, ts - begun[epoch], rate))
+            if share >= LISTED:
+                found.append({"first": since, "last": ts, "at_once": False, "most": share, "offline": offline or 0, "epoch": epoch, "blind": ts - since})
         share = recent(looks, ts, epoch, ts - begun[epoch], rate)
         if share is None or share < ENDS:
             continue
@@ -79,10 +86,12 @@ def stretches(rows):
     out = []
     for s in found:
         a, b = ends(s["first"], s["last"], s["most"])
-        a = begun[s["epoch"]] if s["at_once"] else a
+        a = begun[s["epoch"]] if s["at_once"] else s["first"] if s.get("blind") else a
+        b = max(b, s["first"] + s.get("blind", 0))
         if s["most"] >= LISTED:
             out.append({"start": round(a), "minutes": max(1, round((b - a) / 60)), "max_pct": round(s["most"], 1), "offline_pct": round(s["offline"], 1),
-                        "epoch": s["epoch"], "epoch_minute": round((a - begun[s["epoch"]]) / 60)})
+                        "epoch": s["epoch"], "epoch_minute": round((a - begun[s["epoch"]]) / 60),
+                        "blind_min": round(s.get("blind", 0) / 60) or None})
     return out[::-1]
 
 

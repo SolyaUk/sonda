@@ -42,6 +42,16 @@ def test_what_is_not_in_the_list():
     assert len(skipped_slots.stretches(rows((1800, 1830, 12.0), (1950, 1980, 12.0)))) == 2
 
 
+def test_what_happened_while_nobody_looked():
+    s = skipped_slots.stretches(rows((1800, 1830, 25.0), blind=[(1799, 1831)]))[0]                # as on 12 August, when SONDA was off the network as well
+    assert abs(s["start"] - (T + 1799 * 60)) <= 60 and s["blind_min"] in (32, 33) and 22 <= s["max_pct"] <= 25 and abs(s["minutes"] - 32) <= 3
+    assert skipped_slots.stretches(rows(blind=[(1799, 1831)])) == []
+    longer = skipped_slots.stretches(rows((1800, 1880, 25.0), blind=[(1799, 1831)]))             # it went on when somebody looked again
+    assert len(longer) == 1 and abs(longer[0]["minutes"] - 80) <= 4 and 24 <= longer[0]["max_pct"] <= 25.1
+    assert skipped_slots.stretches(rows((1800, 1830, 25.0), blind=[(1700, 1900)])) == []         # after hours the average says nothing
+    assert skipped_slots.stretches(rows((1800, 1860, 16.0)))[0]["blind_min"] is None
+
+
 def test_what_others_know_about_it():
     found = skipped_slots.stretches(rows((1560, 1590, 9.0), (1800, 1860, 16.0)))
     known = [{"from": "2026-12-15T00:00", "to": "2026-12-16T12:00", "epoch_minute": 0, "why": "a bug", "url": "https://example.org"}]
@@ -64,7 +74,7 @@ def test_the_channel_hears_of_it_twice():
 
 def test_and_not_of_a_moment():
     assert told(rows()) == []
-    assert told(rows((1800, 1802, 100.0))) == []                                                  # two minutes without a block, as on 12 August
+    assert told(rows((1800, 1802, 100.0))) == []                                                  # two minutes without a block
     assert told(rows((1800, 1805, 100.0))) == []
     assert told(rows((1800, 1860, 8.0))) == []
 

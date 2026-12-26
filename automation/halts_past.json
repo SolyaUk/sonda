@@ -4,6 +4,12 @@
   "genesis": [],
   "skipped": [
    {
+    "from": "2026-08-12T03:00",
+    "to": "2026-08-12T05:00",
+    "why": "A routing error at TeraSwitch: 88 validators with 28.9% of the stake were dark together, and the blocks that they should have made were missing",
+    "url": "https://www.teraswitchstatus.com/incidents/kwg2ffkjg5q1"
+   },
+   {
     "from": "2026-10-22T00:00",
     "to": "2026-11-02T00:00",
     "epoch_minute": 0,

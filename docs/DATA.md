@@ -446,10 +446,10 @@ Every endpoint is asked once a minute from one server: a TCP connection, an HTTP
 ```json
 // halts.json: when a cluster made no blocks; genesis = when it began again from the start
 { "since": "2026-04-24", "halts": [{ "start": 1788864900, "end": 1789398540, "minutes": 8894, "epoch": 1031, "offline_max_pct": 39.5, "seen_by": "blocks" }], "genesis": [],
-  "skipped": [{ "start": 1797229612, "minutes": 81, "max_pct": 18.7, "offline_pct": 3.6, "epoch": 1114, "epoch_minute": 217, "why": "A project wrote an AI model of 21 GB on the chain", "url": "https://..." }] }
+  "skipped": [{ "start": 1797229612, "minutes": 81, "max_pct": 18.7, "offline_pct": 3.6, "epoch": 1114, "epoch_minute": 217, "blind_min": null, "why": "A project wrote an AI model of 21 GB on the chain", "url": "https://..." }] }
 ```
 
-`skipped` is there on mainnet only: times when at least 5% of the slots of ten minutes had no block. `max_pct` is the worst of these ten minutes, `epoch_minute` how long after the beginning of the epoch it began, `why` what others have written about it, or null.
+`skipped` is there on mainnet only: times when at least 5% of the slots of ten minutes had no block. `max_pct` is the worst of these ten minutes, `epoch_minute` how long after the beginning of the epoch it began, `why` what others have written about it, or null. `blind_min`: for so many minutes SONDA could not look itself, and `max_pct` is the average of that time; null = it saw all of it.
 
 `seen_by`: `blocks` = the counters of the cluster stood still, `silence` = it did not answer, `parts` = it stopped more than once in that time, then `minutes` is the time without blocks. Mainnet has had none since we watch.
 
