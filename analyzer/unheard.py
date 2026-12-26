@@ -135,9 +135,9 @@ def interval(turns, first, last, growths, sizes, votes, possible, pairs=None):
     full = max((x for x, n in alike.items() if n >= ALIKE), default=0)          # nobody can get more than all
     if full <= 0:
         return {}
-    missers = {v: possible - n for v, n in votes.items() if n < possible}
+    missers = {v: possible - n for v, n in votes.items() if 0 < n < possible}      # whoever is silent all the time is in nobody's blocks
     unknown = [v for v in {*whole, *cut} if v not in votes and sizes.get(v)]      # they have led as well, so their own votes were not counted
-    out = {}
+    out, open_ = {}, {}
     for u, sum_ in got.items():
         n = whole[u]
         lacks, block = n * full - sum_, full / TURN
@@ -160,7 +160,18 @@ def interval(turns, first, last, growths, sizes, votes, possible, pairs=None):
             if found and any(v == u for v, _ in found):                # votes of its own that others have left out
                 share -= sum(k * sizes[v] for v, k in found if v == u) / (n * full)
                 found = [(v, k) for v, k in found if v != u]
+            if found is None:
+                open_[u] = rest
         out[u] = (n, max(0.0, share), found)
+    if len(open_) == 1:                                               # the last one: is it all that is left?
+        (u, rest), = open_.items()
+        n, share, _ = out[u]
+        left = Counter({v: k for v, k in missers.items() if v != u and sizes.get(v)})
+        left.subtract({v: k for _, _, found in out.values() for v, k in found or () if v in left})
+        left = [(v, min(k, TURN * n)) for v, k in left.items() if k > 0]
+        lost = sum(k * sizes[v] for v, k in left)
+        if left and lost - 1 <= rest <= lost + 1 + sum(k for _, k in left):
+            out[u] = (n, share, left)
     return out
 
 
