@@ -199,7 +199,17 @@ A validator that is started again with a new release does not vote before it has
 | Over a spare server | 7,315 | 96% | 3 minutes | 33 minutes |
 | Restarted in place | 1,932 | 4% | 4.4 minutes | 21 minutes |
 
-A validator updates every two weeks. Of 593 that have done it four times or more 353 always go over a spare server, and 95 never do. A restart took 6.6 minutes in June and 3.2 in December. In votes that is little, 0.02% of them, so nobody earns the price of a second server with updates: it is there for the day on which the first one dies. An interruption of less than a minute is not seen.
+A validator updates every two weeks. Of 593 that have done it four times or more 353 always go over a spare server, and 95 never do. A restart took 6.6 minutes in June and 3.2 in December. In votes that is little, 0.02% of them, so nobody earns the price of a second server with updates. An interruption of less than a minute is not seen.
+
+What a spare server is for shows when no update is near, in the same seven months:
+
+| Updates over a spare server | Validators | Offline for more than an hour | Offline in a year, in the middle | One in ten more than |
+|---|---|---|---|---|
+| Always | 353 | 0.5 times a year | 11 minutes | 7 hours |
+| Sometimes | 145 | 1.1 times | 1.8 hours | 45 hours |
+| Never | 95 | 2.4 times | 2.5 hours | 5 days |
+
+So it does little in a common year, and a lot in a bad one. Part of the difference is care and not the server: among validators with more than 400,000 SOL there is hardly any.
 
 All of it by month, with the last updates of every validator: `epochs/mainnet-beta/updates.json`. The method: [`automation/update_cost.py`](automation/update_cost.py).
 

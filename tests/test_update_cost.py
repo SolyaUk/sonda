@@ -48,3 +48,22 @@ def test_the_figures():
     assert doc["over_a_spare"] == {"of": 40, "always": 30, "sometimes": 0, "never": 10} and "gone" not in str(doc)
     assert len(doc["last"]["vote v35"]) == update_cost.KEPT and doc["last"]["vote v35"][0][1:] == ["4.4.0", "4.5.0", 35.0, False]                      # the newest first
     assert update_cost.summary([], votes) is None
+
+
+def test_how_often_a_server_fails_when_no_update_is_near():
+    year, log, moved, votes, watched = 365.25 * DAY, [], {}, {}, {}
+    for k in range(20):
+        who = f"v{k:02}"; votes[who] = f"vote {who}"
+        for n in range(4):
+            log.append((n * 20160, who, "version", f"4.{n}.0", f"4.{n + 1}.0"))
+            if k < 10:
+                moved.setdefault(who, []).append(T + n * 20160 * MINUTE)
+        spans = [(T - 1800, T + 7200, 9000), (T + 5 * DAY, T + 5 * DAY + 60, 60)]                    # because of an update, and a switch of a minute
+        if k >= 10:
+            spans += [(T + 9 * DAY, T + 9 * DAY + 7200, 7200), (T + 10 * DAY, T + 10 * DAY + 86400, 1800)]      # two hours; a day, but SONDA itself was off for nearly all of it
+        watched[who] = (year / 2, spans)
+    watched["v19"] = (5 * DAY, watched["v19"][1])                                                    # not watched for long enough
+    found = update_cost.summary(update_cost.updates(changes(*log), moved), votes, watched)["without_an_update"]
+    assert found["always"] == {"validators": 10, "long_outages": 0, "a_year": 0.0, "had_one_pct": 0, "minutes": None, "hours_a_year": 0.0, "tenth_most_hours_a_year": 0.0}
+    assert found["never"] == {"validators": 9, "long_outages": 9, "a_year": 2.0, "had_one_pct": 100, "minutes": 120, "hours_a_year": 5.0, "tenth_most_hours_a_year": 5.0}
+    assert found["sometimes"] is None and found["longer_than_min"] == 60

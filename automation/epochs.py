@@ -1043,7 +1043,7 @@ def main():
         except Exception as e:
             logger.warning(f"{args.cluster}: nothing about departures: {type(e).__name__}: {e}")
         try:
-            found = update_cost.of_database(conn, args.cluster, {r.identity: vote for vote, r in cluster.rows[-1].items() if not r.delinquent})
+            found = update_cost.of_database(conn, args.cluster, {r.identity: vote for vote, r in cluster.rows[-1].items() if not r.delinquent}, up)
             if found:
                 docs["updates.json"] = {"meta": cluster.meta(), **found}
         except Exception as e:

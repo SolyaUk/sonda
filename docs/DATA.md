@@ -421,6 +421,9 @@ The figures in these two examples are made up. "Together" are validators that di
     "in_place": { "updates": 1932, "unseen_pct": 3.6, "minutes": 4.4, "tenth_longest_min": 21.0 } },
   "months": [{ "month": "2026-06" }],                          // the same for every month with 30 restarts in place or more
   "over_a_spare": { "of": 593, "always": 353, "sometimes": 145, "never": 95 },                             // validators with four updates or more
+  "without_an_update": { "longer_than_min": 60,                 // how often they were offline when no update was near, by how they update
+    "always": { "validators": 353, "long_outages": 107, "a_year": 0.53, "had_one_pct": 16, "minutes": 160,    // a_year: for each of them; had_one_pct: since 25 May; minutes: in the middle of the long ones
+      "hours_a_year": 0.18, "tenth_most_hours_a_year": 6.8 } },                    // all outages of 3 minutes and more: the validator in the middle, and one in ten more than
   "fields": ["time", "before", "after", "minutes", "over_a_spare"],
   "last": { "HwcVgFSg...": [[1797969890, "4.5.0", "4.5.1", 0.0, true]] } }                                 // the last four of every validator, the newest first
 ```
