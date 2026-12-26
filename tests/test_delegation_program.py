@@ -255,6 +255,17 @@ def test_the_calendar_and_the_channel():
     assert network_events.program(memory, at("2027-01-02T09:00+00:00"), metrics) == [] and network_events.program({}, at("2027-01-04T00:05+00:00"), metrics) == []
 
 
+def test_the_channel_says_when_the_foundation_has_changed_a_limit():
+    people, memory = [person("a", others_sol=400_000), person("b", others_sol=50_000)], {}
+    now = lambda **config: report(people, official=official(mainnet={"A": page(), "B": page()}, **config))[0]
+    assert network_events.limits(memory, report(people)[0]) == [] and "limits" not in memory          # our own constants are no news
+    assert network_events.limits(memory, now()) == [] == network_events.limits(memory, now())
+    (text,) = network_events.limits(memory, now(max_third_party_stake="300000"))
+    assert "In epoch 1123 the program of the Solana Foundation asked for not more than 300,000 SOL of stake from others. Until now it was 1,000,000.\n1 of its 2 validators does not meet that today." in text
+    assert network_events.limits(memory, now(max_third_party_stake="300000")) == [] and network_events.limits(memory, report(people)[0]) == []
+    assert "All of its 2 validators meet that today." in "".join(network_events.limits(memory, now(max_third_party_stake="300000", max_commission="10")))
+
+
 def test_the_file_of_the_program():
     metrics, rows = report([person("a", "4.5.1"), person("b")])
     record = lambda vote, stake: {"vote_account": vote, "identity_pubkey": vote.upper(), "client_type": "JitoBAM", "version": "4.5.1", "activated_stake_lamports": stake * 10**9, "sfdp": rows.get(vote)}

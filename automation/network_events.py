@@ -24,7 +24,8 @@ On the same seven months these rules give some 170 messages, and one per epoch:
               an hour on the test clusters); all that fails at one provider together is one message
   gate        a new rule of the protocol opens with the next epoch: how much of the stake is ready for it
   program     from one of the next epochs on the delegation program of the Foundation takes no older release, and some of its
-              validators still run one: once for each such epoch, two days before
+              validators still run one: once for each such epoch, two days before. The same two days before 4 January 2027,
+              when it begins to ask for metrics and votes, and whenever it has judged an epoch by another limit than the last one
   epoch       once per epoch of mainnet: who came and went, votes, hosts, DoubleZero, BAM, software, and how many have
               raised their commission while there is still time to leave (SIMD-0249)
 
@@ -62,6 +63,15 @@ DAY = 86400
 SAVE_S = 300
 WAY_TURNS = 40000                 # of 108,000 in an epoch: so many must have been looked at before the pairs are counted in a message
 PROGRAM_S = 2 * DAY               # so long before the first epoch that needs a newer release
+LIMITS = {                        # of metrics.sfdp.rules: what to say when it changes, and the rule that counts who misses it
+    "others_sol": ("not more than {:,} SOL of stake from others", "stake"),
+    "commission_pct": ("a commission of not more than {:,}%", "commission"),
+    "mev_commission_pct": ("a commission on MEV of not more than {:,}%", "mev_commission"),
+    "votes_pct": ("at least {:,}% of the votes of the validator in the middle", "votes"),
+    "provider_pct": ("a provider with less than {:,}% of all stake", "provider"),
+    "site_pct": ("a data center with not more than {:,}% of all stake", "site"),
+    "testnet_passes": ("a node on testnet that passes in {:,} of the last ten epochs", "testnet"),
+}
 
 HALTED_S = 600
 TOGETHER_S = 180                  # the same four as in epochs.py; after a longer pause nobody knows who went dark with whom
@@ -462,6 +472,22 @@ def program(memory, ts, metrics):
     return out
 
 
+def limits(memory, metrics):
+    """The Foundation has judged an epoch by other limits than the one before. metrics: metrics.sfdp; as long as nothing is known from the Foundation nothing is said"""
+    if not metrics.get("official"):
+        return []
+    now, before = {k: metrics["rules"][k] for k in LIMITS}, memory.get("limits") or {}
+    memory["limits"] = now
+    out = []
+    for k, (words, fails) in LIMITS.items():
+        if k in before and before[k] != now[k]:
+            n, of = metrics["fail"][fails], f"of its {metrics['validators']} validators"
+            who = f"{n} {of} {'does' if n == 1 else 'do'} not meet that today" if n else f"All {of} meet that today"
+            out.append(f"📋 *Mainnet: the delegation program has another limit*\n\nIn epoch {metrics['official']['epoch']} the program of the Solana Foundation asked for {words.format(now[k])}. Until now it was {before[k]:,}.\n{who}.\n\n"
+                       f"[The rules]({metrics['url']})")
+    return out
+
+
 def rule(g):
     simds, name = ", ".join(f"SIMD-{n}" for n in g.get("simds") or []), g.get("title") or g["id"]
     return esc(f"{simds} ({name})" if simds else name)
@@ -636,6 +662,7 @@ class NetworkEvents:
                 ask("gate", lambda: gates(own("gates"), ts, cluster, metrics["upgrades"], snapshot["epoch"], hours))
             if metrics.get("sfdp"):
                 ask("program", lambda: program(own("program"), ts, metrics["sfdp"]))
+                ask("limits", lambda: limits(own("program"), metrics["sfdp"]))
             if cluster == MAINNET and snapshot.get("epoch") is not None and (snapshot.get("epoch_completed_percent") or 0) >= EPOCH_PCT:
                 ask("epoch", lambda: epoch_begins(own("epoch"), facts(snapshot, validators, self.firedancer)))
         rows = checks(snapshot)
