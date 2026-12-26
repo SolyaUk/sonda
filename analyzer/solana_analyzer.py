@@ -3,6 +3,10 @@
 Solana Network Decentralization Analyzer v3.28
 ==============================================
 Changes in v3.28.0 (2026-12-26):
+- record.votes.unheard and leaves_out, metrics.votes.now.on_the_way and the file
+  unheard.json, on every cluster: which leaders do not get the votes of a
+  validator, so that these are not paid, and what that costs. Counted from the
+  credits of the leaders, to the lamport (see unheard.py).
 - record.sfdp and metrics.sfdp, on mainnet: which rules of the delegation program
   of the Solana Foundation a validator in it does not meet, and from which epoch
   on its release will be too old. The releases are set by epoch, some days ahead;
@@ -475,6 +479,7 @@ try:
 except ImportError:
     upgrades = None
 import delegation_program         # v3.28: the rules of the Foundation's program, analyzer/delegation_program.py
+import unheard                    # v3.28: which leader leaves out whose votes, analyzer/unheard.py
 import random
 import signal
 import logging
@@ -2311,6 +2316,7 @@ class SolanaNetworkAnalyzer:
         self.pq_ready = {}                       # v3.21: the same names: how much stake has software for them
         self.upgrades = self.upgrades_doc = None  # v3.21: what is about to be switched on, and upgrades.json
         self.sfdp = None                         # v3.28: the delegation program of the Foundation, mainnet
+        self.on_the_way = {}                     # v3.28: {"now" or "previous": (metrics, pairs)}, who leaves out whose votes
         self.gate_epochs = None                  # v3.21: {gate: the epoch in which it was opened, None = it waits}
         self.votes_doc = None                    # v3.13 step 7: vote_watch.py file of this cluster
         self.tickets_doc = None                  # v3.19: ticket_watch.py file of this cluster
@@ -3808,14 +3814,29 @@ class SolanaNetworkAnalyzer:
                 "finality_pct": round(100.0 * row["fin"] / row["n"], 1) if row["n"] >= FINALITY_MIN_SAMPLES else None,
                 "outages": row["gaps"][-5:],   # [from, to, missed votes], unix time
             }
-        n = 0
+        n, lost = 0, {k: self._votes_on_the_way(k) for k in ("now", "previous")}
         for r in self.records:
             if not r.is_validator or not r.vote_account:
                 continue
-            now, prev = numbers(self.votes_doc.get("now"), r.vote_account), numbers(self.votes_doc.get("previous"), r.vote_account)
+            now, prev = ({**row, "unheard": None, "leaves_out": None, **lost[k].get(r.vote_account, {})} if row else None
+                         for k, row in ((k, numbers(self.votes_doc.get(k), r.vote_account)) for k in ("now", "previous")))
             if now or prev:
                 r.votes = {**(now or {}), "previous": prev}; n += 1
         logger.info(f"✅ Votes: {n} validators, epoch {(self.votes_doc.get('now') or {}).get('epoch')}")
+
+    def _votes_on_the_way(self, which):
+        """v3.28: {vote account: {"unheard", "leaves_out"}} of one epoch, see unheard.py."""
+        ep = self.votes_doc.get(which) or {}
+        try:
+            missed = {v: x["missed"] / x["seen"] for v, x in ep.get("validators", {}).items() if x["seen"]}
+            leads = {r.vote_account: r.stake_percentage / 100 for r in self.records if r.is_validator and r.vote_account and r.stake_percentage}
+            rows, figures, pairs = unheard.report(ep.get("way"), missed, self.votes_doc.get("lamports_per_vote") or {}, leads)
+            if figures:
+                self.on_the_way[which] = figures, pairs
+            return rows
+        except Exception as e:                    # the snapshot does not wait for it
+            logger.warning(f"⚠️  Votes on the way, {which}: {type(e).__name__}: {e}")
+            return {}
 
     def _attach_tickets(self):
         """v3.19: record.ticket from watch/<cluster>_tickets.json (ticket_watch.py)."""
@@ -4147,7 +4168,8 @@ class SolanaNetworkAnalyzer:
                     "finality_pct": round(100.0 * sum(sp * p for sp, p in v) / sum(sp for sp, _ in v), 1),  # how often its stake is in
                 } for name, v in biggest}
             return out
-        return {"updated": self.votes_doc["updated"], **{k: epoch(self.votes_doc[k]) if self.votes_doc.get(k) else None for k in ("now", "previous")}}
+        return {"updated": self.votes_doc["updated"], **{k: {**epoch(self.votes_doc[k]), "on_the_way": self.on_the_way.get(k, (None,))[0]} if self.votes_doc.get(k) else None
+                                                         for k in ("now", "previous")}}
 
     def _pq_metrics(self):
         """v3.13 step 7: metrics.post_quantum, the last 24 hours of pq_watch.py."""
@@ -6253,6 +6275,9 @@ class SolanaNetworkAnalyzer:
                 full["jito_pool"] = self._jito_pool()
             except Exception as e:                       # a page of its own, the snapshot goes out without it
                 logger.warning(f"⚠️  Jito pool: {type(e).__name__}: {e}")
+        if self.on_the_way:                       # v3.28: a file of its own
+            full["unheard"] = {"meta": {"cluster": self.cluster, "timestamp": self.run_timestamp}, "fields": ["leader", "validator", "lost", "of"],
+                               **{k: {"epoch": self.votes_doc[k]["epoch"], **self.on_the_way[k][0], "pairs": self.on_the_way[k][1]} if k in self.on_the_way else None for k in ("now", "previous")}}
         if self.stake_sources_file:
             full["stake_sources"] = {"meta": {"cluster": self.cluster, "timestamp": self.run_timestamp}, **self.stake_sources_file}   # v3.26: a file of its own as well
         out = json.dumps(full, indent=2, ensure_ascii=False)

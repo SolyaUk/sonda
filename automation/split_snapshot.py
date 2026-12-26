@@ -13,6 +13,7 @@ Output structure (mirrors R2 bucket):
     jito.json              - mainnet: who keeps a place in the pool of Jito and what the others can change
     jagpool.json           - mainnet: the validators of JagPool, where each of them stands and how we know that
     sfdp.json              - mainnet: the validators in the delegation program of the Foundation and which of its rules they miss
+    unheard.json           - which leaders do not get whose votes, see unheard.py
     stake_sources.json     - mainnet: where in the world the sources of stake put it; stays on the server
     rpc.json               — rpc nodes
     infrastructure.json    — jito-*/harmonic-*/solana-*/dz-device
@@ -176,7 +177,7 @@ def split_snapshot(snapshot_path: str, data_dir: str) -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     # --- network_summary.json: everything except records ---
-    summary = {k: v for k, v in snap.items() if k not in ("records", "jito_pool", "stake_sources")}
+    summary = {k: v for k, v in snap.items() if k not in ("records", "jito_pool", "stake_sources", "unheard")}
     summary["split_at"] = datetime.now(timezone.utc).isoformat()
 
     # --- Split records by role ---
@@ -222,6 +223,8 @@ def split_snapshot(snapshot_path: str, data_dir: str) -> dict:
         files["jito.json"] = snap["jito_pool"]
     if snap.get("stake_sources"):
         files["stake_sources.json"] = snap["stake_sources"]
+    if snap.get("unheard"):
+        files["unheard.json"] = snap["unheard"]
     pool = (((snap.get("metrics") or {}).get("pools") or {}).get("pools") or {}).get("jagpool") or {}
     if pool.get("updated"):
         try:

@@ -151,3 +151,14 @@ def test_the_numbers_of_entries_do_not_change_when_new_ones_arrive():
     old = [["2026-11-03", 1001, "dark", "second"], ["2026-11-03", 1001, "dark", "first"]]
     before, after = ids(old), ids([["2026-11-04", 1002, "dark", "third"], *old])
     assert len(set(after.values())) == 3 and all(after[k] == v for k, v in before.items())
+
+
+def test_servers_that_do_not_hear_each_other():
+    lost = {"lost_pct": 2.516, "leaders": 3, "cost_sol": 6.701, "by": [{"vote": "LEADER", "lost": 100, "of": 100}]}
+    left = {"turns": 60, "pct": 0.87, "validators": 1, "cost_sol": 0.02, "whose": [{"vote": "UnknownVote", "lost": 240, "of": 240}]}
+    record = lambda vote, name, **votes: {"vote_account": vote, "name": name, "votes": {"previous": {"epoch": 1125, "unheard": None, "leaves_out": None, **votes}}}
+    small = {**lost, "lost_pct": 0.05}
+    found = timeline.warnings([record("A", "One", unheard=lost), record("LEADER", "The Leader", leaves_out=left), record("C", "Three", unheard=small), {"vote_account": "D"}], None, None)
+    assert found == {"A": {"unheard LEADER": "In epoch 1125 its votes were missing in the blocks of The Leader and 2 others: 2.5% of all its votes, about 6.7 SOL. "
+                                             "These servers do not hear each other. The reason can be a firewall, the route between them or an old identity"},
+                     "LEADER": {"leaves out UnknownVote": "In epoch 1125 the votes of UnknownV were missing in its own blocks: 0.9% of all votes by stake. A leader is paid for every vote in its blocks"}}

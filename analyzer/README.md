@@ -32,6 +32,10 @@ from Solana clusters and produces JSON snapshots.
   `record.upgrades`, readiness for post-quantum signatures. A build of a test cluster that is
   in neither main repository goes to `OTHER_BUILDS`.
 
+- **`unheard.py`**: which leader leaves out whose votes, from the credits of the leaders. Pure
+  functions: `automation/vote_watch.py` counts with them every 20 seconds, the analyzer makes
+  `votes.unheard` and `votes.leaves_out` of the count.
+
 - **`delegation_program.py`**: the rules of the delegation program of the Solana Foundation, and who
   meets them. The lowest releases for the running epoch and the next five come from
   `api.solana.org`, read by `upgrades.py`; the other limits stand at the top of the file and have to

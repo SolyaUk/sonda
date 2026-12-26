@@ -1,0 +1,95 @@
+"""Which leader leaves out whose votes: found from nothing but the growth of everybody's credits."""
+
+import random
+
+import unheard
+import vote_watch
+
+N, FIRST, SLOTS = 40, 1_000_000, 6000                   # validators, first slot of the epoch, slots that are played
+WHO = [f"v{i:02}" for i in range(N)]
+SIZE = dict(zip(WHO, sorted(random.Random(3).sample(range(1000, 9_000_000), N))))   # lamports per vote
+ODD = {v: i % 3 == 0 for i, v in enumerate(WHO)}                             # of an odd reward the leader gets the larger half
+
+
+def play(deaf=(), dark=lambda who, slot: False, without_block=lambda slot: False, size=SIZE):
+    """The samples that vote_watch would take. deaf: {(leader, whose votes never come to him)}, dark(who, slot): it does not vote."""
+    rnd = random.Random(7)
+    leaders = [rnd.choice(WHO) for _ in range(SLOTS // 4)]
+    credits, voted, samples, schedule, looks = dict.fromkeys(WHO, 0), dict.fromkeys(WHO, 0), [], {}, {rnd.randint(85, 97) + 92 * i for i in range(SLOTS // 92)}
+    for i, who in enumerate(leaders):
+        schedule.setdefault(f"node-{who}", []).extend(range(4 * i, 4 * i + 4))
+    for slot in range(8, SLOTS):
+        leader = leaders[slot // 4]
+        if not without_block(slot):
+            for v in WHO:
+                if (leader, v) not in deaf and not dark(v, slot - 8):
+                    voted[v] = FIRST + slot - 8
+                    credits[v] += size[v]
+                    credits[leader] += size[v] + ODD[v]
+        if slot in looks:
+            samples.append({"ts": 1000 + 0.216 * slot, "epoch": 5, "root": FIRST + slot - 1, "signed": 1.0,
+                            "votes": {v: (size[v] * 1000, credits[v], FIRST + slot - 1, True, voted[v]) for v in WHO}})
+    return samples, schedule
+
+
+def watch(*args, **kwargs):
+    samples, schedule = play(*args, **kwargs)
+    w = vote_watch.VoteWatch("mainnet-beta", ["http://localhost"], ".", None, persist=False)
+    w.turns = unheard.Turns(5, FIRST, schedule, {f"node-{v}": v for v in WHO})
+    for s in samples:
+        w.add(s)
+    return w.now
+
+
+def regular(ep):
+    missed = {v: r["missed"] / r["seen"] for v, r in ep["validators"].items() if r["seen"]}
+    return unheard.regular(ep.get("way") or {}, missed)
+
+
+def test_when_everybody_hears_everybody_nothing_is_said():
+    ep = watch()
+    turns = [r[0] for r in ep["way"]["leaders"].values()]
+    assert sum(turns) > 700 and len(turns) > 35 and all(r[1:] == [0, 0, 0] for r in ep["way"]["leaders"].values()) and not ep["way"]["pairs"]
+
+
+def test_pairs_that_do_not_hear_each_other_are_found_and_nobody_else():
+    deaf = {("v03", "v30"), ("v30", "v03"), ("v11", "v05"), ("v11", "v06"), ("v11", "v39"), ("v20", "v05"), ("v38", "v00")}
+    found = regular(watch(deaf))
+    assert {(u, v) for u, v, _, _ in found} == deaf
+    assert all(lost == of for _, _, lost, of in found)                                          # to the last vote
+
+
+def test_who_is_dark_is_not_the_fault_of_the_leaders():
+    ep = watch(dark=lambda who, slot: who == "v25" and 2000 <= slot < 2900 or who == "v12" and slot % 97 == 0)
+    assert regular(ep) == [] and ep["validators"]["v25"]["missed"] > 500
+
+
+def test_a_slot_without_a_block_loses_votes_of_all_and_is_no_omission():
+    ep = watch({("v11", "v05")}, without_block=lambda slot: slot % 101 == 0)
+    assert [x[:2] for x in regular(ep)] == [("v11", "v05")] and max(r[1] / r[0] for u, r in ep["way"]["leaders"].items() if u != "v11") < 0.001
+
+
+def test_two_with_the_same_stake_are_not_mixed_up():
+    size = {**SIZE, "v30": SIZE["v31"]}
+    ep = watch({("v11", "v30")}, size=size)
+    assert [x[:2] for x in regular(ep)] in ([], [("v11", "v30")])                                # not told, or told rightly
+
+
+def test_the_search():
+    rows = [("a", 1000, 4), ("b", 300, 4), ("c", 7, 8)]
+    assert unheard.solve(4000 + 4, rows) == [("a", 4)] and unheard.solve(4000 + 1200 + 6, rows) == [("a", 4), ("b", 4)]
+    assert unheard.solve(555, rows) is None                                                    # nothing makes this sum
+    assert unheard.solve(4000, [("a", 1000, 4), ("twin", 1000, 4)]) is None                     # either of them may be meant
+    others = [("x", 503, range(4, 9, 4)), ("y", 901, range(4, 9, 4))]                           # those who have led: they miss whole turns
+    assert unheard.solve(4000 + 2012, [("a", 1000, 4)], others) == [("x", 4), ("a", 4)]
+
+
+def test_what_the_page_of_a_validator_gets():
+    way = {"leaders": {"A": [52, 0.52, 52, 2], "B": [10, 0.0, 0, 0], "C": [100, 0.0, 0, 0]}, "pairs": {"A": {"B": [200, 50, 0], "C": [4, 1, 20]}, "C": {"B": [8, 2, 50]}}}
+    rows, figures, pairs = unheard.report(way, {"B": 0.02, "C": 0.0001}, {"A": 500_000, "B": 100_000, "C": 400_000}, {"A": 0.5, "B": 0.1, "C": 0.4})
+    assert pairs == [("A", "B", 200, 200)]                                                      # C lost one turn, and B two of 50 of C: chance
+    assert rows["B"]["unheard"] == {"lost_pct": 50.0, "leaders": 1, "cost_sol": 21.6, "by": [{"vote": "A", "lost": 200, "of": 200}]}
+    assert rows["A"]["leaves_out"] == {"turns": 52, "pct": 1.0, "validators": 1, "cost_sol": 2.16, "whose": [{"vote": "B", "lost": 200, "of": 200}]}
+    assert "unheard" not in rows["C"] and rows["C"]["leaves_out"]["pct"] == 0.0
+    assert (figures["turns"], figures["complete_pct"], figures["pairs"], figures["validators"], figures["leaders"]) == (162, 67.9, 1, 1, 1)
+    assert unheard.report({}, {}, {}, {}) == ({}, None, [])

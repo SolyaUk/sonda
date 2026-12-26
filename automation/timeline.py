@@ -17,7 +17,8 @@ Used by epochs.py at the beginning of every epoch. Results, only what has change
   stake            the Solana Foundation began or stopped to delegate, see source_watch.py
   warning          something that its operator would want to know in time: the money for the admission tickets runs out,
                    a rule opens that the software does not know, a place in the Jito stake pool is about to be lost,
-                   the provider has announced work for its city (provider_notices.py)
+                   the provider has announced work for its city (provider_notices.py), the program of the Foundation is
+                   about to refuse it (delegation_program.py), servers do not hear its votes (unheard.py)
 
 Everything but the warnings is made anew every time. The warnings are true only on their day, so epochs.py keeps them
 in timeline_notes.json. Each is given once, that of the tickets again after REPEAT epochs.
@@ -35,6 +36,7 @@ DARK_MIN = 10
 REPEAT = 5
 BEGAN_SOL, NOTHING_SOL = 1000, 100       # with as much the Foundation has begun, with less than the second it has stopped
 IN_FEED = 30
+UNHEARD_PCT = 0.1                        # of all votes: fewer that are missing between two servers are not worth a line
 WORK_DAYS = 14                           # work of a provider is told this long before it at the earliest
 LATER = ("moved", "stake", "commission", "mev_commission")      # we know of it when the next epoch begins, so the feed tells it then
 DELAYED = 990                            # SIMD-0249: from here on a new commission counts for the rewards of the epoch after the next
@@ -214,8 +216,24 @@ def in_words(day):
     return f"{d.day} {d:%B}"
 
 
+def of_the_way(r, names):
+    """{key: text}: servers that did not hear each other in the epoch that has just ended, see unheard.py. names: {vote account: name}"""
+    ep, out = (r.get("votes") or {}).get("previous") or {}, {}
+    whom = lambda rows, n: (names.get(rows[0]["vote"]) or rows[0]["vote"][:8]) + (f" and {n - 1} other{'s' * (n > 2)}" if n > 1 else "")
+    worth = lambda sol: f", about {sol:.1f} SOL" if (sol or 0) >= 0.1 else ""
+    lost, left = ep.get("unheard") or {}, ep.get("leaves_out") or {}
+    if (lost.get("lost_pct") or 0) >= UNHEARD_PCT:
+        out[f"unheard {lost['by'][0]['vote']}"] = (f"In epoch {ep['epoch']} its votes were missing in the blocks of {whom(lost['by'], lost['leaders'])}: {lost['lost_pct']:.1f}% of all its votes{worth(lost.get('cost_sol'))}. "
+                                                   "These servers do not hear each other. The reason can be a firewall, the route between them or an old identity")
+    if left.get("validators") and (left.get("pct") or 0) >= UNHEARD_PCT:
+        out[f"leaves out {left['whose'][0]['vote']}"] = (f"In epoch {ep['epoch']} the votes of {whom(left['whose'], left['validators'])} were missing in its own blocks: {left['pct']:.1f}% of all votes by stake. "
+                                                         f"A leader is paid for every vote in its blocks{', so that costs' + worth(left.get('cost_sol'))[1:] if worth(left.get('cost_sol')) else ''}")
+    return out
+
+
 def warnings(records, queue, scoring, notices=(), today=None, program=None):
     """{vote: {key: text}}. records: of validators.json, queue: metrics.upgrades, scoring: (epoch, places) of the next scoring of the Jito pool, notices: of notices.json, program: metrics.sfdp"""
+    names = {r["vote_account"]: r["name"] for r in records if r.get("vote_account") and r.get("name")}
     waits, out = {g["id"]: g for part in ("queue", "later") for g in (queue or {}).get(part) or () if g.get("waits")}, defaultdict(dict)
     for r in records:
         vote, t, jito = r.get("vote_account"), r.get("ticket") or {}, (r.get("pool_ranks") or {}).get("jito") or {}
@@ -230,6 +248,8 @@ def warnings(records, queue, scoring, notices=(), today=None, program=None):
                 name = " and ".join(f"SIMD-{n}" for n in waits[g].get("simds") or ()) or waits[g]["title"]
                 out[vote][f"gate {g}"] = f"A new rule, {name}, opens with the next epoch, and the software of this validator does not know it{need}"
         for key, text in (of_program(r, program) if program and r.get("sfdp") else {}).items():
+            out[vote][key] = text
+        for key, text in of_the_way(r, names).items():
             out[vote][key] = text
         then = (jito.get("next") or {}).get("at_scoring") or {}
         if scoring and jito.get("in_set") and then.get("place") is False:

@@ -36,6 +36,7 @@ data.sonda.network/
 │   │   ├── cards.json               ~180 KB, a few fields of every validator, for previews and widgets
 │   │   ├── snapshots.json           ~5 to 40 KB, every ten minutes: how to join the cluster, who gives a snapshot
 │   │   ├── jito.json                ~115 KB, mainnet only: who keeps a place in the Jito pool, and the way in
+│   │   ├── unheard.json             ~20 KB, which leaders do not get whose votes
 │   │   ├── jagpool.json             ~25 KB, mainnet only: the validators of JagPool, where each stands and how that is known
 │   │   └── sfdp.json                ~70 KB, mainnet only: the validators in the delegation program of the Foundation, and which of its rules they miss
 │   ├── testnet/
@@ -190,6 +191,25 @@ What is about to be switched on is in `metrics.upgrades`, on every cluster, and 
 
 "upgrades": { "ready": 7, "of": 10, "misses": ["CJytyQPp...", "3jcLEDNB...", "646WmqJe..."], "below_floor": false }
 ```
+
+Who misses votes is in `votes` of every validator, the epoch so far and, under `previous`, the last one, on every cluster:
+
+```json
+"votes": {
+  "epoch": 1125, "admitted": true, "possible": 39120, "missed": 1002, "missed_own": 1002, "missed_own_pct": 2.561, "finality_pct": 99.1, "outages": [],
+  "unheard": {                                        // leaders that do not get its votes, null = none
+    "lost_pct": 2.516, "leaders": 1, "cost_sol": 6.701,         // of all its votes; what it is not paid for them in an epoch
+    "by": [{ "vote": "51JBzSTU...", "lost": 100, "of": 100 }]   // the ten that cost most
+  },
+  "leaves_out": {                                     // whose votes are missing in its own blocks, null = none of its turns has been looked at
+    "turns": 6, "pct": 2.514, "validators": 1, "cost_sol": 6.701,
+    "whose": [{ "vote": "51JBzSTU...", "lost": 24, "of": 24 }]
+  },
+  "previous": null
+}
+```
+
+The figures of the cluster are in `metrics.votes.now.on_the_way`, all pairs in `current/<cluster>/unheard.json`, one row for each in the order of `fields` (`leader, validator, lost, of`), for the epoch so far (`now`) and the one before it (`previous`). A pair is in it when at least half of the votes were lost since the first loss, in two turns or more, and chance can be ruled out.
 
 What reaches the people who stake is in `rewards` of every validator and in `metrics.rewards` (mainnet):
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-vote_watch.py - missed votes and share in finalization, for every validator (v1.2, 2026-12-24)
+vote_watch.py - missed votes and share in finalization, for every validator (v1.3, 2026-12-26)
 
 Under Alpenglow a vote is paid in lamports, in proportion to stake. Vote credits
 therefore tell how big a validator is, and say nothing about how well it votes.
@@ -41,6 +41,9 @@ The number of votes can still be read from them:
   epoch at all: without a ticket (0.8 SOL on the vote account) or a BLS key it is
   not, and then it cannot vote whatever its server does.
 
+  On the way. Whose votes a leader has left out of its blocks, see analyzer/unheard.py.
+  This needs to know who leads when: one more call, of 3 MB, at the start of an epoch.
+
 One getVoteAccounts call per sample, nothing else is needed. Checked on mainnet
 against the per-slot data of Vortex, 2026-12-24: lamports per vote the same for 635
 validators of 635, missed votes the same for 29 of 29 over 2576 slots (from 0 to
@@ -64,16 +67,21 @@ import json
 import logging
 import math
 import os
+import sys
 import threading
 import time
 from collections import Counter
 from datetime import datetime, timezone
 from fractions import Fraction
 from functools import reduce
+from pathlib import Path
 from statistics import median
 
 import requests
 import yaml
+
+sys.path.append(str(Path(__file__).resolve().parent.parent / "analyzer"))
+import unheard                                                            # noqa: E402
 
 logger = logging.getLogger("vote_watch")
 
@@ -82,6 +90,7 @@ SAVE_S = 120           # the analyzer reads the file once a minute
 RPC_TIMEOUT_S = 15
 RPC_PRIMARY_S = 1800   # a fallback RPC in use: how often the primary gets another chance
 GENESIS_S = 900        # how often to look whether the cluster was started anew
+LEADERS_S = 900        # the leaders of this epoch are not known: how often to ask
 SUPPORT = 0.1          # share of voting validators that must agree on the first lamports per vote
 MAX_SPAN = 20000       # slots; after a longer pause of the service the interval is not counted
 ONE_ROUND = 0.79       # a block signed by 80% of stake is final in one round; 1% for the stake that changed since
@@ -405,9 +414,29 @@ class VoteWatch(Watch):
         self.archive = os.path.join(self.dir, "votes", cluster)
         self.now = self.previous = self.last = None
         self.counter, self.silent = VoteCounter(), set()
+        self.turns, self.asked, self.lame = None, 0, False
 
     def step(self):
-        self.add(read_sample(self.rpc("getVoteAccounts", [{"commitment": "finalized"}]), time.time()))
+        result = self.rpc("getVoteAccounts", [{"commitment": "finalized"}])
+        sample = read_sample(result, time.time())
+        self.learn_leaders(sample["epoch"], result)
+        self.add(sample)
+
+    def learn_leaders(self, epoch, result):
+        """Who leads when, once an epoch. Without it votes are counted as before, only nobody knows who has left them out."""
+        if (self.turns and self.turns.epoch == epoch) or time.time() - self.asked < LEADERS_S:
+            return
+        self.asked = time.time()
+        try:
+            info = self.rpc("getEpochInfo", [{"commitment": "finalized"}])
+            if info["epoch"] != epoch:
+                self.asked = 0                                 # the epoch has just changed
+                return
+            nodes = {v["nodePubkey"]: v["votePubkey"] for v in (result.get("current") or []) + (result.get("delinquent") or []) if v.get("nodePubkey")}
+            schedule = self.rpc("getLeaderSchedule", [info["absoluteSlot"], {"commitment": "finalized"}])
+            self.turns = unheard.Turns(epoch, info["absoluteSlot"] - info["slotIndex"], schedule, nodes)
+        except Exception as e:                                 # the text can contain the address of the RPC
+            logger.warning(f"[{self.cluster}] no leaders of epoch {epoch}: {type(e).__name__}")
 
     def state(self):
         return self.now and {"now": self.now, "previous": self.previous, "last": self.last, "lamports_per_vote": self.counter.sizes}
@@ -460,6 +489,7 @@ class VoteWatch(Watch):
         tag = (round(prev["ts"]), round(cur["ts"]), prev["root"], cur["root"])
         new, late = self.counter.add(tag, span, grew, {v: x[0] for v, x in b.items()})
         ep["intervals"] += len(new); ep["possible"] += sum(i[1] for i, _ in new)
+        self.on_the_way(ep, tag, grew, new)
         lines = []
         for (when, possible, shared), votes in new + late:
             missed = {}
@@ -480,6 +510,20 @@ class VoteWatch(Watch):
         if self.persist and lines:
             with open(self.archive_path(ep["epoch"], "jsonl"), "a") as f:
                 f.writelines(json.dumps(x, separators=(",", ":")) + "\n" for x in lines)
+
+    def on_the_way(self, ep, tag, grew, new):
+        """Whose votes the leaders of this interval have left out. Whatever goes wrong here, the votes are counted."""
+        if not self.turns or self.turns.epoch != ep["epoch"] or tag[3] - tag[2] > unheard.LONGEST:
+            return
+        try:
+            for (when, possible, _), votes in new:
+                if when == tag:                                # not one that had to wait for the lamports per vote
+                    way = ep.setdefault("way", {})
+                    unheard.add(way, unheard.interval(self.turns, tag[2] + 2, tag[3] + 1, grew, self.counter.sizes, votes, possible, way.get("pairs")))
+        except Exception as e:
+            if not self.lame:
+                self.lame = True
+                logger.warning(f"[{self.cluster}] nobody knows who leaves out votes: {type(e).__name__}: {e}")
 
     def outage(self, gaps, start, end, miss):
         if gaps and 0 <= start - gaps[-1][1] <= 2 * self.poll_s:   # the same one goes on

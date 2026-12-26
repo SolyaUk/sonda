@@ -284,6 +284,18 @@ Vote credits are lamports now and only repeat the stake. The number of votes can
 
 The method and how it was checked: [`automation/vote_watch.py`](automation/vote_watch.py), [`automation/ticket_watch.py`](automation/ticket_watch.py), [`automation/pq_watch.py`](automation/pq_watch.py).
 
+### Who does not hear whom
+
+A vote goes to all validators, but only one can put it into a block and have it paid: the leader of the eighth slot after it. When it does not reach this one, it is lost, although everybody else has it. An operator sees that votes are missing, and has no way to find out where. SONDA names the leaders, for every validator on every cluster:
+
+- For a vote in its block a leader is paid as much as the voter. So its credits say how much was in its blocks, to the lamport.
+- Nine turns of ten have every vote there is, and all these leaders get the same sum.
+- Whoever gets less has left out votes. Every validator is paid another amount per vote, so the difference says whose they were.
+
+What comes out is hardly ever a late vote. It is a pair of servers that do not hear each other at all, turn after turn, while both are fine with everybody else: a firewall, a broken route, an identity that was changed and not noticed. Every pair that was found on mainnet in the first half hour, on 26 December 2026, had lost every single vote. Distance plays no part: leaders in Asia have the votes of Europe as completely as those in Europe. One such pair were two servers of the same operator in the same city, and it cost them 27 SOL in every epoch, half of it as voters and half as leaders.
+
+`unheard` and `leaves_out` in `votes` of every validator, all pairs in `current/<cluster>/unheard.json`, and a line in the feed of both. The method: [`analyzer/unheard.py`](analyzer/unheard.py).
+
 ### What the way costs
 
 Under Alpenglow a leader may begin when validators with 60% of the stake have signed the block before its own, and three quarters of the stake stand in Europe. So the chain waits longer when its leader is far from there. How long, the chain can say itself: one block in 200 is asked in which second it was made, the schedule says who led the turns in between, and an epoch gives 2,160 such equations. Epochs 1123 and 1124, 24 to 26 December 2026, places compared on the same software:
@@ -372,6 +384,7 @@ sonda/
 │   ├── proven_places.py            Where a node stands that does not answer to ping
 │   ├── stake_sources.py            On how few decisions the stake hangs: the Foundation, pools, all others
 │   ├── delegation_program.py       What the delegation program of the Foundation asks for, and who passes
+│   ├── unheard.py                  Which leaders do not get whose votes
 │   ├── shared_fate.py              How much of the stake would go dark together
 │   └── README.md                   Detailed usage and reference
 │
