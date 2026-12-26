@@ -4963,6 +4963,19 @@ class SolanaNetworkAnalyzer:
         except Exception as e:
             logger.warning(f"⚠️  Upgrades: {type(e).__name__}: {e}")
 
+    def _testnet_nodes(self, now):
+        """The validators of testnet from the last snapshot of it, for the delegation program; None when it is missing or older than two hours."""
+        try:
+            with open(os.path.join(self.data_dir, "current", "testnet", "validators.json")) as f:
+                doc = json.load(f)
+            if (now - datetime.fromisoformat(doc["meta"]["timestamp"])).total_seconds() > 7200:
+                return None
+            return {"epoch": doc["meta"]["epoch"], "versions": self.upgrades_doc["program"].get("testnet"),
+                    "nodes": {r["identity_pubkey"]: (r.get("client_type"), r.get("version"), bool(r.get("delinquent"))) for r in doc["records"]}}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            logger.debug(f"testnet nodes of the program: {type(e).__name__}")
+            return None
+
     def _attach_program(self):
         """v3.28: record.sfdp and metrics.sfdp, who in the delegation program of the Foundation meets its rules, see delegation_program.py.
         Who is in it comes from Trillium (sfdp_state), the releases from upgrades.json, the votes from series/rewards.json."""
@@ -4975,7 +4988,7 @@ class SolanaNetworkAnalyzer:
                 return
             people = [{"vote": v, "client": r.client_type, "version": r.version, "commission": r.commission,
                        "mev": r.mev_commission / 100 if r.mev_commission is not None else None,
-                       "stake_sol": (r.activated_stake_lamports or 0) / LAMPORTS_PER_SOL, "stake_pct": r.stake_percentage} for v, r in recs.items()]
+                       "stake_sol": (r.activated_stake_lamports or 0) / LAMPORTS_PER_SOL, "stake_pct": r.stake_percentage, "testnet": r.testnet_pubkey} for v, r in recs.items()]
             now, pace, done = datetime.now(timezone.utc), self.chain.get("slot_time_ms_typical"), self.epoch_completed_percent
 
             def begins(epoch):
@@ -4985,7 +4998,7 @@ class SolanaNetworkAnalyzer:
                 return datetime.fromtimestamp(round((now.timestamp() + slots * pace / 1000) / 300) * 300, timezone.utc).isoformat(timespec="minutes")
 
             votes = (self.rewards_doc or {}).get("votes")
-            self.sfdp, mine = delegation_program.report(versions, self.current_epoch, people, now.date().isoformat(), begins, votes)
+            self.sfdp, mine = delegation_program.report(versions, self.current_epoch, people, now.date().isoformat(), begins, votes, self._testnet_nodes(now))
             if self.sfdp:
                 self.sfdp["updated"] = self.upgrades_doc.get("generated")
             for vote, row in mine.items():

@@ -14,7 +14,9 @@ What can be checked from outside:
   mev_commission  not more than 10% on MEV
   votes           at least 95% of what the validator in the middle has, for everybody with 25,000 SOL of stake or more. Asked for from
                   4 January 2027 on. Under Alpenglow the votes of an epoch are seen in its rewards, the Foundation counts them so too
-What cannot: whether a node reports its metrics, how its node on testnet does, and by which list the Foundation counts places.
+  testnet         everybody in the program runs a node on testnet as well, and it has to pass in five of the last ten epochs of
+                  testnet. We see its release and whether it votes now, not how it stood in the epochs before
+What cannot: whether a node reports its metrics, and by which list the Foundation counts places.
 
 upgrades.py reads the releases once an hour, see read(); the analyzer judges the validators, see report().
 """
@@ -30,7 +32,8 @@ CLUSTERS = ("mainnet-beta", "testnet")
 AHEAD = 5                                            # so many epochs after the running one are read
 COMMISSION_PCT, MEV_PCT = 5, 10
 VOTES_PCT, VOTES_FROM, VOTES_SOL = 95, "2027-01-04", 25000
-NOT_CHECKED = ("metrics", "testnet", "place")
+TESTNET_EPOCHS, TESTNET_OF = 5, 10                   # the node on testnet has to pass in so many of so many epochs
+NOT_CHECKED = ("metrics", "place")
 
 
 def number(text):
@@ -89,20 +92,43 @@ def steps(versions, epoch):
     return out
 
 
-def report(versions, epoch, people, today, begins=lambda epoch: None, votes=None):
+def judged(plan, client, text):
+    """(first epoch for which this release is too old or None, the release that is enough for all epochs of the plan, [(epoch, takes())])"""
+    taken = [(e, takes(need, client, text)) for e, need in plan]
+    first = next((e for e, ok in taken if ok is False), None)
+    return first, plan[-1][1].get(side_of(client, text)[0]) if first is not None else None, taken
+
+
+def on_testnet(testnet, keys):
+    """(metrics.sfdp.testnet, {identity on testnet: record.sfdp.testnet}). testnet: {"epoch", "versions": read() of testnet,
+    "nodes": {identity: (client, release, delinquent)}} or None, keys: the identities of the participants there"""
+    plan = steps((testnet or {}).get("versions") or {}, testnet["epoch"]) if testnet else []
+    if not plan:
+        return None, {}
+    out, late = {}, Counter()
+    for key in keys:
+        client, text, dark = testnet["nodes"].get(key) or (None, None, None)
+        first, need, taken = judged(plan, client, text) if key in testnet["nodes"] else (None, None, [])
+        late.update(e for e, ok in taken if ok is False)
+        out[key] = {"seen": key in testnet["nodes"], "client": client, "version": text, "delinquent": dark, "version_from_epoch": first, "version_needed": need}
+    return {"epoch": testnet["epoch"], "versions": [{"epoch": e, "agave": need["agave"], "firedancer": need["firedancer"], "not_ready": late[e]} for e, need in plan],
+            "not_seen": sum(not r["seen"] for r in out.values()), "delinquent": sum(bool(r["delinquent"]) for r in out.values()),
+            "passes": TESTNET_EPOCHS, "of": TESTNET_OF}, out
+
+
+def report(versions, epoch, people, today, begins=lambda epoch: None, votes=None, testnet=None):
     """(metrics.sfdp, {vote: record.sfdp}) of the validators in the program.
-    versions: read() of this cluster, people: [{"vote", "client", "version", "commission", "mev", "stake_sol", "stake_pct"}],
+    versions: read() of this cluster, people: [{"vote", "client", "version", "commission", "mev", "stake_sol", "stake_pct", "testnet"}],
     today: ISO date, begins(epoch): when an epoch begins, as text, votes: {"to_epoch", "validators": {vote: [percent of the
-    validator in the middle, epoch by epoch, the last one is to_epoch]}} or None.
+    validator in the middle, epoch by epoch, the last one is to_epoch]}} or None, testnet: see on_testnet().
     version_from_epoch: the first epoch for which its release is too old, version_needed: the release that is enough for all epochs known."""
     plan, out = steps(versions or {}, epoch), {}
-    known = plan[-1][1] if plan else {}
     fails, late = Counter(), Counter()
+    there, nodes = on_testnet(testnet, {p["testnet"] for p in people if p.get("testnet")})
     in_force = today >= VOTES_FROM
     for p in people:
         bad = []
-        taken = [(e, takes(need, p["client"], p["version"])) for e, need in plan]
-        first = next((e for e, ok in taken if ok is False), None)
+        first, need, taken = judged(plan, p["client"], p["version"])
         if first == epoch:
             bad.append("version")
         for e, ok in taken:
@@ -118,8 +144,9 @@ def report(versions, epoch, people, today, begins=lambda epoch: None, votes=None
         if in_force and counts and last is not None and last < VOTES_PCT:
             bad.append("votes")
         fails.update(bad)
-        out[p["vote"]] = {"fails": bad, "version_from_epoch": first, "version_needed": known.get(side_of(p["client"], p["version"])[0]) if first else None,
-                          "votes_pct": last, "votes_below": below if rows else None, "votes_of": len(rows) or None, "votes_count": counts}
+        out[p["vote"]] = {"fails": bad, "version_from_epoch": first, "version_needed": need,
+                          "votes_pct": last, "votes_below": below if rows else None, "votes_of": len(rows) or None, "votes_count": counts,
+                          "testnet": nodes.get(p.get("testnet"))}
     if not out:
         return None, {}
     held = [r for r in out.values() if r["votes_pct"] is not None and r["votes_count"]]
@@ -128,7 +155,7 @@ def report(versions, epoch, people, today, begins=lambda epoch: None, votes=None
             "rules": {"commission_pct": COMMISSION_PCT, "mev_commission_pct": MEV_PCT, "votes_pct": VOTES_PCT, "votes_from": VOTES_FROM, "votes_from_sol": VOTES_SOL},
             "fail": {k: fails[k] for k in ("version", "commission", "mev_commission", "votes")}, "fail_any": sum(bool(r["fails"]) for r in out.values()),
             "votes_epoch": (votes or {}).get("to_epoch"), "votes_below": sum(r["votes_pct"] < VOTES_PCT for r in held) if held else None,
-            "not_checked": list(NOT_CHECKED), "url": RULES_URL}, out
+            "testnet": there, "not_checked": list(NOT_CHECKED), "url": RULES_URL}, out
 
 
 def coming(metrics):

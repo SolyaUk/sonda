@@ -129,14 +129,16 @@ def jagpool(validators, pool, meta):
 
 # sfdp.json: one row per validator in the delegation program of the Solana Foundation, the largest stake first
 SFDP_FIELDS = ("vote", "identity", "name", "logo_v", "stake_sol", "client", "version", "fails", "version_from_epoch", "version_needed", "commission_pct",
-               "mev_commission_pct", "votes_pct", "votes_below", "votes_of", "votes_count", "country_code", "city", "provider", "delinquent")
+               "mev_commission_pct", "votes_pct", "votes_below", "votes_of", "votes_count", "country_code", "city", "provider", "delinquent",
+               "testnet_client", "testnet_version", "testnet_version_from_epoch", "testnet_version_needed", "testnet_delinquent")
 
 
 def sfdp(validators, program, meta):
     """Who in the program meets its rules, see delegation_program.py. fails: the rules that a validator misses today; version_from_epoch: the
     first epoch for which its release is too old, version_needed: the one that is enough for all epochs known so far; votes_pct:
     its votes in votes_epoch against the validator in the middle, votes_below: in how many of the last votes_of epochs it was
-    under the line, votes_count: its stake is large enough for the rule about votes."""
+    under the line, votes_count: its stake is large enough for the rule about votes; testnet_*: the
+    same of its node on testnet, null when it is not there."""
     table = {r["vote"]: r for r in (dict(zip(CARD_FIELDS, row)) for row in cards(validators, meta)["rows"])}
     rows = []
     for r in validators:
@@ -144,7 +146,8 @@ def sfdp(validators, program, meta):
         if not p or r.get("vote_account") not in table:
             continue
         card = table[r["vote_account"]]
-        rows.append([{**card, **p, "client": r.get("client_type"), "version": r.get("version")}.get(field) for field in SFDP_FIELDS])
+        there = {f"testnet_{k}": v for k, v in (p.get("testnet") or {}).items()}
+        rows.append([{**card, **p, **there, "client": r.get("client_type"), "version": r.get("version")}.get(field) for field in SFDP_FIELDS])
     rows.sort(key=lambda x: (-(x[4] or 0), x[0]))
     return {"meta": {**meta, "count": len(rows)}, "program": program, "fields": SFDP_FIELDS, "rows": rows} if rows else None
 

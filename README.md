@@ -198,7 +198,8 @@ Half of the validators get stake from the Solana Foundation, and its [delegation
 | Release | The one that a validator runs with the lowest one of this epoch and of the next five, read from the Foundation once an hour. What counts is the beginning of an epoch |
 | Commission | At most 5% on inflation rewards and 10% on MEV |
 | Votes, from 4 January 2027 | At least 95% of the validator in the middle, for everybody with 25,000 SOL or more, epoch by epoch for the last ten |
-| Metrics, the node on testnet, places | Cannot be seen from outside, or not in the way in which the Foundation counts |
+| The node on testnet, which has to pass in five of the last ten epochs there | Its release with the lowest one of testnet, and whether it votes, as it is now |
+| Metrics, places | Cannot be seen from outside, or not in the way in which the Foundation counts |
 
 `sfdp` on every validator in the program, all of them in `current/mainnet-beta/sfdp.json`. Who is concerned finds it in the feed (`feeds/{vote account}.xml`) and in the calendar. The method: [`analyzer/delegation_program.py`](analyzer/delegation_program.py).
 

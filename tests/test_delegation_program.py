@@ -104,6 +104,28 @@ def test_the_operator_hears_of_it_in_time():
         "program votes 1123": "In epoch 1123 it had 91% of the votes of the validator in the middle. The delegation program of the Solana Foundation asks for 95%"}
 
 
+def test_the_node_on_testnet():
+    needs = {"900": {**NOW, "firedancer": "26.12.0"}, "901": {**NOW, "firedancer": "26.12.0"}, "902": {**THEN, "firedancer": "26.12.0"}}
+    nodes = {"T1": ("Agave", "4.5.2", False), "T2": ("Agave", "4.5.0-rc.1", False), "T3": ("Firedancer", "26.11.4", True), "T4": ("Jito", "4.5.1", False)}
+    people = [{**person(f"m{i}"), "testnet": f"T{i}"} for i in range(1, 6)] + [person("m6")]
+    metrics, rows = program.report(VERSIONS, 1125, people, "2026-12-26", BEGINS.get, None, {"epoch": 900, "versions": needs, "nodes": nodes})
+    there = metrics["testnet"]
+    assert [(v["epoch"], v["not_ready"]) for v in there["versions"]] == [(900, 2), (902, 3)] and (there["not_seen"], there["delinquent"]) == (1, 1)
+    assert rows["m1"]["testnet"] == {"seen": True, "client": "Agave", "version": "4.5.2", "delinquent": False, "version_from_epoch": None, "version_needed": None}
+    assert (rows["m3"]["testnet"]["version_from_epoch"], rows["m3"]["testnet"]["version_needed"]) == (900, "26.12.0")
+    assert rows["m5"]["testnet"]["seen"] is False and rows["m6"]["testnet"] is None and not any(r["fails"] for r in rows.values())
+    said = timeline.warnings([{"vote_account": v, "client_type": "JitoBAM", "version": "4.5.2", "sfdp": r} for v, r in rows.items()], None, None, program=metrics)
+    assert set(said) == {"m2", "m3", "m4"} and said["m2"] == {"program testnet Agave 4.5.2": (
+        "Its node on testnet runs Agave 4.5.0-rc.1, and the delegation program of the Solana Foundation needs 4.5.2 there. A node has to pass in 5 of the last 10 epochs of testnet")}
+    assert "needs 4.5.2 there from epoch 902 of testnet on" in said["m4"]["program testnet Agave 4.5.2"]
+    record = {"vote_account": "m3", "identity_pubkey": "M3", "client_type": "JitoBAM", "version": "4.5.2", "activated_stake_lamports": 1, "sfdp": rows["m3"]}
+    doc = split_snapshot.sfdp([record], metrics, {})
+    row = dict(zip(doc["fields"], doc["rows"][0]))
+    assert (row["version"], row["testnet_version"], row["testnet_version_from_epoch"], row["testnet_delinquent"]) == ("4.5.2", "26.11.4", 900, True)
+    without, rows = program.report(VERSIONS, 1125, people, "2026-12-26", BEGINS.get, None, {"epoch": 900, "versions": None, "nodes": nodes})
+    assert without["testnet"] is None and rows["m2"]["testnet"] is None                             # the releases of testnet are not known
+
+
 def test_the_calendar_and_the_channel():
     metrics, _ = report([person("later", "4.5.1"), person("ready")])
     entries = calendar_feed.from_program(metrics, date(2026, 12, 26))

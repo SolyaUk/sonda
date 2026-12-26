@@ -174,9 +174,10 @@ def of_providers(records, notices, today):
 def of_program(r, metrics):
     """{key: text}: what costs a validator the stake of the Foundation, once for every release and every epoch. metrics: metrics.sfdp"""
     p, out = r.get("sfdp") or {}, {}
+    side = lambda client, version: "Firedancer" if upgrades.software(client, version)[0] == "firedancer" else "Agave"
     if p.get("version_from_epoch") is not None:
         first = next((v for v in metrics.get("versions") or () if v["epoch"] == p["version_from_epoch"]), {})
-        name, need = "Firedancer" if upgrades.software(r.get("client_type"), r.get("version"))[0] == "firedancer" else "Agave", p.get("version_needed")
+        name, need = side(r.get("client_type"), r.get("version")), p.get("version_needed")
         if not need:
             out["program client"] = "The delegation program of the Solana Foundation takes no release of the software that this validator runs"
         elif "version" in p["fails"]:
@@ -187,6 +188,13 @@ def of_program(r, metrics):
     if "votes" in (p.get("fails") or ()):
         out[f"program votes {metrics.get('votes_epoch')}"] = (f"In epoch {metrics.get('votes_epoch')} it had {p['votes_pct']:.0f}% of the votes of the validator in the middle. "
                                                              f"The delegation program of the Solana Foundation asks for {metrics['rules']['votes_pct']}%")
+    t, there = p.get("testnet") or {}, metrics.get("testnet") or {}
+    if there and t.get("version_from_epoch") is not None:
+        name, need = side(t["client"], t["version"]), t.get("version_needed")
+        since = f" from epoch {t['version_from_epoch']} of testnet on" if t["version_from_epoch"] > there["epoch"] else ""
+        asks = f"needs {need} there{since}" if need else f"takes no release of this software there{since}"
+        out[f"program testnet {name} {need}"] = (f"Its node on testnet runs {name} {t['version']}, and the delegation program of the Solana Foundation {asks}. "
+                                                f"A node has to pass in {there['passes']} of the last {there['of']} epochs of testnet")
     return out
 
 
