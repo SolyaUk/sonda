@@ -77,7 +77,8 @@ SURE_MS = 0.5          # a new place with a longer answer: the cities around it 
 FEW = 3                # networks in a city where two witnesses may be too much to ask
 MARGIN_KM = 20         # databases give the center of a city, not the building
 PACKETS = 6            # per probe; the shortest answer counts
-TRACES, TRACE_PACKETS = 5, 8   # probes that trace the route when ping proves nothing, and packets to every router
+TRACES, TRACE_PACKETS = 7, 8   # probes that trace the route when ping proves nothing, and packets to every router
+TRACES_NEXT = 3                # so many of them are those with the shortest answers outside the city
 FIRST, SPREAD = 4, 8   # probes in the first step; cities in every later one
 STEPS = 8
 TESTS_PER_HOUR = 230   # one probe is one test
@@ -187,13 +188,16 @@ def next_probes(world, answers, asked):
 
 
 def trace_probes(world, at, answers):
-    """Who traces the route to a node that ping could not prove: two networks next to the place that SONDA shows, the one with the shortest
-    answer elsewhere, and others from far away: they see the end of the route from another side."""
+    """Who traces the route to a node that ping could not prove: two networks next to the place that SONDA shows, those with the shortest
+    answers elsewhere, and others from far away: they see the end of the route from another side."""
     picks = near_probes(world, at, 2)
-    rest = [p for p, _ in sorted(answers.items(), key=lambda x: x[1]) if km(world.cities[p[0]]["at"], at) > NEAR_KM][:1]
-    for p in rest + world.hubs(CONTROL):
-        if len(picks) < TRACES and world.has(p) and p[1] not in {a for _, a in picks} and km(world.cities[p[0]]["at"], at) > NEAR_KM:
-            picks.append(p)
+    def add(probes, n):
+        for p in probes:
+            if n and world.has(p) and p[1] not in {a for _, a in picks} and km(world.cities[p[0]]["at"], at) > NEAR_KM:
+                picks.append(p)
+                n -= 1
+    add([p for p, _ in sorted(answers.items(), key=lambda x: x[1])], TRACES_NEXT)
+    add(world.hubs(CONTROL), TRACES - len(picks))
     return picks
 
 

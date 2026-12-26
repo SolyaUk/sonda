@@ -9,7 +9,8 @@ router on the way to a node has such a name and the node answers as fast as the 
 Used by geo_watch.py for the addresses that ping could not prove. A place is accepted when
   - the last routers in the traces of at least two probes in different networks name it, and none names another one;
   - the node answers within NEXT_MS of that router: 1 ms are 100 km at most, in practice the same city;
-  - light allows it: no probe has got an answer too fast for this place.
+  - light allows it: no probe has got an answer too fast for this place, or three name it for one that has;
+  - no router after the one that names it stands in another city, however late it answers.
 A node that never answers can only be confirmed, not moved: the last router that is seen belongs to its own provider,
 and it names the city that the databases name, or answers from there within NEAR_MS.
 
@@ -51,6 +52,9 @@ OWN_CODES = {"as3170.net": {"rdc": ("GB", "Redditch"), "wlv": ("GB", "Wolverhamp
 # How the routers of a provider are called when its name is not in them
 OWN_WORDS = {"OVHcloud": (".eu", ".asia"), "Arelion": ("twelve99",), "Alibaba": ("cloud-intelligence",)}
 CUSTOMER = re.compile(r"-ic-\d+\.ip\.twelve99-cust\.net$")      # a port that the carrier gives to a customer: it stands where the router before it stands
+# acme-inc.edge6.dusseldorf1.level3.net: the far end of a line that begins in this city, and it can end in another country. A router of
+# the carrier itself begins with a port instead: ae-2-3204.edge7.frankfurt1.level3.net
+LEASED = re.compile(r"^(?!(?:ae|be|et|ge|hu|lag|lo|po|te|vlan|xe)-?\d)[\w.-]+\.(?:edge|ear|car|bar|bear)\d+\.[a-z]+\d+\.level3\.net$")
 
 
 def plain(text):
@@ -88,6 +92,8 @@ class Names:
 
     def places(self, name):
         """All places that a router name may mean."""
+        if LEASED.match(name):
+            return set()
         own, out = next((codes for domain, codes in OWN_CODES.items() if name.endswith("." + domain)), {}), set()
         for word in re.split(r"[^a-z0-9]+", name):
             word = re.sub(r"\d+[a-z]?$", "", word)              # fra30, vie09c, saltlakecity1
@@ -123,7 +129,7 @@ def says(names, trace, shown=None, own=()):
         if not place and shown and ms <= NEAR_MS and km(trace["at"], shown[2:]) <= SAME_KM:
             place = shown
         return (place, last, ms) if place else None
-    others = 0
+    others, passed = 0, []
     for i in range(len(hops) - 1, -1, -1):                      # a router without a place in its name, or a slow one: ask the one before it
         name, ms = hops[i]
         others += i < len(hops) - 1 and operator(name) != operator(hops[i + 1][0])
@@ -134,20 +140,25 @@ def says(names, trace, shown=None, own=()):
             found = names.places(hops[i - 1][0] if port else name)
             if found:
                 place = one_of(found, trace, min(ms, trace["ms"]))
-                return (place, name, ms) if place else None
+                gone_on = place and any(all(km(place[2:], p[2:]) > SAME_KM for p in later) for later in passed)
+                return (place, name, ms) if place and not gone_on else None      # a slow router after it stands in another city
+        elif later := names.places(name):
+            passed.append(later)
     return None
 
 
 def judge(names, traces, shown=None, own=()):
     """{"place": (country, city, lat, lon), "router", "rtt_ms", "networks", "same": SONDA shows it already, "heard": the node answers} or None."""
     said = [(t, s) for t in traces for s in [says(names, t, shown, own)] if s]
-    if len({t["network"] for t, _ in said}) < WITNESSES or any(km(a[0][2:], b[0][2:]) > SAME_KM for _, a in said for _, b in said):
+    networks = len({t["network"] for t, _ in said})
+    if networks < WITNESSES or any(km(a[0][2:], b[0][2:]) > SAME_KM for _, a in said for _, b in said):
         return None
     trace, (place, router, ms) = min(said, key=lambda x: x[1][2])
     same = bool(shown) and km(shown[2:], place[2:]) <= SAME_KM
-    if not all(possible(place, t, t["ms"]) for t in traces if t["ms"] is not None):
+    against = {t["network"] for t in traces if t["ms"] is not None and not possible(place, t, t["ms"])}
+    if against and networks <= 2 * len(against):                # three witnesses against one: that probe is not where it is recorded
         return None
     heard = all(t["ms"] is not None for t, _ in said)
     if not same and not heard:                                  # enough to confirm a place, not to move the node to another one
         return None
-    return {"place": place, "router": router, "rtt_ms": round(ms, 2), "networks": len({t["network"] for t, _ in said}), "same": same, "heard": heard}
+    return {"place": place, "router": router, "rtt_ms": round(ms, 2), "networks": networks, "same": same, "heard": heard}

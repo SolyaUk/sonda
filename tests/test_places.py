@@ -126,6 +126,32 @@ def test_a_router_too_far_from_the_node_says_nothing():
     assert geo_route.judge(names, traces, shown=PITTSBURGH) is None
 
 
+def test_three_witnesses_outvote_a_probe_that_is_recorded_in_a_wrong_place():
+    names, router = geo_route.Names(), "be6051.nr61.b073788-0.bdn01.atlas.cogentco.com"
+    bend, wrong = ("US", "Bend", 44.06, -121.32), trace("X", NEW_YORK, 11.9, ("ae1.37.bar3.portland1.net.lumen.tech", 8.4))              # New York is 38 ms away at least
+    right = [trace("A", (45.5, -122.7), 11.6, (router, 11.9)), trace("B", (50.12, 8.68), 138.9, (router, 139.3)), trace("C", (34.0, -118.2), 35.6, (router, 35.9))]
+    assert geo_route.judge(names, right + [wrong], shown=bend)["networks"] == 3
+    assert geo_route.judge(names, right[:2] + [wrong], shown=bend) is None
+
+
+def test_the_name_of_a_leased_line_says_where_it_begins_not_where_it_ends():
+    names = geo_route.Names()
+    cities = lambda router: {place[1] for place in names.places(router)}
+    assert cities("acme.com.edge6.dusseldorf1.level3.net") == cities("acme-inc.ear2.lasvegas1.level3.net") == set()
+    assert cities("ae-2-3204.edge7.frankfurt1.level3.net") == {"Frankfurt am Main"} and cities("lag-1.ear3.amsterdam1.level3.net") == {"Amsterdam"}
+    luxembourg, router = ("LU", "Schieren", 49.88, 6.15), "be3456.nr51.b038844-0.lux01.atlas.cogentco.com"
+    traces = [trace("A", (49.61, 6.13), 17.4, (router, 17.8)), trace("B", NEW_YORK, 79.1, (router, 79.6)), trace("C", (50.12, 8.68), 8.5, ("acme.com.edge6.dusseldorf1.level3.net", 8.9))]
+    assert geo_route.judge(names, traces, shown=luxembourg)["place"][1] == "Luxembourg"
+
+
+def test_a_route_that_goes_on_to_another_city_does_not_end_in_the_first():
+    names, lille = geo_route.Names(), (50.63, 3.06)
+    paris, roubaix = "be3001.rcr21.b015964-1.par01.atlas.cogentco.com", "be103.lil1-rbx1-sbb2-nc5.fr.eu"
+    assert geo_route.says(names, trace("A", lille, 4.4, (paris, 5.3), (roubaix, 8.2))) is None                # the router in Roubaix is busy and answers late
+    assert geo_route.says(names, trace("A", lille, 4.4, (paris, 5.3), ("a.example.net", 8.2)))[0][1] == "Paris"
+    assert geo_route.says(names, trace("A", lille, 4.4, (paris, 3.0), (roubaix, 4.6)))[0][1] == "Roubaix"
+
+
 # ----- clouds -----
 
 def test_a_cloud_says_itself_where_an_address_is():

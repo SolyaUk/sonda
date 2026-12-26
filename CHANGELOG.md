@@ -15,6 +15,7 @@ New:
 Corrected:
 
 - **DB-IP is asked and heard about every address again.** Its answer about a single address has another form than the one about several, and SONDA had thrown it away. So for about half of the addresses the place came from IPInfo alone. Places proven by ping were right all the time.
+- **More places are proven by their routers.** Seven probes follow the route to a node that ping cannot prove, not five. The name of a leased line is no longer taken for the place where it ends, and a probe that is recorded in a wrong place no longer stands against three others.
 
 ## 26 December 2026 (3.28.0)
 
