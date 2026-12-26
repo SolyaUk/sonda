@@ -196,7 +196,7 @@ Who misses votes is in `votes` of every validator, the epoch so far and, under `
 
 ```json
 "votes": {
-  "epoch": 1125, "admitted": true, "possible": 39120, "missed": 1002, "missed_own": 1002, "missed_own_pct": 2.561, "finality_pct": 99.1, "outages": [],
+  "epoch": 1125, "admitted": true, "possible": 39120, "missed": 1002, "missed_own": 1002, "missed_own_pct": 2.561, "missed_sol": 0.6176, "finality_pct": 99.1, "outages": [],
   "unheard": {                                        // leaders that do not get its votes, null = none
     "lost_pct": 2.516, "leaders": 1, "cost_sol": 6.701,         // of all its votes; what it is not paid for them in an epoch
     "by": [{ "vote": "51JBzSTU...", "lost": 100, "of": 100 }]   // the ten that cost most

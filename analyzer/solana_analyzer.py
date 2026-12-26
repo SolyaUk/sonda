@@ -6,7 +6,8 @@ Changes in v3.28.0 (2026-12-26):
 - record.votes.unheard and leaves_out, metrics.votes.now.on_the_way and the file
   unheard.json, on every cluster: which leaders do not get the votes of a
   validator, so that these are not paid, and what that costs. Counted from the
-  credits of the leaders, to the lamport (see unheard.py).
+  credits of the leaders, to the lamport (see unheard.py). votes.missed_sol: what a
+  validator was not paid for all the votes that it has missed.
 - record.sfdp and metrics.sfdp, on mainnet: which rules of the delegation program
   of the Solana Foundation a validator in it does not meet, and from which epoch
   on its release will be too old. The releases are set by epoch, some days ahead;
@@ -3807,10 +3808,12 @@ class SolanaNetworkAnalyzer:
             row = ((ep or {}).get("validators") or {}).get(vote)
             if not row:
                 return None
-            own = row["missed"] - row["shared"]
+            own, size = row["missed"] - row["shared"], (self.votes_doc.get("lamports_per_vote") or {}).get(vote)
             return {
                 "epoch": ep["epoch"], "admitted": row["admitted"], "possible": row["seen"], "missed": row["missed"], "missed_own": own,
                 "missed_own_pct": round(100.0 * own / row["seen"], 3) if row["seen"] >= VOTES_MIN_POSSIBLE else None,
+                # v3.28: what it was not paid for all votes that it has missed, by the lamports per vote of this epoch
+                "missed_sol": round(row["missed"] / row["seen"] * ep["possible"] * size / 1e9, 4) if row["seen"] >= VOTES_MIN_POSSIBLE and size else None,
                 "finality_pct": round(100.0 * row["fin"] / row["n"], 1) if row["n"] >= FINALITY_MIN_SAMPLES else None,
                 "outages": row["gaps"][-5:],   # [from, to, missed votes], unix time
             }
