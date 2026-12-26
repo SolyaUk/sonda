@@ -1,11 +1,11 @@
 # analyzer/
 
-Core SONDA analysis pipeline — collects validator/infrastructure data
+Core SONDA analysis pipeline: collects validator and infrastructure data
 from Solana clusters and produces JSON snapshots.
 
 ## Files
 
-- **`solana_analyzer.py`** (~2800 lines) — main analyzer.
+- **`solana_analyzer.py`**: main analyzer.
   Single-run script that:
   1. Fetches gossip + validators from RPC
   2. Loads endpoints from `endpoints.yaml` and checks reachability
@@ -17,12 +17,12 @@ from Solana clusters and produces JSON snapshots.
   5. Fetches DoubleZero, Jito BAM, Rakurai status (not on Alpenglow)
   6. Writes a snapshot JSON to disk
 
-- **`solana_history.py`** (~1250 lines) — historical collector.
+- **`solana_history.py`**: historical collector.
   Pulls full validator location history from Jito kobe API (mainnet,
   epoch 500+) and SFDP API (pre-Jito epochs). Initial run completed
   in April 2026 (results in `/home/solya/sonda_data/history/`).
   Re-run anytime to fill gaps between historical data and the moment
-  regular SONDA collection started — see "Re-running history" below.
+  regular SONDA collection started, see "Re-running history" below.
 
 - **`upgrades.py`** - what is about to be switched on and whose software is ready for it.
   `run_sonda.py` runs it once an hour. It reads the queue of activations, the version floor and
@@ -32,15 +32,15 @@ from Solana clusters and produces JSON snapshots.
   `record.upgrades`, readiness for post-quantum signatures. A build of a test cluster that is
   in neither main repository goes to `OTHER_BUILDS`.
 
-- **`endpoints.yaml`** — endpoint definitions per cluster
+- **`endpoints.yaml`**: endpoint definitions per cluster
   (Solana entrypoints, RPC official, Jito BAM/block-engine, Harmonic, etc.)
   used for reachability checks. Add new clusters here when expanding.
 
-- **`geo_overrides.yaml`** — manual geolocation overrides for IPs where
+- **`geo_overrides.yaml`**: manual geolocation overrides for IPs where
   automatic providers disagree or are wrong. Mostly DoubleZero devices
-  (verified by the DZ team). Safe to commit — no secrets.
+  (verified by the DZ team). Safe to commit, no secrets.
 
-- **`geo_overrides.example.yaml`** — template for the above.
+- **`geo_overrides.example.yaml`**: template for the above.
 
 - **`geo_measured.yaml`**: locations measured by ping and checked by hand,
   where the databases are wrong. Wins over every other source, until the
@@ -85,17 +85,16 @@ devnet) with the right arguments from `automation/config.yaml`.
 
 ## Adding a new cluster
 
-See system prompt section 8.5 "Cluster names hardcoded in many places" —
-adding a new cluster requires changes in multiple files:
+The names of the clusters stand in several files, so a new one has to be added to each of them:
 
 1. `analyzer/solana_analyzer.py`:
    - `--cluster choices` (argparse)
    - `CLUSTER_URLS` dict
    - `CLUSTER_YAML_MAP` dict
-2. `analyzer/endpoints.yaml` — new cluster section
-3. `automation/run_once.py` — `--cluster choices`
-4. `automation/r2_upload.py` — `CLUSTERS` list
-5. `automation/config.yaml` — new cluster block
+2. `analyzer/endpoints.yaml`: new cluster section
+3. `automation/run_once.py`: `--cluster choices`
+4. `automation/r2_upload.py`: `CLUSTERS` list
+5. `automation/config.yaml`: new cluster block
 
 Frontend (sonda.network, separate repo) needs:
 6. Cluster switcher dropdown
@@ -139,14 +138,14 @@ python3 /home/solya/sonda/automation/split_history.py \
 Finally upload to R2. `r2_upload.py` in cluster mode handles only
 `current/` files, so for `history/` use either:
 
-Option A — recursive aws-cli (if installed, configured with R2 keys):
+Option A: recursive aws-cli (if installed, configured with R2 keys):
 ```bash
 aws s3 sync /home/solya/sonda_data/history/mainnet-beta/ \
     s3://sonda-data/history/mainnet-beta/ \
     --endpoint-url https://YOUR_CF_ACCOUNT_ID.r2.cloudflarestorage.com
 ```
 
-Option B — file-by-file via `r2_upload.py --file --key`:
+Option B: file-by-file via `r2_upload.py --file --key`:
 ```bash
 cd /home/solya/sonda_data/history/mainnet-beta
 for f in *.json; do
@@ -157,7 +156,7 @@ for f in *.json; do
 done
 ```
 
-Option B is slower (~1 sec per file × 780 validators on mainnet) but
+Option B is slower (~1 sec per file, 780 validators on mainnet) but
 requires no extra tools.
 
 **Time estimates:**
@@ -168,4 +167,4 @@ requires no extra tools.
 - `r2_upload.py history`: 1-2 min per cluster
 
 `solana_history.py` writes a `_progress` field that allows resumption if
-interrupted. Re-run the same command — it picks up where it left off.
+interrupted. Re-run the same command, it picks up where it left off.

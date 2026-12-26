@@ -189,7 +189,7 @@ CREATE INDEX IF NOT EXISTS idx_epoch_snapshots_ts ON epoch_snapshots(cluster, ts
 -- cluster_state: latest known genesis_hash and slot per cluster (v6.1).
 -- Used for rollback detection: comparing current snapshot's genesis_hash
 -- and slot against last known values to detect regenesis / epoch rollback /
--- slot rollback. See section 8.5 of system prompt for the 3 detection types.
+-- slot rollback, see detect_rollback() for the three kinds.
 CREATE TABLE IF NOT EXISTS cluster_state (
     cluster        TEXT PRIMARY KEY,
     genesis_hash   TEXT,
@@ -720,7 +720,7 @@ class TimeSeries:
           {"type": "regenesis"|"epoch_rollback"|"slot_rollback"|None,
            "previous_genesis": ..., "previous_epoch": ..., "previous_slot": ...}
 
-        See section 8.5 of system prompt for details. Key cases:
+        Key cases:
 
         - regenesis: genesis_hash changed → new chain entirely (caller should
           skip all comparisons; old data still kept for historical reference)

@@ -1,16 +1,16 @@
 # automation/
 
-Orchestration layer — runs analyzer per-cluster on intervals, processes
+Orchestration layer: runs the analyzer for every cluster on intervals, processes
 output, uploads to R2, sends Telegram alerts.
 
 ## Files
 
 ### Orchestrator
-- **`run_sonda.py`** — main process. Reads config, spawns worker threads
-  per cluster. Each worker on its own interval runs: analyze → split →
-  upload → record → telegram. Started by systemd, NOT meant to be run
+- **`run_sonda.py`**: main process. Reads config, spawns worker threads
+  per cluster. Each worker on its own interval runs: analyze, split,
+  upload, record, telegram. Started by systemd, NOT meant to be run
   by hand in production.
-- **`run_once.py`** — diagnostic. Runs the full pipeline once for one
+- **`run_once.py`**: diagnostic. Runs the full pipeline once for one
   cluster and exits. Useful for testing changes before restarting service.
 
 ### Watchers (threads of the orchestrator)
@@ -60,12 +60,12 @@ python3 snapshot_watch.py --config config.yaml --cluster testnet
 ```
 
 ### Pipeline steps (called by orchestrator)
-- **`split_snapshot.py`** — splits the full snapshot JSON (5+ MB) into
+- **`split_snapshot.py`**: splits the full snapshot JSON (5+ MB) into
   5 smaller cluster-specific files (`network_summary.json`, `validators.json`,
   `rpc.json`, `infrastructure.json`, `cards.json`, on mainnet `jito.json` and `jagpool.json`) for frontend consumption.
-- **`r2_upload.py`** — uploads split files to Cloudflare R2 bucket
+- **`r2_upload.py`**: uploads split files to Cloudflare R2 bucket
   (`sonda-data`, exposed via `data.sonda.network`).
-- **`timeseries.py`** — analyzes the snapshot against historical state
+- **`timeseries.py`**: analyzes the snapshot against historical state
   in SQLite (`/home/solya/sonda_data/timeseries.db`). Records changes
   (node_changes, ip_changes), tracks cluster_state (genesis_hash, slot)
   for rollback detection, builds epoch summaries when epoch wraps.
@@ -128,7 +128,7 @@ python3 snapshot_watch.py --config config.yaml --cluster testnet
 - **`calendar_feed.py`** - every hour. What comes next as `calendar.ics`, one file for each cluster and one with the next
   epochs of mainnet, and as `calendar.json` for the site: the schedule of the Agave releases that `upgrades.py` has read, rules that
   open with the next epoch, the next scoring of the Jito pool. Only what has changed is sent. `--print` shows it and writes nothing.
-- **`telegram.py`** — sends messages to the debug bot (private) and to the public
+- **`telegram.py`**: sends messages to the debug bot (private) and to the public
   channel, based on `config.yaml` settings.
 - **`network_events.py`** - what the public channel
   ([t.me/sonda_network_events](https://t.me/sonda_network_events)) is told: a cluster that
@@ -154,15 +154,15 @@ python3 snapshot_watch.py --config config.yaml --cluster testnet
   see [Updating the server](#updating-the-server).
 
 ### Utilities
-- **`split_history.py`** — one-time tool that split historical validator
+- **`split_history.py`**: one-time tool that split historical validator
   data (from `solana_history.py` output) into per-validator files. Already
   ran; kept for archival reference.
-- **`diagnose_geo_cache.py`** — debugging tool. Inspects geo cache state,
+- **`diagnose_geo_cache.py`**: debugging tool. Inspects geo cache state,
   shows hit/miss patterns, recent failures.
 
 ### Config
-- **`config.example.yaml`** — template with placeholders.
-- **`config.yaml`** — real config (NEVER committed, lives only on server).
+- **`config.example.yaml`**: template with placeholders.
+- **`config.yaml`**: real config (NEVER committed, lives only on server).
   Copy from example and fill in API keys, R2 credentials, Telegram tokens.
 
 ## First-time setup
@@ -212,11 +212,11 @@ is not in the way.
 
 See `config.example.yaml` for all available options. Key sections:
 
-- **`clusters`** — per-cluster settings. Each cluster needs `interval`
+- **`clusters`**: per-cluster settings. Each cluster needs `interval`
   (seconds), `rpc_urls` (an ordered list, the first one that answers is used),
   `enabled` (boolean). Disabling a cluster makes the orchestrator skip its
   worker entirely.
-- **`telegram.public_clusters`** — which clusters' events reach the
+- **`telegram.public_clusters`**: which clusters' events reach the
   public channel. Do NOT include `alpenglow-community` here.
 
 ## Critical: secrets management
@@ -240,7 +240,7 @@ If you ever accidentally commit secrets:
 
 ## Logs
 
-- `/home/solya/sonda/automation/logs/run_sonda.log` — orchestrator log
-- `journalctl -u sonda.service -f` — service-level log (same content)
+- `/home/solya/sonda/automation/logs/run_sonda.log`: orchestrator log
+- `journalctl -u sonda.service -f`: service-level log (same content)
 - Per-cluster analyzer output:
   `/home/solya/sonda/automation/logs/analyze-{cluster}.log`

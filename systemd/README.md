@@ -4,9 +4,9 @@ Service unit and logrotate config for running SONDA as a systemd service.
 
 ## Files
 
-- **`sonda.service`** — main systemd unit. Started/stopped/managed via
+- **`sonda.service`**: main systemd unit. Started/stopped/managed via
   `systemctl`. Reads config from `/home/solya/sonda/automation/config.yaml`.
-- **`sonda-logrotate`** — logrotate config for `run_sonda.log`. Rotates
+- **`sonda-logrotate`**: logrotate config for `run_sonda.log`. Rotates
   daily, keeps 14 days compressed.
 
 ## Installation (one-time setup)
@@ -73,16 +73,15 @@ The unit uses `ProtectHome=read-only`, which overlays `/home/` as read-only
 for the service process. Only paths listed in `ReadWritePaths=` can be
 written. Currently whitelisted:
 
-- `/home/solya/sonda_data` — snapshots, SQLite, backups
-- `/home/solya/.solana_network_cache` — geolocation cache (DB-IP/IPInfo)
-- `/home/solya/sonda/analyzer` — for geo_overrides.yaml writes
-- `/home/solya/sonda/automation/logs` — run_sonda.log
+- `/home/solya/sonda_data`: snapshots, SQLite, backups
+- `/home/solya/.solana_network_cache`: geolocation cache (DB-IP/IPInfo)
+- `/home/solya/sonda/analyzer`: for geo_overrides.yaml writes
+- `/home/solya/sonda/automation/logs`: run_sonda.log
 
 **If you add new write-needing paths**, update the unit and run
 `sudo systemctl daemon-reload && sudo systemctl restart sonda.service`.
 
 History note (2026-04-26): cache DB path was NOT in ReadWritePaths,
 SQLite writes failed silently (the code had `except Exception: logger.debug(...)`),
-DB-IP quota was exhausted in 2 hours. See system prompt section 8.5 for full
-post-mortem. The `silent except → warning/error` audit (deployed 2026-04-30)
+DB-IP quota was exhausted in 2 hours. Since 2026-04-30 such errors are logged as warnings, which
 ensures any future read-only mount issues will surface immediately.

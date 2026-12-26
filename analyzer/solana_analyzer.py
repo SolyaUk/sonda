@@ -4605,7 +4605,7 @@ class SolanaNetworkAnalyzer:
     def _fetch_genesis_hash(self):
         """Fetch cluster genesis hash. Critical for rollback detection in timeseries.
         Different genesis = different chain (regenesis). Same genesis with lower
-        epoch = cluster restart from snapshot. See section 8.5 of system prompt.
+        epoch = cluster restart from snapshot, see automation/timeseries.py.
         """
         if self.cluster in GENESIS_FIXED:
             known = (self.api_cache.get("genesis", self.cluster, GENESIS_TTL_S) or {}).get("hash")
@@ -4665,8 +4665,7 @@ class SolanaNetworkAnalyzer:
           - HIDES features that exist on the cluster but are unknown to the CLI
 
         This produced ~12 incorrect entries on Alpenglow and a few on
-        mainnet/testnet/devnet. See system prompt section 8.5 "CLI feature
-        catalog bug" for the full diagnosis (May 2026).
+        mainnet/testnet/devnet (found in May 2026).
 
         New approach (v6.3+):
           1. JSON RPC getProgramAccounts with owner = Feature1111...111
