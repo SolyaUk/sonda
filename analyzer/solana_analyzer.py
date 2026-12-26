@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
 """
-Solana Network Decentralization Analyzer v3.28
+Solana Network Decentralization Analyzer v3.29
 ==============================================
+Changes in v3.29.0 (2026-12-27):
+- record.votes.unheard and leaves_out say since which epoch two servers do not hear
+  each other (since_epoch, since_exact, from epochs/<cluster>/unheard.json);
+  unheard.json has that and the cost of every pair, the most expensive first.
+- An answer of DB-IP about one address alone is no longer thrown away. Addresses
+  that are in the cache without DB-IP are asked again, 25 in a cycle.
+
 Changes in v3.28.0 (2026-12-26):
 - record.votes.unheard and leaves_out, metrics.votes.now.on_the_way and the file
   unheard.json, on every cluster: which leaders do not get the votes of a
@@ -568,7 +575,7 @@ DZ_LIST_TIMEOUT = 25
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.28.0"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.29.0"   # published in every snapshot; raise it with every change of the data
 
 CLUSTER_URLS = {
     "mainnet-beta": "https://api.mainnet-beta.solana.com",
@@ -1723,7 +1730,7 @@ class GeoCache:
                             try:
                                 d = json.loads(ds)
                                 if ttl > DBIP_FAILED_DAYS and d.get("primary_source") != "dbip" and again < ASK_AGAIN:
-                                    again += 1    # v3.28: before, an answer of DB-IP about one address alone was thrown away
+                                    again += 1    # v3.29: before, an answer of DB-IP about one address alone was thrown away
                                     continue
                                 # Migrate old field names (v3.2 → v3.3)
                                 if 'org' in d and 'asn_name' not in d:
@@ -1882,7 +1889,7 @@ def _q_dbip(ips, key):
                 raise DBIPQuotaError(f"DB-IP quota: {data.get('error')}")
             raise PrimarySourceError(f"DB-IP: {data.get('error')}")
         if len(ips) == 1 and isinstance(data, dict) and "countryCode" in data:
-            data = {ips[0]: data}                 # v3.28: about one address the answer comes as it is, not under that address
+            data = {ips[0]: data}                 # v3.29: about one address the answer comes as it is, not under that address
         return {ip: data[ip] for ip in ips if ip in data and isinstance(data.get(ip), dict) and "errorCode" not in data[ip]}
     except DBIPQuotaError: raise
     except PrimarySourceError: raise
