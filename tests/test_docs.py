@@ -55,7 +55,7 @@ def test_the_notebook_draws_from_tables_that_are_there():
     for source in code:
         compile(source, "notebook", "exec")
     asked = set(re.findall(r'table\("(\w+)"\)', "\n".join(code)))
-    assert asked == {"countries", "providers", "network", "outages"} and asked <= set(datasets.TABLES)
+    assert asked == {"countries", "providers", "network", "clients", "outages"} and asked <= set(datasets.TABLES)
     columns = {column for name in asked for column in datasets.TABLES[name][2]}
     for column in ("continent", "stake_pct", "provider", "validators", "nakamoto_validators", "half_within_km", "begin", "cities", "minutes", "announced"):
         assert column in columns and f'"{column}"' in "\n".join(code), column
