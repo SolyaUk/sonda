@@ -1,6 +1,9 @@
 """The full snapshot becomes the files that the site reads."""
 
 import json
+import time
+
+import pytest
 
 import split_snapshot
 
@@ -45,3 +48,32 @@ def test_where_it_stands():
     table = split_snapshot.cards([record("a", 5, geolocation=place), record("b", 4)], {})
     a, b = (dict(zip(table["fields"], row)) for row in table["rows"])
     assert (a["lat"], a["lon"], a["basis"]) == (22.2783, 114.175, "ping") and (b["lat"], b["lon"], b["basis"]) == (None, None, None)
+
+
+def test_what_changes_slowly_goes_up_every_five_minutes(tmp_path, monkeypatch):
+    pytest.importorskip("boto3")
+    import r2_upload
+    folder = tmp_path / "current" / "testnet"
+    folder.mkdir(parents=True)
+    for name in r2_upload.CURRENT_FILES + ["todo.json", "unheard.json"]:
+        (folder / name).write_text("{}")
+    sent, broken, start = [], set(), time.time()
+
+    class Storage:
+        def upload_file(self, path, bucket, key, ExtraArgs):
+            if key.rsplit("/", 1)[-1] in broken:
+                raise OSError("no answer")
+            sent.append(key.rsplit("/", 1)[-1])
+
+    def cycle(minute):
+        sent.clear()
+        monkeypatch.setattr(r2_upload.time, "time", lambda: start + 60 * minute + 1)
+        r2_upload.upload_cluster(Storage(), {"paths": {"data_dir": str(tmp_path)}, "r2": {"bucket": "b"}}, "testnet")
+        return len(sent)
+
+    broken.add("todo.json")
+    assert cycle(0) == 6                                                                 # it did not go through, so
+    broken.clear()
+    assert cycle(0) == 7 and [cycle(m) for m in (1, 2, 3, 4)] == [5, 5, 5, 5]            # it is sent again in the next cycle, and then there is time
+    assert cycle(5) == 7
+    assert cycle(-600) == 7                                                              # the clock has been set back

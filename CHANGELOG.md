@@ -6,7 +6,7 @@ What has changed for those who use SONDA, the newest first. File names are paths
 
 New:
 
-- **What the operator of a validator should know today,** for all validators in one file, every minute: money for the admission tickets that runs out, a rule that opens and that the software does not know, the program of the Foundation, votes that do not arrive, a place in a pool about to be lost, work of the provider. Until now this came into the feed of a validator once an epoch. `current/<cluster>/todo.json`
+- **What the operator of a validator should know today,** for all validators in one file, all day long: money for the admission tickets that runs out, a rule that opens and that the software does not know, the program of the Foundation, votes that do not arrive, a place in a pool about to be lost, work of the provider. Until now this came into the feed of a validator once an epoch. `current/<cluster>/todo.json`
 
 ## 26 December 2026 (3.28.0)
 

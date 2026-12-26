@@ -44,7 +44,10 @@ CURRENT_FILES = [
     "rpc.json",
     "infrastructure.json",
 ]
-WHEN_THERE = ["jito.json", "jagpool.json", "sfdp.json", "unheard.json", "todo.json"]       # not on every cluster, or not at once
+# Not on every cluster, or not at once. They change slowly, and every upload counts (a million in a month are free), so with a
+# cycle of a minute they go up only every fifth time.
+WHEN_THERE = ["jito.json", "jagpool.json", "sfdp.json", "unheard.json", "todo.json"]
+SLOW = 280                 # seconds
 
 
 def load_config(config_path: str) -> dict:
@@ -138,8 +141,11 @@ def upload_cluster(s3, cfg: dict, cluster: str, dry_run: bool = False) -> dict:
         return {"ok": 0, "failed": 0, "skipped": len(CURRENT_FILES)}
 
     ok = failed = skipped = 0
+    last = local_dir / ".when_there"         # its time says when WHEN_THERE went up
+    due = not last.exists() or not 0 <= time.time() - last.stat().st_mtime < SLOW
+    slow = [f for f in WHEN_THERE if due and (local_dir / f).exists()]
 
-    for filename in CURRENT_FILES + [f for f in WHEN_THERE if (local_dir / f).exists()]:
+    for filename in CURRENT_FILES + slow:
         local_path = local_dir / filename
         r2_key = f"current/{cluster}/{filename}"
         result = upload_file(s3, bucket, local_path, r2_key, dry_run)
@@ -150,6 +156,8 @@ def upload_cluster(s3, cfg: dict, cluster: str, dry_run: bool = False) -> dict:
         else:
             skipped += 1
 
+    if slow and not failed and not dry_run:
+        last.touch()
     logger.info(f"  📊 {cluster}: {ok} uploaded, {failed} failed, {skipped} skipped")
     return {"ok": ok, "failed": failed, "skipped": skipped}
 
