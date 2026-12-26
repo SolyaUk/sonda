@@ -312,11 +312,11 @@ The operator of a validator finds work of the first kind in its feed (`feeds/{vo
 
 ### When they leave in a hurry
 
-On 7 December 2026 somebody broke into Latitude.sh, where 102 validators with 15.1% of Solana's stake stood. Within one hour of that evening twelve of them, run by a handful of operators, took 8.8% of all stake to other providers; by the next morning twenty had gone, with 10.2%. Four hours after the rule below would have spoken, the provider asked its customers to change their passwords. The chain did not notice any of it.
+On 7 December 2026 somebody broke into Latitude.sh, where 102 validators with 15.1% of Solana's stake stood. Within one hour of that evening twelve of them took 8.8% of all stake to other providers, and nearly all of it belonged to two operators with five validators each; by the next morning twenty had gone, with 10.2%. Four hours after the rule below would have spoken, the provider asked its customers to change their passwords. The chain did not notice any of it.
 
 SONDA sees every address every minute, so it can tell such an hour from the many others: validators go to a spare server and back for every new release, and one operator moves eighteen of them at once. The rule asks for at least 2% of all stake within an hour, three operators, two destinations, hardly anybody who arrives, and no wave through the whole network. Played over seven months and 27,000 changes of an address it speaks up twice: when TeraSwitch was down on 12 August, and on this evening, at 21:22 UTC. From now on the [public channel](https://t.me/sonda_network_events) hears of it within a minute.
 
-`epochs/mainnet-beta/departures.json` has both, minute by minute: how many stood there, how many went where, how many were back a day later. The method: [`automation/departures.py`](automation/departures.py).
+`epochs/mainnet-beta/departures.json` has both, minute by minute: how many stood there, in which half hour the most stake went and how many operators that were, how many went where, how many were back a day later. The method: [`automation/departures.py`](automation/departures.py).
 
 ### When blocks are missing
 

@@ -2,8 +2,9 @@
 departures.py - when validators leave a hosting provider in a hurry (v1.0, 2026-12-26)
 
 On 7 December 2026 somebody broke into Latitude.sh, where 15% of Solana's stake stood. At 01:16 UTC the next day the provider
-asked its customers to change their passwords. Four hours before that, between 21:11 and 21:39, ten validators with 8.75% of
-all stake had gone elsewhere. SONDA sees the address of every validator every minute, so others could have known by 21:22.
+asked its customers to change their passwords. Four hours before that, between 21:11 and 21:39, ten validators of two operators
+had gone elsewhere, with 8.75% of all stake. SONDA sees the address of every validator every minute, so others could have
+known by 21:22.
 
 An address changes all the time: for a new release an operator switches to a spare server and back, and one of them moves
 eighteen validators at once. What is different when they flee, tried on the 27,301 changes of an address on mainnet from
@@ -31,6 +32,7 @@ SHARE, REST = 2.0, 1.0            # per cent of all stake: all that have gone, a
 WAYS, OPERATORS, BACK, OWN = 2, 3, 0.25, 0.5
 NEAR_S, DAYS = 1200, 2            # one operator: so close together, on so many other days
 QUIET_S, LONGEST_S = 6 * HOUR, 12 * HOUR      # nobody has gone for so long, or it has lasted for so long: this was all
+WAVE_S = 1800                     # the wave: the half hour in which the most stake went
 FORMAT = 1
 
 
@@ -129,7 +131,11 @@ def described(event, changes, share, there, operators):
     for who, (_, where) in gone.items():
         to[where].append(who)
     some = lambda votes: {"validators": len(votes), "stake_pct": stake(votes)}
+    times = sorted((ts, who) for who, (ts, _) in gone.items())
+    wave = max(([(t, who) for t, who in times[i:] if t <= ts + WAVE_S] for i, (ts, _) in enumerate(times)), key=lambda w: stake(who for _, who in w))      # of equal ones the first
+    went = [who for _, who in wave]
     return {"provider": provider, "start": round(start), "noticed": round(event["noticed"]), "end": round(event["last"]), "left": {**some(gone), "operators": operators.count(gone, start)},
+            "wave": {"from": round(wave[0][0]), "to": round(wave[-1][0]), **some(went), "operators": operators.count(went, start)},
             "away_a_day_later": some(away), "before": some(before), "after": some(here()), "to": [{"provider": p, **some(votes)} for p, votes in sorted(to.items(), key=lambda x: -stake(x[1]))], "steps": steps}
 
 

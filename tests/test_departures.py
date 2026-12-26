@@ -57,6 +57,17 @@ def test_the_history_of_a_flight():
     assert event["before"] == {"validators": 8, "stake_pct": 4.8} and event["after"] == {"validators": 5, "stake_pct": 3.0}        # f went two days later
     assert event["to"] == [{"provider": "East", "validators": 3, "stake_pct": 1.8}, {"provider": "West", "validators": 2, "stake_pct": 1.2}]
     assert event["steps"][0] == [T + 600 - 6 * 3600, 8, 4.8] and [s[1] for s in event["steps"]] == [8, 7, 6, 5, 4, 3, 4, 5]
+    assert event["wave"] == {"from": T + 600, "to": T + 1200, "validators": 5, "stake_pct": 3.0, "operators": 5}
+
+
+def test_the_wave_is_the_half_hour_in_which_the_most_stake_went():
+    everybody, share = {w: "Old" for w in "abcdefgh"}, dict(zip("abcdefgh", (0.8, 0.8, 0.8, 0.1, 0.1, 3.0, 1.0, 0.1)))
+    flight = [(0, "a", "Old", "East"), (5, "b", "Old", "West"), (10, "c", "Old", "East"), (40, "d", "Old", "West"), (50, "f", "Old", "East"), (65, "g", "Old", "West"), (81, "e", "Old", "East")]
+    changes = [(T - day * DAY + minute * 60, who, old, new) for day in (30, 20) for minute, who, old, new in [(0, "f", "Old", "Spare"), (3, "g", "Old", "Spare"), (30, "f", "Spare", "Old"), (33, "g", "Spare", "Old")]]
+    changes += [(ts, who, old, new) for ts, who, old, new, _ in moves(*flight)]
+    (event,), _ = departures.history(changes, [(T - 40 * DAY, share)], [(T - 40 * DAY, everybody)])
+    assert event["start"] == T and event["left"] == {"validators": 7, "stake_pct": 6.6, "operators": 6}
+    assert event["wave"] == {"from": T + 40 * 60, "to": T + 65 * 60, "validators": 3, "stake_pct": 4.1, "operators": 2}       # f and g always move together
 
 
 def test_the_channel_hears_of_it_twice():
