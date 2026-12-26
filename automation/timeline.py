@@ -216,10 +216,16 @@ def in_words(day):
     return f"{d.day} {d:%B}"
 
 
-def of_the_way(r, names):
-    """{key: text}: servers that did not hear each other in the epoch that has just ended, see unheard.py. names: {vote account: name}"""
+def of_the_way(r, names, homes):
+    """{key: text}: servers that did not hear each other in the epoch that has just ended, see unheard.py. names: {vote account: name},
+    homes: {vote account: provider}"""
     ep, out = (r.get("votes") or {}).get("previous") or {}, {}
-    whom = lambda rows, n: (names.get(rows[0]["vote"]) or rows[0]["vote"][:8]) + (f" and {n - 1} other{'s' * (n > 2)}" if n > 1 else "")
+
+    def whom(rows, n):
+        at = {homes.get(x["vote"]) for x in rows}
+        same = f", all at {next(iter(at))}" if n > 1 and len(rows) == n and len(at) == 1 and None not in at else ""        # then it is worth to look there
+        return (names.get(rows[0]["vote"]) or rows[0]["vote"][:8]) + (f" and {n - 1} other{'s' * (n > 2)}" if n > 1 else "") + same
+
     worth = lambda sol: f", about {sol:.1f} SOL" if (sol or 0) >= 0.1 else ""
     lost, left = ep.get("unheard") or {}, ep.get("leaves_out") or {}
     if (lost.get("lost_pct") or 0) >= UNHEARD_PCT:
@@ -234,6 +240,7 @@ def of_the_way(r, names):
 def warnings(records, queue, scoring, notices=(), today=None, program=None):
     """{vote: {key: text}}. records: of validators.json, queue: metrics.upgrades, scoring: (epoch, places) of the next scoring of the Jito pool, notices: of notices.json, program: metrics.sfdp"""
     names = {r["vote_account"]: r["name"] for r in records if r.get("vote_account") and r.get("name")}
+    homes = {r["vote_account"]: home(r) for r in records if r.get("vote_account") and home(r)}
     waits, out = {g["id"]: g for part in ("queue", "later") for g in (queue or {}).get(part) or () if g.get("waits")}, defaultdict(dict)
     for r in records:
         vote, t, jito = r.get("vote_account"), r.get("ticket") or {}, (r.get("pool_ranks") or {}).get("jito") or {}
@@ -249,7 +256,7 @@ def warnings(records, queue, scoring, notices=(), today=None, program=None):
                 out[vote][f"gate {g}"] = f"A new rule, {name}, opens with the next epoch, and the software of this validator does not know it{need}"
         for key, text in (of_program(r, program) if program and r.get("sfdp") else {}).items():
             out[vote][key] = text
-        for key, text in of_the_way(r, names).items():
+        for key, text in of_the_way(r, names, homes).items():
             out[vote][key] = text
         then = (jito.get("next") or {}).get("at_scoring") or {}
         if scoring and jito.get("in_set") and then.get("place") is False:

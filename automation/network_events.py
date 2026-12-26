@@ -60,7 +60,7 @@ NAMES = {MAINNET: "Mainnet", "testnet": "Testnet", "devnet": "Devnet"}
 MOST = 12                         # messages a day
 DAY = 86400
 SAVE_S = 300
-WAY_TURNS = 60000                 # of 108,000 in an epoch: so many must have been looked at before the pairs are counted in a message
+WAY_TURNS = 40000                 # of 108,000 in an epoch: so many must have been looked at before the pairs are counted in a message
 PROGRAM_S = 2 * DAY               # so long before the first epoch that needs a newer release
 
 HALTED_S = 600

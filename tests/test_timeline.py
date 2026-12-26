@@ -162,3 +162,6 @@ def test_servers_that_do_not_hear_each_other():
     assert found == {"A": {"unheard LEADER": "In epoch 1125 its votes were missing in the blocks of The Leader and 2 others: 2.5% of all its votes, about 6.7 SOL. "
                                              "These servers do not hear each other. The reason can be a firewall, the route between them or an old identity"},
                      "LEADER": {"leaves out UnknownVote": "In epoch 1125 the votes of UnknownV were missing in its own blocks: 0.9% of all votes by stake. A leader is paid for every vote in its blocks"}}
+    several = {**lost, "leaders": 2, "by": [{"vote": "X", "lost": 8, "of": 8}, {"vote": "Y", "lost": 8, "of": 8}]}
+    there = [{"vote_account": v, "name": v, "geolocation": {"provider": "Example Host"}} for v in "XY"]
+    assert "in the blocks of X and 1 other, all at Example Host: 2.5%" in timeline.warnings([record("A", "One", unheard=several), *there], None, None)["A"]["unheard X"]
