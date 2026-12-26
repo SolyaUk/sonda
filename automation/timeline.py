@@ -24,7 +24,7 @@ Everything but the warnings is made anew every time. The warnings are true only 
 in timeline_notes.json. Each is given once, that of the tickets again after REPEAT epochs.
 """
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 
 import events_feed
@@ -38,6 +38,7 @@ REPEAT = 5
 BEGAN_SOL, NOTHING_SOL = 1000, 100       # with as much the Foundation has begun, with less than the second it has stopped
 IN_FEED = 30
 UNHEARD_PCT = 0.1                        # of all votes: fewer that are missing between two servers are not worth a line
+MOSTLY = 0.6                       # so many of the servers that do not hear it stand at one provider: look at that provider
 WORK_DAYS = 14                           # work of a provider is told this long before it at the earliest
 LATER = ("moved", "stake", "commission", "mev_commission")      # we know of it when the next epoch begins, so the feed tells it then
 DELAYED = 990                            # SIMD-0249: from here on a new commission counts for the rewards of the epoch after the next
@@ -217,9 +218,22 @@ def in_words(day):
     return f"{d.day} {d:%B}"
 
 
-def of_the_way(r, names, homes):
+def networks(pairs, homes):
+    """{(provider, provider): how many couples of servers there do not hear each other}. pairs: [(vote account, vote account), ...]"""
+    return Counter(tuple(sorted(homes[v] for v in c)) for c in {frozenset(p) for p in pairs} if len(c) == 2 and all(homes.get(v) for v in c))
+
+
+def deaf(records):
+    """The pairs of the epoch that has just ended, from the records of the validators"""
+    for r in records:
+        ep = (r.get("votes") or {}).get("previous") or {}
+        for x in [*((ep.get("unheard") or {}).get("by") or ()), *((ep.get("leaves_out") or {}).get("whose") or ())]:
+            yield r["vote_account"], x["vote"]
+
+
+def of_the_way(r, names, homes, between=None):
     """{key: text}: servers that did not hear each other in the epoch that has just ended, see unheard.py. names: {vote account: name},
-    homes: {vote account: provider}"""
+    homes: {vote account: provider}, between: of networks()"""
     ep, out = (r.get("votes") or {}).get("previous") or {}, {}
 
     def whom(rows, n):
@@ -233,22 +247,27 @@ def of_the_way(r, names, homes):
         epoch, exact = at.pop() if len(at) == 1 else (None, None)
         return f" since epoch {epoch}" if exact and epoch < ep["epoch"] else ""
 
-    def where(mine, rows, n):
-        """On which side to look: who has the trouble with many is the common point. mine: with how many servers this one has it"""
-        at, busy = {homes.get(x["vote"]) for x in rows}, max(rows, key=lambda x: x.get("partners") or 0)
-        if mine >= unheard.MANY and n >= unheard.MANY and len(rows) == n and len(at) == 1 and None not in at:
-            return f"All of them stand at {next(iter(at))}, so the reason is most likely on the way between the two networks"
-        if mine >= unheard.MANY and mine > (busy.get("partners") or 0):
-            return f"It has this with {mine} servers, so the reason is most likely on its own side: a firewall, its provider, or an address that the others do not know yet"
-        if mine < unheard.MANY <= (busy.get("partners") or 0) and n == 1:
-            return f"The other one has this with {busy['partners'] - 1} more servers, so the reason is most likely over there"
+    def where():
+        """On which side to look: who has the trouble with many is the common point"""
+        mine, rows = lost.get("partners") or 0, {x["vote"]: x for x in [*lost["by"], *(left.get("whose") or ())]}
+        me, (there, most_of_them) = homes.get(r["vote_account"]), Counter(homes.get(v) for v in rows).most_common(1)[0]
+        there = there if most_of_them >= MOSTLY * len(rows) else None
+        n = (between or {}).get(tuple(sorted((me, there)))) if me and there else 0
+        if (n or 0) >= unheard.MANY:
+            return f"{n} pairs of servers at {me} have this, so ask the provider first" if me == there else f"{n} pairs of servers at {me} and {there} have this, so the reason is most likely on the way between the two networks"
+        most = [x.get("partners") or 0 for x in rows.values()]
+        if mine >= unheard.MANY and mine > max(most):
+            return f"It has this with {mine} servers, so look on its own side first: a firewall, its provider, or an address that the others do not know yet"
+        if mine < unheard.MANY <= min(most):
+            more = f"The other one has this with {most[0] - 1} more servers" if len(rows) == 1 else "The others have this with more servers"
+            return f"{more}, so the reason is most likely over there"
         return "The reason can be a firewall, the route between them or an old identity"
 
     worth = lambda sol: f", about {sol:.1f} SOL" if (sol or 0) >= 0.1 else ""
     lost, left = ep.get("unheard") or {}, ep.get("leaves_out") or {}
     if (lost.get("lost_pct") or 0) >= UNHEARD_PCT:
         out[f"unheard {lost['by'][0]['vote']}"] = (f"In epoch {ep['epoch']} its votes were missing in the blocks of {whom(lost['by'], lost['leaders'])}: {lost['lost_pct']:.1f}% of all its votes{worth(lost.get('cost_sol'))}. "
-                                                   f"These servers do not hear each other{began(lost['by'])}. {where(lost.get('partners') or 0, lost['by'], lost['leaders'])}")
+                                                   f"These servers do not hear each other{began(lost['by'])}. {where()}")
     if left.get("validators") and (left.get("pct") or 0) >= UNHEARD_PCT:
         out[f"leaves out {left['whose'][0]['vote']}"] = (f"In epoch {ep['epoch']} the votes of {whom(left['whose'], left['validators'])} were missing in its own blocks: {left['pct']:.1f}% of all votes by stake. "
                                                          f"A leader is paid for every vote in its blocks{', so that costs' + worth(left.get('cost_sol'))[1:] if worth(left.get('cost_sol')) else ''}")
@@ -259,6 +278,7 @@ def warnings(records, queue, scoring, notices=(), today=None, program=None):
     """{vote: {key: text}}. records: of validators.json, queue: metrics.upgrades, scoring: (epoch, places) of the next scoring of the Jito pool, notices: of notices.json, program: metrics.sfdp"""
     names = {r["vote_account"]: r["name"] for r in records if r.get("vote_account") and r.get("name")}
     homes = {r["vote_account"]: home(r) for r in records if r.get("vote_account") and home(r)}
+    between = networks(deaf(records), homes)
     waits, out = {g["id"]: g for part in ("queue", "later") for g in (queue or {}).get(part) or () if g.get("waits")}, defaultdict(dict)
     for r in records:
         vote, t, jito = r.get("vote_account"), r.get("ticket") or {}, (r.get("pool_ranks") or {}).get("jito") or {}
@@ -274,7 +294,7 @@ def warnings(records, queue, scoring, notices=(), today=None, program=None):
                 out[vote][f"gate {g}"] = f"A new rule, {name}, opens with the next epoch, and the software of this validator does not know it{need}"
         for key, text in (of_program(r, program) if program and r.get("sfdp") else {}).items():
             out[vote][key] = text
-        for key, text in of_the_way(r, names, homes).items():
+        for key, text in of_the_way(r, names, homes, between).items():
             out[vote][key] = text
         then = (jito.get("next") or {}).get("at_scoring") or {}
         if scoring and jito.get("in_set") and then.get("place") is False:

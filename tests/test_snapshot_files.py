@@ -50,6 +50,14 @@ def test_where_it_stands():
     assert (a["lat"], a["lon"], a["basis"]) == (22.2783, 114.175, "ping") and (b["lat"], b["lon"], b["basis"]) == (None, None, None)
 
 
+def test_between_which_networks_servers_do_not_hear_each_other():
+    at = lambda vote, provider: record(vote, 5, geolocation={"provider": provider} if provider else {})
+    group = [("a", "x"), ("a", "y"), ("b", "x"), ("x", "a")]                             # x and a both ways: one couple
+    doc = {"now": {"epoch": 9, "pairs": [[u, v, 8, 8, 9, True, 0.1] for u, v in group + [("c", "d"), ("c", "nowhere")]]}, "previous": None}
+    split_snapshot.by_networks(doc, [at("a", "One"), at("b", "One"), at("x", "Another"), at("y", "Another"), at("c", "One"), at("d", "One"), at("nowhere", None)])
+    assert doc["now"]["networks"] == [["Another", "One", 3]] and doc["previous"] is None
+
+
 def test_what_changes_slowly_goes_up_every_five_minutes(tmp_path, monkeypatch):
     pytest.importorskip("boto3")
     import r2_upload

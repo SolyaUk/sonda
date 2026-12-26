@@ -26,6 +26,7 @@ Usage:
 
 import json
 import argparse
+import importlib
 import logging
 import sys
 from collections import Counter
@@ -82,6 +83,24 @@ def cards(validators, meta):
     for i, row in enumerate(rows, 1):
         row[8] = i if row[7] else None
     return {"meta": {**meta, "count": len(rows)}, "fields": CARD_FIELDS, "rows": rows}
+
+
+def with_analyzer(name):
+    """A module that lives in analyzer/ or needs one from there"""
+    path = str(Path(__file__).resolve().parent.parent / "analyzer")
+    if path not in sys.path:
+        sys.path.append(path)
+    return importlib.import_module(name)
+
+
+def by_networks(doc, validators):
+    """Under networks in unheard.json: [provider, provider, how many couples of servers there do not hear each other], from three on, the most
+    first. Then the reason is most likely on the way between the two, or inside of the one."""
+    timeline, unheard = with_analyzer("timeline"), with_analyzer("unheard")
+    homes = {r["vote_account"]: timeline.home(r) for r in validators if r.get("vote_account")}
+    for part in filter(None, (doc.get("now"), doc.get("previous"))):
+        found = timeline.networks((p[:2] for p in part["pairs"]), homes)
+        part["networks"] = [[*names, n] for names, n in sorted(found.items(), key=lambda x: (-x[1], x[0])) if n >= unheard.MANY]
 
 
 # jagpool.json: one row per validator of the pool, group by group, in the order of its rank
@@ -162,9 +181,8 @@ def todo(validators, metrics, meta, data_dir):
     """What the operator of a validator should know today: it does not vote, money for tickets, new rules, the program of the Foundation,
     votes that do not arrive, a place in a pool, work of the provider. All but the first come into its feed as well, once an epoch,
     see timeline.py."""
-    sys.path.append(str(Path(__file__).resolve().parent.parent / "analyzer"))
+    timeline = with_analyzer("timeline")
     import series_upload
-    import timeline
     notices = series_upload.remembered(Path(data_dir) / "notices" / "notices.json").get("notices") or ()
     found = timeline.to_do({**timeline.of_today(validators, metrics, notices if meta["cluster"] == "mainnet-beta" else (), meta["timestamp"][:10]), **timeline.silent(validators)})
     kinds = Counter(kind for rows in found.values() for kind in {x["kind"] for x in rows})
@@ -240,6 +258,10 @@ def split_snapshot(snapshot_path: str, data_dir: str) -> dict:
         files["stake_sources.json"] = snap["stake_sources"]
     if snap.get("unheard"):
         files["unheard.json"] = snap["unheard"]
+        try:
+            by_networks(snap["unheard"], validators)
+        except Exception as e:
+            logger.warning(f"  unheard.json goes without the networks: {type(e).__name__}: {e}")
     pool = (((snap.get("metrics") or {}).get("pools") or {}).get("pools") or {}).get("jagpool") or {}
     if pool.get("updated"):
         try:

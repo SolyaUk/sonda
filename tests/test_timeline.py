@@ -174,16 +174,26 @@ def test_servers_that_do_not_hear_each_other():
 
 def test_on_which_side_to_look_when_servers_do_not_hear_each_other():
     """Who has the trouble with many servers is the common point of all these pairs."""
-    def said(mine, *others, leaders=None, at="Example Host"):
-        rows = [{"vote": f"L{k}", "lost": 100, "of": 100, "partners": n} for k, n in enumerate(others)]
-        me = {"vote_account": "A", "votes": {"previous": {"epoch": 1125, "unheard": {"lost_pct": 1.5, "leaders": leaders or len(rows), "cost_sol": 1.0, "partners": mine, "by": rows}}}}
-        there = [{"vote_account": x["vote"], "name": f"Leader {k}", "geolocation": {"provider": at if k else "Example Host"}} for k, x in enumerate(rows)]
-        return timeline.warnings([me, *there], None, None)["A"]["unheard L0"].split("do not hear each other. ")[1]
-    assert said(1, 30) == "The other one has this with 29 more servers, so the reason is most likely over there"
-    assert said(12, 1, 2, 1, leaders=9, at="Another Host").startswith("It has this with 12 servers, so the reason is most likely on its own side: a firewall")
-    assert said(5, 7, 7, 6, 7, 5) == "All of them stand at Example Host, so the reason is most likely on the way between the two networks"
-    for unsure in ((1, 1), (2, 2, 1), (4, 9, 1, 1, 3)):
-        assert said(unsure[0], *unsure[1:], at="Another Host") == "The reason can be a firewall, the route between them or an old identity"
+    def said(pairs, homes):
+        """pairs: [(who is not heard, by whom)], what is said to the first one of them"""
+        others, records = {}, []
+        for v, u in pairs:
+            others.setdefault(v, set()).add(u); others.setdefault(u, set()).add(v)
+        for v in others:
+            by = [{"vote": u, "lost": 100, "of": 100, "partners": len(others[u])} for w, u in pairs if w == v]
+            whose = [{"vote": w, "lost": 100, "of": 100, "partners": len(others[w])} for w, u in pairs if u == v]
+            lost = {"lost_pct": 1.5, "leaders": len(by), "cost_sol": 1.0, "partners": len(others[v]), "by": by} if by else None
+            records.append({"vote_account": v, "geolocation": {"provider": homes.get(v)},
+                            "votes": {"previous": {"epoch": 1125, "unheard": lost, "leaves_out": {"turns": 9, "pct": 0.0, "validators": len(whose), "partners": len(others[v]), "whose": whose}}}})
+        return next(t for k, t in timeline.warnings(records, None, None)[pairs[0][0]].items() if k.startswith("unheard")).split("do not hear each other. ")[1]
+    hub = [("a", "HUB"), ("b", "HUB"), ("c", "HUB"), ("HUB", "d")]
+    each = {v: f"Host {v}" for v in "abcdxy"}
+    assert said(hub, each) == "The other one has this with 3 more servers, so the reason is most likely over there"
+    assert said([("HUB", v) for v in "abcd"], {**each, "HUB": "Host"}).startswith("It has this with 4 servers, so look on its own side first: a firewall")
+    group = [(v, u) for v in "abc" for u in "xy"]
+    assert said(group, {**dict.fromkeys("abc", "One Host"), **dict.fromkeys("xy", "Another")}) == "6 pairs of servers at One Host and Another have this, so the reason is most likely on the way between the two networks"
+    assert said(group, dict.fromkeys("abcxy", "One Host")) == "6 pairs of servers at One Host have this, so ask the provider first"
+    assert said([("a", "x"), ("a", "y"), ("b", "c")], each) == said([("a", "x")], {}) == "The reason can be a firewall, the route between them or an old identity"
 
 
 def test_what_the_operator_should_know_today():
