@@ -3831,14 +3831,23 @@ class SolanaNetworkAnalyzer:
         """v3.28: {vote account: {"unheard", "leaves_out"}} of one epoch, see unheard.py."""
         ep = self.votes_doc.get(which) or {}
         try:
-            missed = {v: x["missed"] / x["seen"] for v, x in ep.get("validators", {}).items() if x["seen"]}
             leads = {r.vote_account: r.stake_percentage / 100 for r in self.records if r.is_validator and r.vote_account and r.stake_percentage}
-            rows, figures, pairs = unheard.report(ep.get("way"), missed, self.votes_doc.get("lamports_per_vote") or {}, leads)
+            begun = unheard.since(self._pairs_of_epochs(), ep.get("epoch") or 0)
+            rows, figures, pairs = unheard.of_epoch(ep, self.votes_doc.get("lamports_per_vote") or {}, leads, begun)
             if figures:
-                self.on_the_way[which] = figures, pairs
+                self.on_the_way[which] = figures, [[*p, *begun(*p[:2])] for p in pairs]
             return rows
         except Exception as e:                    # the snapshot does not wait for it
             logger.warning(f"⚠️  Votes on the way, {which}: {type(e).__name__}: {e}")
+            return {}
+
+    def _pairs_of_epochs(self):
+        """epochs/<cluster>/unheard.json of epochs.py: the pairs of the epochs that are over, {} before the first one"""
+        try:
+            with open(os.path.join(self.data_dir or "", "epochs", self.cluster, "unheard.json")) as f:
+                doc = json.load(f)
+            return doc if doc["meta"]["genesis"] == self.genesis_hash else {}
+        except (OSError, ValueError, KeyError):
             return {}
 
     def _attach_tickets(self):
@@ -6279,7 +6288,7 @@ class SolanaNetworkAnalyzer:
             except Exception as e:                       # a page of its own, the snapshot goes out without it
                 logger.warning(f"⚠️  Jito pool: {type(e).__name__}: {e}")
         if self.on_the_way:                       # v3.28: a file of its own
-            full["unheard"] = {"meta": {"cluster": self.cluster, "timestamp": self.run_timestamp}, "fields": ["leader", "validator", "lost", "of"],
+            full["unheard"] = {"meta": {"cluster": self.cluster, "timestamp": self.run_timestamp}, "fields": ["leader", "validator", "lost", "of", "since_epoch", "since_exact"],
                                **{k: {"epoch": self.votes_doc[k]["epoch"], **self.on_the_way[k][0], "pairs": self.on_the_way[k][1]} if k in self.on_the_way else None for k in ("now", "previous")}}
         if self.stake_sources_file:
             full["stake_sources"] = {"meta": {"cluster": self.cluster, "timestamp": self.run_timestamp}, **self.stake_sources_file}   # v3.26: a file of its own as well

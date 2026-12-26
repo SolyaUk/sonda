@@ -226,11 +226,17 @@ def of_the_way(r, names, homes):
         same = f", all at {next(iter(at))}" if n > 1 and len(rows) == n and len(at) == 1 and None not in at else ""        # then it is worth to look there
         return (names.get(rows[0]["vote"]) or rows[0]["vote"][:8]) + (f" and {n - 1} other{'s' * (n > 2)}" if n > 1 else "") + same
 
+    def began(rows):
+        """Only when it was the same epoch for all of them, and we have seen it come"""
+        at = {(x.get("since_epoch"), x.get("since_exact")) for x in rows}
+        epoch, exact = at.pop() if len(at) == 1 else (None, None)
+        return f" since epoch {epoch}" if exact and epoch < ep["epoch"] else ""
+
     worth = lambda sol: f", about {sol:.1f} SOL" if (sol or 0) >= 0.1 else ""
     lost, left = ep.get("unheard") or {}, ep.get("leaves_out") or {}
     if (lost.get("lost_pct") or 0) >= UNHEARD_PCT:
         out[f"unheard {lost['by'][0]['vote']}"] = (f"In epoch {ep['epoch']} its votes were missing in the blocks of {whom(lost['by'], lost['leaders'])}: {lost['lost_pct']:.1f}% of all its votes{worth(lost.get('cost_sol'))}. "
-                                                   "These servers do not hear each other. The reason can be a firewall, the route between them or an old identity")
+                                                   f"These servers do not hear each other{began(lost['by'])}. The reason can be a firewall, the route between them or an old identity")
     if left.get("validators") and (left.get("pct") or 0) >= UNHEARD_PCT:
         out[f"leaves out {left['whose'][0]['vote']}"] = (f"In epoch {ep['epoch']} the votes of {whom(left['whose'], left['validators'])} were missing in its own blocks: {left['pct']:.1f}% of all votes by stake. "
                                                          f"A leader is paid for every vote in its blocks{', so that costs' + worth(left.get('cost_sol'))[1:] if worth(left.get('cost_sol')) else ''}")

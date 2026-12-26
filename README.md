@@ -299,7 +299,7 @@ What comes out is seldom a late vote. In the first 80 minutes on mainnet, on 26 
 
 Some pairs come in groups: five servers at one provider and five at another, in five cities, that do not hear each other in either direction; two servers in Amsterdam and seven in Asia, nearly all of them at the same provider. One pair were two servers of the same operator in the same data centre, and it cost them 27 SOL in every epoch, half of it as voters and half as leaders. Twice since October one of the two had stood in another city for some days: neither lost a vote then, and both did again as soon as it was back.
 
-`unheard` and `leaves_out` in `votes` of every validator, all pairs in `current/<cluster>/unheard.json`, and a line in the feed of both. The method: [`analyzer/unheard.py`](analyzer/unheard.py).
+`unheard` and `leaves_out` in `votes` of every validator with the epoch in which it began, all pairs in `current/<cluster>/unheard.json`, epoch by epoch in `epochs/<cluster>/unheard.json`, and a line in the feed of both. The method: [`analyzer/unheard.py`](analyzer/unheard.py).
 
 ### What the way costs
 

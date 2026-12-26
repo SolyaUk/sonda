@@ -114,6 +114,7 @@ import skipped_slots
 import stake_sources
 import survival
 import timeline
+import unheard
 import upgrades
 import validator_age
 import weeks
@@ -578,6 +579,21 @@ def halts(cluster, data_dir):
     return {"since": HALTS_SINCE, "halts": sorted(past["halts"] + new, key=lambda h: -h["start"]), "genesis": sorted(past["genesis"], reverse=True)}
 
 
+def pairs_by_epoch(cluster, data_dir, kept):
+    """unheard.json: which servers do not hear each other, from which epoch to which, and what that costs in every epoch, see
+    unheard.py. kept: the file so far. None before the first epoch that vote_watch.py has seen to its end"""
+    watch, same = Path(data_dir) / "watch", lambda doc: (doc or {}).get("genesis") == cluster.genesis
+    watched = series_upload.remembered(watch / f"{cluster.cluster}_votes.json")
+    seen = {ep["epoch"]: ep for ep in (watched.get("previous"), watched.get("now")) if ep and same(watched)}
+    doc = {k: kept[k] for k in ("epochs", "lines", "pairs")} if same(kept.get("meta")) else {"epochs": []}
+    for epoch, rows in zip(cluster.epochs[:-1], cluster.rows):
+        if epoch > (doc["epochs"] or [0])[-1] and epoch >= cluster.epochs[-1] - 60:
+            ep = seen.get(epoch) or series_upload.remembered(watch / "votes" / cluster.cluster / f"{cluster.genesis[:8]}_{epoch}.json")
+            leads = {vote: r.stake / 100 for vote, r in rows.items() if r.stake}
+            doc = unheard.remember(doc, epoch, *unheard.of_epoch(ep, watched.get("lamports_per_vote") or {}, leads)[1:])
+    return {"meta": cluster.meta(), "fields": ["leader", "validator", "first_epoch", "last_epoch", "epochs"], **doc} if doc["epochs"] else None
+
+
 def offline_days(conn, cluster, events):
     """How much of the stake was offline at the worst moment of every day, in two looks in a row, for halts.json: {"typical_pct": at any
     moment, "ordinary_day_pct": at the worst moment of the day in the middle, "days": [[day, share, when], ...]}.
@@ -1010,6 +1026,11 @@ def main():
         docs["halts.json"]["offline"] = offline_days(conn, args.cluster, outages["events"])
     except Exception as e:
         logger.warning(f"{args.cluster}: nothing about the stake that was offline: {type(e).__name__}: {e}")
+    try:
+        if doc := pairs_by_epoch(cluster, paths["data_dir"], series_upload.remembered(out / "unheard.json")):
+            docs["unheard.json"] = doc
+    except Exception as e:
+        logger.warning(f"{args.cluster}: nothing about who does not hear whom: {type(e).__name__}: {e}")
     if args.cluster == "mainnet-beta":                            # without these two everything else is still published
         try:
             docs["halts.json"]["skipped"] = skipped_slots.explained(skipped_slots.of_database(conn, args.cluster), by_hand("halts_past.json")[args.cluster]["skipped"])

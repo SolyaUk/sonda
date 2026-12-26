@@ -165,7 +165,11 @@ def test_servers_that_do_not_hear_each_other():
     several = {**lost, "leaders": 2, "by": [{"vote": "X", "lost": 8, "of": 8}, {"vote": "Y", "lost": 8, "of": 8}]}
     there = [{"vote_account": v, "name": v, "geolocation": {"provider": "Example Host"}} for v in "XY"]
     assert "in the blocks of X and 1 other, all at Example Host: 2.5%" in timeline.warnings([record("A", "One", unheard=several), *there], None, None)["A"]["unheard X"]
-
+    since = lambda *epochs: timeline.warnings([record("A", "One", unheard={**lost, "leaders": len(epochs), "by": [
+        {"vote": f"L{k}", "lost": 100, "of": 100, "since_epoch": e, "since_exact": exact} for k, (e, exact) in enumerate(epochs)]})], None, None)["A"]["unheard L0"]
+    assert "do not hear each other since epoch 1121. The" in since((1121, True)) and "do not hear each other since epoch 1121. The" in since((1121, True), (1121, True))
+    for unknown in ([(1121, False)], [(1125, True)], [(1121, True), (1123, True)]):                 # it was so before we looked; it is new; each has its own day
+        assert "do not hear each other. The" in since(*unknown)
 
 def test_what_the_operator_should_know_today():
     ticket = {"paid": True, "epochs": 1, "of": 5, "topped_up": 0, "topped_up_now": False}

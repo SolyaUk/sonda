@@ -44,6 +44,7 @@ REGULAR = 0.5              # a pair that does not work: this share of the votes 
 CHANCE = 0.001             # and it cannot be chance
 SLOTS = 432000             # of an epoch
 NAMED = 10                 # so many of the others are named on one validator, those that cost most first
+AWAY = 5                   # a small leader does not lead in every epoch: a pair that is seen again after so many is the same trouble
 
 
 class Turns:
@@ -209,21 +210,61 @@ def regular(way, missed):
     return sorted(out, key=lambda x: (-x[2], x[0], x[1]))
 
 
-def report(way, missed, sizes, leads):
+def of_epoch(ep, sizes, leads, begun=None):
+    """report() for an epoch as vote_watch.py keeps it"""
+    missed = {v: x["missed"] / x["seen"] for v, x in ep.get("validators", {}).items() if x["seen"]}
+    return report(ep.get("way"), missed, sizes, leads, begun)
+
+
+def remember(kept, epoch, figures, pairs):
+    """Add an epoch that is over to the record, {"epochs": [epoch, ...], "lines": {figure: [value, ...]}, "pairs": [[leader, validator,
+    first epoch, last epoch, in how many of them it was seen], ...]}, the newest first. figures and pairs: of report()"""
+    kept = {"epochs": [], "lines": {}, "pairs": [], **kept}
+    if not figures or (kept["epochs"] and epoch <= kept["epochs"][-1]):
+        return kept
+    n = len(kept["epochs"])
+    lines = {k: [*kept["lines"].get(k, [None] * n), figures.get(k)] for k in ("pairs", "couples", "validators", "leaders", "complete_pct", "left_out_pct", "unsolved_pct", "cost_sol", "turns")}
+    rows, open_ = [list(row) for row in kept["pairs"]], {}
+    for row in rows:
+        if epoch - row[3] <= AWAY + 1:
+            open_.setdefault((row[0], row[1]), row)
+    for u, v, *_ in pairs:
+        if (u, v) in open_:
+            open_[u, v][3:] = [epoch, open_[u, v][4] + 1]
+        else:
+            rows.append([u, v, epoch, epoch, 1])
+    return {"epochs": [*kept["epochs"], epoch], "lines": lines, "pairs": sorted(rows, key=lambda r: (-r[3], -r[2], r[0], r[1]))}
+
+
+def since(kept, epoch):
+    """A function that says in which epoch a pair has stopped to hear each other, and whether that is known: (first epoch, False when it
+    was there already as the record began). kept: of remember(), epoch: the one that is looked at"""
+    if not kept.get("epochs"):
+        return lambda u, v: (epoch, False)
+    first, rows = kept["epochs"][0], {}
+    for u, v, a, b, _ in kept["pairs"]:
+        if a <= epoch and epoch - b <= AWAY + 1:
+            rows.setdefault((u, v), a)
+    return lambda u, v: (rows.get((u, v), epoch), rows.get((u, v), epoch) > first)
+
+
+def report(way, missed, sizes, leads, begun=None):
     """({vote account: {"unheard", "leaves_out"}}, figures of the network, [the regular pairs]). way: see add(), missed: see regular(),
     sizes: lamports per vote or {}, leads: {vote account: share of the slots that it leads, which is its share of the stake}
-      unheard      {lost_pct, leaders, cost_sol, by: [{vote, lost, of}]}: leaders that do not get its votes; lost_pct: of all its
-                   votes, cost_sol: what the voter does not get for them in an epoch. None when there is no such leader
-      leaves_out   {turns, pct, validators, cost_sol, whose: [{vote, lost, of}]}: the same from the side of the leader; pct: of all votes
-                   by stake, cost_sol: his own part of the reward. None when none of its turns has been looked at
+      unheard      {lost_pct, leaders, cost_sol, by: [{vote, lost, of, since_epoch, since_exact}]}: leaders that do not get its votes;
+                   lost_pct: of all its votes, cost_sol: what the voter does not get for them in an epoch. None when there is no such leader
+      leaves_out   {turns, pct, validators, cost_sol, whose: [the same]}: from the side of the leader; pct: of all votes by stake,
+                   cost_sol: his own part of the reward. None when none of its turns has been looked at
+    begun: of since(); without it nothing is said about when it began
     A pair is one direction, the votes of one in the blocks of the other; couples in the figures counts every two servers once"""
     if not (way or {}).get("leaders"):
         return {}, None, []
     pairs, out, all_ = regular(way, missed), {}, sum(sizes.values())
     by, whose = {}, {}
     for u, v, lost, of in pairs:
-        by.setdefault(v, []).append((leads.get(u, 0) * min(1.0, lost / of), {"vote": u, "lost": lost, "of": of}))
-        whose.setdefault(u, []).append((sizes.get(v, 0), {"vote": v, "lost": lost, "of": of}))
+        what = {"lost": lost, "of": of, **(dict(zip(("since_epoch", "since_exact"), begun(u, v))) if begun else {})}
+        by.setdefault(v, []).append((leads.get(u, 0) * min(1.0, lost / of), {"vote": u, **what}))
+        whose.setdefault(u, []).append((sizes.get(v, 0), {"vote": v, **what}))
     first = lambda rows: [x for _, x in sorted(rows, key=lambda r: (-r[0], r[1]["vote"]))[:NAMED]]
     sol = lambda share, lamports: round(share * SLOTS * lamports / 1e9, 3) if lamports else None
     for v, rows in by.items():

@@ -74,7 +74,8 @@ data.sonda.network/
 │   │   ├── survival.json            ~40 KB, mainnet only: how many validators are still there after 90, 180 and 365 days, by stake and by place
 │   │   ├── week.json                ~20 KB, mainnet only: what has changed in the last seven days
 │   │   ├── weeks/{year}-W{nn}.json  The same for every week from Monday to Monday since 27 April 2026; index.json is the list
-│   │   ├── halts.json               Times when the cluster made no blocks, since April 2026, and when mainnet skipped many
+│   │   ├── halts.json               ~15 KB, times when the cluster made no blocks, since April 2026, when mainnet skipped many, and the stake offline at the worst moment of every day
+│   │   ├── unheard.json             Which leaders do not get whose votes, epoch by epoch, and since when
 │   │   ├── pace.json                ~4 KB, mainnet and testnet: the time of a slot by epoch, and how much longer a turn lasts far from the stake
 │   │   ├── endpoints.json           ~35 KB, availability of public endpoints by day, and their outages
 │   │   ├── timeline/{vote}.json     ~3 KB, mainnet only: what has happened to a validator since May 2024, one line for each event
@@ -203,17 +204,19 @@ Who misses votes is in `votes` of every validator, the epoch so far and, under `
   "epoch": 1125, "admitted": true, "possible": 39120, "missed": 1002, "missed_own": 1002, "missed_own_pct": 2.561, "missed_sol": 0.6176, "finality_pct": 99.1, "outages": [],
   "unheard": {                                        // leaders that do not get its votes, null = none
     "lost_pct": 2.516, "leaders": 1, "cost_sol": 6.701,         // of all its votes; what it is not paid for them in an epoch
-    "by": [{ "vote": "51JBzSTU...", "lost": 100, "of": 100 }]   // the ten that cost most
+    "by": [{ "vote": "51JBzSTU...", "lost": 100, "of": 100, "since_epoch": 1121, "since_exact": true }]   // the ten that cost most
   },
   "leaves_out": {                                     // whose votes are missing in its own blocks, null = none of its turns has been looked at
     "turns": 6, "pct": 2.514, "validators": 1, "cost_sol": 6.701,
-    "whose": [{ "vote": "51JBzSTU...", "lost": 24, "of": 24 }]
+    "whose": [{ "vote": "51JBzSTU...", "lost": 24, "of": 24, "since_epoch": 1121, "since_exact": true }]
   },
   "previous": null
 }
 ```
 
-The figures of the cluster are in `metrics.votes.now.on_the_way`, all pairs in `current/<cluster>/unheard.json`, one row for each in the order of `fields` (`leader, validator, lost, of`), for the epoch so far (`now`) and the one before it (`previous`). A pair is in it when at least half of the votes were lost since the first loss, in two turns or more, and chance can be ruled out. A row is one direction, the votes of one server in the blocks of the other; `couples` counts every two servers once, `pairs` the rows.
+The figures of the cluster are in `metrics.votes.now.on_the_way`, all pairs in `current/<cluster>/unheard.json`, one row for each in the order of `fields` (`leader, validator, lost, of, since_epoch, since_exact`), for the epoch so far (`now`) and the one before it (`previous`). A pair is in it when at least half of the votes were lost since the first loss, in two turns or more, and chance can be ruled out. A row is one direction, the votes of one server in the blocks of the other; `couples` counts every two servers once, `pairs` the rows. `since_epoch` is the epoch in which it began; `since_exact: false` means that it was so already when the record began.
+
+How that has changed from epoch to epoch is in `epochs/<cluster>/unheard.json`: under `lines` the pairs, couples, validators and leaders, the share of complete turns and of votes left out, and the cost, one value for each of `epochs`; under `pairs` every pair with the first and the last epoch in which it was seen and the number of epochs (`fields`). A pair that has not been seen for more than five epochs begins anew when it comes back.
 
 What the operator of a validator should know today is in `current/<cluster>/todo.json`, the most urgent first. Who is not in it has nothing to do:
 

@@ -1,7 +1,10 @@
 """Which leader leaves out whose votes: found from nothing but the growth of everybody's credits."""
 
+import json
 import random
+from types import SimpleNamespace
 
+import epochs
 import unheard
 import vote_watch
 
@@ -104,3 +107,37 @@ def test_two_servers_that_do_not_hear_each_other_both_ways_are_one_couple():
     both_ways = {**one_way, "pairs": {**one_way["pairs"], "B": {"A": [120, 30, 0]}}}
     count = lambda way: [unheard.report(way, dict.fromkeys("ABC", 0.02), {}, dict.fromkeys("ABC", 0.3))[1][k] for k in ("pairs", "couples")]
     assert count(one_way) == [2, 2] and count(both_ways) == [3, 2]
+
+
+def test_since_when():
+    kept = {}
+    for epoch, pairs in ((1126, ["AB", "CD"]), (1127, ["AB", "CD", "EF"]), (1128, ["AB"]), (1130, ["AB", "EF"]), (1140, ["AB", "CD"])):          # 1129: SONDA was down
+        kept = unheard.remember(kept, epoch, {"pairs": len(pairs), "couples": len(pairs), "complete_pct": 90.0}, [(u, v, 8, 8) for u, v in pairs])
+    assert kept["epochs"] == [1126, 1127, 1128, 1130, 1140] and kept["lines"]["pairs"] == kept["lines"]["couples"] == [2, 3, 1, 2, 2]
+    assert kept["pairs"] == [["A", "B", 1140, 1140, 1], ["C", "D", 1140, 1140, 1], ["E", "F", 1127, 1130, 2], ["A", "B", 1126, 1130, 4], ["C", "D", 1126, 1127, 2]]
+    assert unheard.remember(kept, 1140, {"pairs": 9}, []) is not kept and unheard.remember(kept, 1140, {"pairs": 9}, []) == kept              # each epoch once
+    begun = unheard.since(kept, 1131)
+    assert begun("E", "F") == (1127, True)                                                       # it did not lead in every epoch
+    assert begun("A", "B") == (1126, False)                                                      # it was there when the record began, so at least since then
+    assert begun("X", "Y") == (1131, True)                                                       # not before today
+    assert unheard.since({}, 1126)("A", "B") == (1126, False)
+    way = {"leaders": {"A": [52, 0.52, 52, 0], "B": [10, 0.0, 0, 0]}, "pairs": {"A": {"B": [208, 50, 0]}}}
+    rows, _, _ = unheard.report(way, {"B": 0.02}, {"A": 500_000, "B": 100_000}, {"A": 0.5, "B": 0.1}, begun)
+    assert rows["B"]["unheard"]["by"] == [{"vote": "A", "lost": 208, "of": 208, "since_epoch": 1126, "since_exact": False}]
+
+
+def test_the_file_of_all_epochs(tmp_path):
+    """The epoch that is over is still the present one for vote_watch.py, or already the one before; what has been missed comes from its archive."""
+    way = {"leaders": {"A": [52, 0.52, 52, 0], "B": [10, 0.0, 0, 0]}, "pairs": {"A": {"B": [208, 50, 0]}}}
+    epoch = lambda n: {"epoch": n, "validators": {"B": {"missed": 200, "seen": 10_000}}, "way": way}
+    (tmp_path / "watch" / "votes" / "testnet").mkdir(parents=True)
+    (tmp_path / "watch" / "votes" / "testnet" / "GENESIS1_1126.json").write_text(json.dumps({"genesis": "GENESIS1234", **epoch(1126)}))
+    watched = tmp_path / "watch" / "testnet_votes.json"
+    rows = [{"A": SimpleNamespace(stake=60.0), "B": SimpleNamespace(stake=40.0)}] * 4
+    cluster = SimpleNamespace(cluster="testnet", genesis="GENESIS1234", epochs=[1125, 1126, 1127, 1128], rows=rows, meta=lambda: {"genesis": "GENESIS1234"})
+    watched.write_text(json.dumps({"genesis": "GENESIS1234", "lamports_per_vote": {"A": 60, "B": 40}, "now": epoch(1127), "previous": epoch(1125)}))
+    doc = epochs.pairs_by_epoch(cluster, tmp_path, {})
+    assert doc["epochs"] == [1125, 1126, 1127] and doc["pairs"] == [["A", "B", 1125, 1127, 3]] and len(doc["lines"]["cost_sol"]) == 3
+    assert epochs.pairs_by_epoch(cluster, tmp_path, doc)["epochs"] == [1125, 1126, 1127]         # started again in the same epoch
+    cluster.genesis = "ANOTHER"
+    assert epochs.pairs_by_epoch(cluster, tmp_path, doc) is None                                 # a cluster that began again from the start
