@@ -27,6 +27,7 @@ in timeline_notes.json. Each is given once, that of the tickets again after REPE
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 
+import delegation_program
 import events_feed
 import unheard
 import upgrades
@@ -40,6 +41,7 @@ IN_FEED = 30
 UNHEARD_PCT = 0.1                        # of all votes: fewer that are missing between two servers are not worth a line
 MOSTLY = 0.6                       # so many of the servers that do not hear it stand at one provider: look at that provider
 WORK_DAYS = 14                           # work of a provider is told this long before it at the earliest
+IDLE_FROM = 5                            # epochs in a row without stake of the program, half of what it takes to be thrown out
 LATER = ("moved", "stake", "commission", "mev_commission")      # we know of it when the next epoch begins, so the feed tells it then
 DELAYED = 990                            # SIMD-0249: from here on a new commission counts for the rewards of the epoch after the next
 KINDS = ("warning", "outage", "dark", "moved", "commission", "mev_commission", "stake", "program", "software", "first")      # of one day in this order
@@ -194,12 +196,15 @@ def of_program(r, metrics):
         else:
             day = f", about {in_words(first['begins'])}" if first.get("begins") else ""
             out[f"program {name} {need}"] = f"From epoch {p['version_from_epoch']}{day}, the delegation program of the Solana Foundation takes no {name} older than {need}, and this validator runs {r['version']}"
-    if "votes" in (p.get("fails") or ()):
-        out[f"program votes {metrics.get('votes_epoch')}"] = (f"In epoch {metrics.get('votes_epoch')} it had {p['votes_pct']:.0f}% of the votes of the validator in the middle. "
-                                                             f"The delegation program of the Solana Foundation asks for {metrics['rules']['votes_pct']}%")
-    here, rules = p.get("place") or {}, metrics.get("rules") or {}
+    here, rules, missed = p.get("place") or {}, metrics.get("rules") or {}, {*(p.get("fails") or ()), *(p.get("will_fail") or ())}
+    from_day = lambda rule: "" if rules[f"{rule}_in_force"] else f"from {in_words(rules[f'{rule}_from'])} {rules[f'{rule}_from'][:4]} on "
+    if "votes" in missed:
+        out[f"program votes {metrics.get('votes_epoch')}"] = (f"In epoch {metrics.get('votes_epoch')} it had {p['votes_pct']:.1f}% of the votes of the validator in the middle, and "
+                                                             f"{from_day('votes')}the delegation program of the Solana Foundation asks for {rules['votes_pct']}%")
+    out.update(of_official(p.get("official") or {}, metrics.get("official") or {}, rules, missed, side(r.get("client_type"), r.get("version")), from_day))
     if here.get("over") == "provider":
-        out[f"program provider {home(r)}"] = f"{home(r)} has {here['provider_pct']:.0f}% of all stake by the count of SONDA, and the delegation program of the Solana Foundation asks for a provider with less than {rules['provider_pct']}%"
+        out[f"program provider {home(r)}"] = (f"{home(r)} has {here['provider_pct']:.0f}% of all stake by the count of SONDA, and the delegation program of the Solana Foundation asks for a provider with less than {rules['provider_pct']}%"
+                                              + (f". In epoch {metrics['official']['epoch']} it gave this validator nothing for that reason" if "provider" in missed else ""))
     elif here.get("over"):
         out[f"program site {home(r)}"] = f"The data centre of {home(r)} in its city has {here['site_pct']:.1f}% of all stake by the count of SONDA. The delegation program of the Solana Foundation accepts up to {rules['site_pct']}%: above that it takes its stake back, beginning with those who came last"
     t, there = p.get("testnet") or {}, metrics.get("testnet") or {}
@@ -207,8 +212,42 @@ def of_program(r, metrics):
         name, need = side(t["client"], t["version"]), t.get("version_needed")
         since = f" from epoch {t['version_from_epoch']} of testnet on" if t["version_from_epoch"] > there["epoch"] else ""
         asks = f"needs {need} there{since}" if need else f"takes no release of this software there{since}"
+        passed = ((p.get("official") or {}).get("testnet") or {}).get("passed")
         out[f"program testnet {name} {need}"] = (f"Its node on testnet runs {name} {t['version']}, and the delegation program of the Solana Foundation {asks}. "
-                                                f"A node has to pass in {there['passes']} of the last {there['of']} epochs of testnet")
+                                                f"A node has to pass in {there['passes']} of the last {there['of']} epochs of testnet" + (f", and this one has passed in {passed}" if passed is not None else ""))
+        out.pop("program testnet epochs", None)                                        # that is what comes of it
+    return out
+
+
+def of_official(own, everybody, rules, missed, name, from_day):
+    """{key: text}: what only the Foundation knows about a validator in its program. own: record.sfdp.official, everybody: metrics.sfdp.official,
+    missed: the rules that it misses, in force or announced, name: its software, from_day: rule -> "from .. on " for one that is not in force"""
+    out, node, hours = {}, own.get("testnet") or {}, (everybody.get("metrics") or {}).get("hours")
+    month, there = (everybody.get("begun") or "")[:7], f"epoch {everybody.get('testnet_epoch')} of testnet"
+    gone = lambda x: " at all" if x["metrics_missed"] >= hours else f" for {x['metrics_missed']} of {hours} hours"
+
+    def why(x):
+        words = [delegation_program.ISSUES[c] for c in x["issues"] if c in delegation_program.ISSUES]
+        return f", because {' and '.join(words)}" if words else ""
+
+    if "metrics" in missed:
+        out[f"program metrics {month}"] = (f"In epoch {everybody['epoch']} the Solana Foundation got no metrics from this validator{gone(own)}. Its delegation program accepts {rules['metrics_missed']} hours without them, "
+                                           f"and {from_day('metrics')}it takes its stake away from whoever misses more. "
+                                           + ("On Firedancer telemetry = true switches them on" if name == "Firedancer" else "On Agave SOLANA_METRICS_CONFIG switches them on"))
+    if "testnet_metrics" in missed:
+        day = from_day("metrics")
+        out[f"program testnet metrics {month}"] = (f"In {there} the Solana Foundation got no metrics from its node there{gone(node)}. {day[:1].upper()}{day[1:]}its delegation program does not count such an epoch, "
+                                                   f"and a node has to pass in {rules['testnet_passes']} of the last {rules['testnet_of']}")
+    if node.get("passed") is not None:
+        passed, need, well = node["passed"], rules["testnet_passes"], node["state"] in delegation_program.GOT
+        said = ("Its node on testnet has" if well else f"Its node on testnet did not pass in {there}{why(node)}. It has") + f" passed in {passed} of the last {rules['testnet_of']} epochs there"
+        if passed < need:
+            out["program testnet lost"] = f"{said}. With fewer than {need} the delegation program of the Solana Foundation gives no stake on mainnet"
+        elif not well and passed - need < 2:
+            out["program testnet epochs"] = f"{said}. The delegation program of the Solana Foundation asks for {need}, so its stake on mainnet can be gone in {('one more epoch', 'two more epochs')[passed - need]}"
+    if own.get("without", 0) >= IDLE_FROM and "HIGH_THIRD_PARTY_STAKE" not in own["issues"]:
+        out[f"program idle {min(own['without'], rules['idle_epochs']) // IDLE_FROM}"] = (f"It has got no stake from the delegation program of the Solana Foundation for {own['without']} epochs in a row, "
+                                                                                        f"the last time{why(own)[1:] or ' in epoch ' + str(everybody['epoch'])}. After {rules['idle_epochs']} the program ends for a validator")
     return out
 
 

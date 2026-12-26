@@ -442,7 +442,7 @@ def gates(memory, ts, cluster, upgrades, epoch, hours):
 
 
 def program(memory, ts, metrics):
-    """metrics: metrics.sfdp, see delegation_program.py. What concerns nobody is no news."""
+    """metrics: metrics.sfdp, see delegation_program.py. What concerns nobody is no news. told: epochs, and the day on which announced rules begin"""
     told, out = memory.setdefault("told", []), []
     for v in delegation_program.coming(metrics):
         left = datetime.fromisoformat(v["begins"]).timestamp() - ts if v["begins"] else None
@@ -451,6 +451,13 @@ def program(memory, ts, metrics):
         told.append(v["epoch"])
         out.append(f"📋 *Mainnet: the delegation program needs newer software*\n\nFrom epoch {v['epoch']}, in about {max(1, round(left / 3600))} hours, the program of the Solana Foundation takes {v['words']}.\n"
                    f"{v['not_ready']} of its {metrics['validators']} validators run something older. What counts is the release at the beginning of the epoch.\n\n[The rules]({metrics['url']})")
+    rules, soon, judged = metrics.get("rules") or {}, metrics.get("will_fail") or {}, metrics.get("official")
+    day = rules.get("metrics_from")
+    if day and judged and day not in told and metrics["will_fail_any"] and 0 < datetime.fromisoformat(f"{day}T00:00+00:00").timestamp() - ts <= PROGRAM_S:
+        told.append(day)
+        out.append(f"📋 *Mainnet: the delegation program will ask for metrics and votes*\n\nFrom {datetime.fromisoformat(day).strftime('%-d %B')} on the program of the Solana Foundation takes its stake away from validators that report no metrics "
+                   f"for more than {rules['metrics_missed']} hours of an epoch, or have less than {rules['votes_pct']}% of the votes of the validator in the middle.\n"
+                   f"Of its {metrics['validators']} validators {soon['metrics']} reported too little in epoch {judged['epoch']}, {soon['testnet_metrics']} with their node on testnet, and {soon['votes']} had too few votes in the last epoch.\n\n[The rules]({metrics['url']})")
     del told[:-10]
     return out
 

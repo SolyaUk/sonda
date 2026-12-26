@@ -8,7 +8,6 @@ import delegation_program as program
 import network_events
 import split_snapshot
 import timeline
-import validator_series
 
 NOW = {"agave": "4.5.1", "agave_max": None, "firedancer": "26.11.5", "firedancer_max": None, "frankendancer": None}
 THEN = {**NOW, "agave": "4.5.2"}
@@ -22,12 +21,29 @@ def answer(agave="4.5.2", franken="client not allowed", full="26.11.5", **more):
                                  "firedancer_max_version": None, "firedancer_full_min_version": full, "firedancer_full_max_version": None, "inherited_from_prev_epoch": False, **more}]})
 
 
-def person(vote, version="4.5.2", client="JitoBAM", commission=5, mev=10.0, stake=100_000):
-    return {"vote": vote, "client": client, "version": version, "commission": commission, "mev": mev, "stake_sol": stake, "stake_pct": 0.02}
+def person(vote, version="4.5.2", client="JitoBAM", commission=5, mev=10.0, stake=100_000, votes=None, **more):
+    return {"vote": vote, "identity": vote.upper(), "client": client, "version": version, "commission": commission, "mev": mev, "stake_sol": stake, "stake_pct": 0.02, "votes": votes, **more}
 
 
-def report(people, epoch=1125, today="2026-12-26", votes=None, versions=VERSIONS):
-    return program.report(versions, epoch, people, today, BEGINS.get, {"to_epoch": 1123, "validators": votes} if votes else None)
+def report(people, epoch=1125, today="2026-12-26", versions=VERSIONS, **more):
+    return program.report(versions, epoch, people, today, BEGINS.get, **more)
+
+
+CONFIG = {"max_dcc": "15", "max_commission": "5", "max_company_concentration": "25", "max_third_party_stake": "1000000", "max_jito_commission_percent": "10", "min_epochs_with_testnet_stake": "5",
+          "ignore_metric_reporting_requirement": True, "ignore_firedancer_metric_reporting_requirement": True}
+
+
+def about(day="2026-12-24", votes=None, **config):
+    """As https://api.solana.org/api/validators/epoch-stats gives it, the part that we use"""
+    begun = int(calendar_feed.datetime.fromisoformat(f"{day}T21:49+00:00").timestamp())
+    return {"config": {**CONFIG, **config}, "votes_landed": {"median_votes_landed": 431428.5, "min_votes_landed_percent": votes}, "epoch_start_timestamp": begun}
+
+
+def page(state="Bonus", issues=(), missed=0, votes=431428.5, stake=100_000, given=70_000, passed=10):
+    """As https://api.solana.org/api/validators/details gives it, the part that we use"""
+    return {"state": state, "issues": list(issues), "votes_landed": {"status": "measured", "votes_landed": votes} if votes else {"status": "not_admitted"},
+            "activated_stake": str(stake * 10**9), "foundation_stake": str(given * 10**9), "bonus_or_baseline_in_last_10_testnet_epochs": passed,
+            "metric_reporting": {"missed_hour_count": missed, "source_results": {"agave_influx": {"reported_hours": 25 - missed}}}}
 
 
 def test_what_the_foundation_answers():
@@ -72,25 +88,66 @@ def test_commissions():
 
 
 def test_the_rule_about_votes_begins_in_january_and_spares_the_small():
-    votes = {"low": [99.9, 94.9], "small": [99.9, 20.0], "back": [90.0, 99.9], "off": [99.9, 0.0]}
-    people = [person("low"), person("small", stake=24_999), person("back"), person("off"), person("new")]
-    before, rows = report(people, votes=votes)
-    assert not any(r["fails"] for r in rows.values()) and before["votes_below"] == 2 and before["votes_epoch"] == 1123
-    after, rows = report(people, today="2027-01-04", votes=votes)
-    assert {v for v, r in rows.items() if r["fails"] == ["votes"]} == {"low", "off"} and after["fail"]["votes"] == 2
-    assert (rows["back"]["votes_pct"], rows["back"]["votes_below"], rows["back"]["votes_of"]) == (99.9, 1, 2) and rows["new"]["votes_pct"] is None
+    people = [person("low", votes=(94.9, 99.0)), person("small", stake=24_999, votes=(20.0, None)), person("fine", votes=(95.0, 90.0)), person("new")]
+    before, rows = report(people)
+    assert not any(r["fails"] for r in rows.values()) and rows["low"]["will_fail"] == ["votes"] and rows["small"]["will_fail"] == rows["fine"]["will_fail"] == []
+    assert (before["will_fail"]["votes"], before["will_fail_any"], before["votes_below"], before["votes_epoch"], before["rules"]["votes_in_force"]) == (1, 1, 1, 1124, False)
+    after, rows = report(people, today="2027-01-04")
+    assert rows["low"]["fails"] == ["votes"] and after["fail"]["votes"] == 1 and not after["will_fail_any"] and rows["fine"]["votes_now_pct"] == 90.0
 
 
 def test_votes_against_the_validator_in_the_middle():
-    day = 86400
-    starts = {e: e * day for e in range(100, 106)}                                              # the epoch 105 runs, 104 has just ended
-    doc = lambda *p, stake=1000, first=100: {"from_epoch": first, "to_epoch": first + len(p) - 1, "performance_pct": list(p), "stake_sol": [stake] * len(p)}
-    docs = {"a": doc(99, 99, 99, 99, None), "b": doc(98, 98, 98, 98, 50), "c": doc(99, 99, 99, 49.5, 99), "left": doc(99, 0, 0, 0, 0, stake=0), "new": doc(100, first=103)}
-    out = validator_series.votes_of_the_middle(docs, starts, now=105 * day + 3600)
-    assert out["to_epoch"] == 103 and out["validators"]["a"] == [100, 100, 100, 100.51]            # 104 has ended an hour ago
-    assert out["validators"]["c"][2:] == [100, 50.25] and out["validators"]["new"] == [None, None, None, 101.52]
-    assert "left" not in out["validators"]
-    assert validator_series.votes_of_the_middle(docs, starts, now=100 * day) is None               # nothing is settled yet
+    got = program.arrived({"a": (400_000, 40), "b": (400_000, 0), "c": (400_000, 80), "d": (400_000, 20), "low": (200_000, 20_016), "new": (0, 0)})
+    assert got == {"a": 100, "b": 100.01, "c": 99.99, "d": 100.01, "low": 90.0} and program.arrived({}) == {}
+
+
+def test_what_the_foundation_has_written_down():
+    epochs = {1121: (about("2026-12-21"), {"A": page("None"), "B": page()}), 1123: (about(), {"A": page("None", ["INELIGIBLE_VERSION"], votes=None), "B": page(missed=6, votes=388285.65), "C": None}),
+              1122: (about("2026-12-23"), {"A": page("None"), "B": page(missed=25, votes=431428.5)}), 1119: (about("2026-12-19"), {"A": page("None")})}
+    doc = program.together(epochs)
+    assert (doc["epoch"], doc["epochs"], doc["hours"], doc["begun"][:10]) == (1123, [1121, 1122, 1123], 25, "2026-12-24")       # 1120 is missing, so nobody knows what was before it
+    assert doc["limits"] == {**program.LIMITS, "votes_pct": None, "metrics": {"agave": False, "firedancer": False}}
+    a, b = doc["validators"]["A"], doc["validators"]["B"]
+    assert (a["without"], a["silent"], a["votes_pct"], a["issues"]) == (3, 0, None, ["INELIGIBLE_VERSION"]) and "C" not in doc["validators"]
+    assert (b["votes"], b["votes_pct"], b["silent"], b["without"], b["given_sol"], b["others_sol"]) == ([100, 100, 90], 90, 2, 0, 70_000, 30_000)
+    assert program.of_limits({**about(), "votes_landed": {"min_votes_landed_percent": "0.95"}})["votes_pct"] == 95
+
+
+def official(day="2026-12-24", mainnet=None, testnet=None, **config):
+    return {"mainnet-beta": program.together({1123: (about(day, **config), mainnet or {})}), "testnet": program.together({900: (about(day, **config), testnet or {})})}
+
+
+def test_metrics_and_testnet_by_the_count_of_the_foundation():
+    people = [person("good", testnet="T1"), person("mute", testnet="T2"), person("late", testnet="T3"), person("lost", testnet="T4"), person("nobody")]
+    mainnet = {"GOOD": page(missed=5), "MUTE": page(missed=25, given=60_000), "LATE": page(), "LOST": page("None", ["INELIGIBILE_TESTNET_HISTORY"], passed=4, given=0)}
+    testnet = {"T1": page(), "T2": page(missed=25), "T3": page("None", ["INELIGIBLE_VERSION"], missed=6, passed=None), "T4": page("None", ["INELIGIBLE_VERSION", "HIGH_SKIP_RATE"])}
+    metrics, rows = report(people, official=official(mainnet=mainnet, testnet=testnet))
+    assert {v: (r["fails"], r["will_fail"]) for v, r in rows.items()} == {
+        "good": ([], []), "mute": ([], ["metrics", "testnet_metrics"]), "late": ([], ["testnet_metrics"]), "lost": (["testnet"], []), "nobody": ([], [])}
+    assert metrics["will_fail"] == {"votes": 0, "metrics": 1, "testnet_metrics": 2} and metrics["will_fail_any"] == 2 and metrics["fail"]["testnet"] == 1 and metrics["not_checked"] == []
+    own = metrics["official"]
+    assert (own["epoch"], own["testnet_epoch"], own["validators"], own["states"], own["testnet_states"]) == (1123, 900, 4, {"Bonus": 3, "None": 1}, {"Bonus": 2, "None": 2})
+    assert own["issues"] == [{"code": "INELIGIBILE_TESTNET_HISTORY", "text": "its node on testnet had not passed often enough", "validators": 1}]
+    assert own["metrics"] == {"hours": 25, "too_few": 1, "none": 1, "testnet_too_few": 2, "stake_sol": 60_000, "stake_pct": 30.0}
+    assert rows["mute"]["official"] == {"state": "Bonus", "issues": [], "metrics_missed": 25, "metrics_epochs": 1, "without": 0, "votes_pct": 100,
+                                       "testnet": {"state": "Bonus", "issues": [], "metrics_missed": 25, "metrics_epochs": 1, "passed": 10}}
+    assert rows["nobody"]["official"] is None and rows["lost"]["votes_of"] == 1
+    later, rows = report(people, today="2027-01-04", official=official(mainnet=mainnet, testnet=testnet))
+    assert rows["mute"]["fails"] == ["metrics"] and rows["late"]["fails"] == [] and not later["will_fail_any"] and later["rules"]["metrics_in_force"]
+    assert report(people)[0]["not_checked"] == ["metrics", "testnet"] and report(people)[0]["official"] is None
+
+
+def test_the_foundation_itself_says_whether_a_rule_is_in_force():
+    force = program.in_force
+    assert not force("2027-01-04", "2027-01-03", "2026-12-24T21:49", None) and force("2027-01-04", "2027-01-04", "2027-01-02T10:00", None)
+    assert not force("2027-01-04", "2027-01-09", "2027-01-05T10:00", None)                            # it has judged an epoch of these days and did not ask for it
+    assert force("2027-01-04", "2027-01-09", "2027-01-05T10:00", 95) and force("2027-01-04", "2026-12-30", "2026-12-28T10:00", True)
+    early = official(mainnet={"MUTE": page(missed=25), "FIRE": page(missed=25)}, ignore_metric_reporting_requirement=False)
+    _, rows = report([person("mute"), person("fire", "26.11.5", "FireBAM")], official=early)
+    assert rows["mute"]["fails"] == ["metrics"] and rows["fire"]["will_fail"] == ["metrics"]              # every program has a switch of its own
+    dear = official(mainnet={"A": page()}, max_commission="3", max_third_party_stake="20000")
+    metrics, rows = report([person("a", commission=4, others_sol=25_000)], official=dear)
+    assert rows["a"]["fails"] == ["commission", "stake"] and metrics["rules"]["commission_pct"] == 3 and metrics["rules"]["others_sol"] == 20000
 
 
 def test_the_operator_hears_of_it_in_time():
@@ -99,16 +156,44 @@ def test_the_operator_hears_of_it_in_time():
     found = timeline.warnings(records, None, None, program=metrics)
     assert found["later"] == {"program Agave 4.5.2": "From epoch 1129, about 30 December, the delegation program of the Solana Foundation takes no Agave older than 4.5.2, and this validator runs 4.5.1"}
     assert found["today"] == {"program Firedancer 26.11.5": "The delegation program of the Solana Foundation does not take Firedancer 26.11.4, which this validator runs. It needs 26.11.5"}
-    low, rows = report([person("low")], today="2027-01-10", votes={"low": [91.2]})
-    assert timeline.warnings([{"vote_account": "low", "version": "4.5.2", "sfdp": rows["low"]}], None, None, program=low)["low"] == {
-        "program votes 1123": "In epoch 1123 it had 91% of the votes of the validator in the middle. The delegation program of the Solana Foundation asks for 95%"}
+    said = lambda metrics, rows: timeline.warnings([{"vote_account": v, "client_type": "JitoBAM", "version": "4.5.2", "sfdp": r} for v, r in rows.items()], None, None, program=metrics)
+    begins = "In epoch 1124 it had 91.2% of the votes of the validator in the middle, and "
+    assert said(*report([person("low", votes=(91.2, None))], today="2027-01-10"))["low"] == {"program votes 1124": begins + "the delegation program of the Solana Foundation asks for 95%"}
+    assert said(*report([person("low", votes=(91.2, None))]))["low"] == {"program votes 1124": begins + "from 4 January 2027 on the delegation program of the Solana Foundation asks for 95%"}
+
+
+def test_the_operator_hears_what_only_the_foundation_knows():
+    people = [person(v, client=c, version=x, testnet=f"T-{v}") for v, c, x in (("mute", "JitoBAM", "4.5.2"), ("fire", "FireBAM", "26.11.5"), ("edge", "JitoBAM", "4.5.2"), ("gone", "JitoBAM", "4.5.2"), ("large", "JitoBAM", "4.5.2"))]
+    none = lambda *issues: page("None", issues, given=0, passed=4)
+    mainnet = {"MUTE": page(missed=25), "FIRE": page(missed=7), "EDGE": page(passed=6), "GONE": none("INELIGIBILE_TESTNET_HISTORY"), "LARGE": page("None", ["HIGH_THIRD_PARTY_STAKE"], given=0)}
+    testnet = {"T-mute": page(missed=9), "T-fire": page(), "T-edge": page("None", ["INELIGIBLE_VERSION", "HIGH_SKIP_RATE"]), "T-gone": page(), "T-large": page()}
+    both = {"mainnet-beta": program.together({e: (about(), mainnet) for e in range(1117, 1124)}), "testnet": program.together({900: (about(), testnet)})}
+
+    def said(today):
+        metrics, rows = report(people, today=today, official=both)
+        records = [{"vote_account": p["vote"], "client_type": p["client"], "version": p["version"], "sfdp": rows[p["vote"]]} for p in people]
+        return timeline.warnings(records, None, None, program=metrics)
+    now = said("2026-12-26")
+    assert now["mute"] == {
+        "program metrics 2026-12": "In epoch 1123 the Solana Foundation got no metrics from this validator at all. Its delegation program accepts 5 hours without them, and from 4 January 2027 on "
+                                   "it takes its stake away from whoever misses more. On Agave SOLANA_METRICS_CONFIG switches them on",
+        "program testnet metrics 2026-12": "In epoch 900 of testnet the Solana Foundation got no metrics from its node there for 9 of 25 hours. From 4 January 2027 on its delegation program does not count such an epoch, "
+                                           "and a node has to pass in 5 of the last 10"}
+    assert "for 7 of 25 hours" in now["fire"]["program metrics 2026-12"] and now["fire"]["program metrics 2026-12"].endswith("On Firedancer telemetry = true switches them on")
+    assert now["edge"] == {"program testnet epochs": "Its node on testnet did not pass in epoch 900 of testnet, because its release was too old and it had skipped too many of its blocks. It has passed in 6 of the last 10 epochs there. "
+                                                     "The delegation program of the Solana Foundation asks for 5, so its stake on mainnet can be gone in two more epochs"}
+    assert now["gone"] == {"program testnet lost": "Its node on testnet has passed in 4 of the last 10 epochs there. With fewer than 5 the delegation program of the Solana Foundation gives no stake on mainnet",
+                           "program idle 1": "It has got no stake from the delegation program of the Solana Foundation for 7 epochs in a row, the last time because its node on testnet had not passed often enough. After 10 the program ends for a validator"}
+    assert "large" not in now                                                                             # it has grown out of the program
+    assert "hours without them, and it takes its stake away" in said("2027-01-04")["mute"]["program metrics 2026-12"]
+    assert [x["kind"] for x in timeline.to_do(now)["mute"]] == ["program", "program"]
 
 
 def test_the_node_on_testnet():
     needs = {"900": {**NOW, "firedancer": "26.12.0"}, "901": {**NOW, "firedancer": "26.12.0"}, "902": {**THEN, "firedancer": "26.12.0"}}
     nodes = {"T1": ("Agave", "4.5.2", False), "T2": ("Agave", "4.5.0-rc.1", False), "T3": ("Firedancer", "26.11.4", True), "T4": ("Jito", "4.5.1", False)}
     people = [{**person(f"m{i}"), "testnet": f"T{i}"} for i in range(1, 6)] + [person("m6")]
-    metrics, rows = program.report(VERSIONS, 1125, people, "2026-12-26", BEGINS.get, None, {"epoch": 900, "versions": needs, "nodes": nodes})
+    metrics, rows = program.report(VERSIONS, 1125, people, "2026-12-26", BEGINS.get, {"epoch": 900, "versions": needs, "nodes": nodes})
     there = metrics["testnet"]
     assert [(v["epoch"], v["not_ready"]) for v in there["versions"]] == [(900, 2), (902, 3)] and (there["not_seen"], there["delinquent"]) == (1, 1)
     assert rows["m1"]["testnet"] == {"seen": True, "client": "Agave", "version": "4.5.2", "delinquent": False, "version_from_epoch": None, "version_needed": None}
@@ -122,7 +207,7 @@ def test_the_node_on_testnet():
     doc = split_snapshot.sfdp([record], metrics, {})
     row = dict(zip(doc["fields"], doc["rows"][0]))
     assert (row["version"], row["testnet_version"], row["testnet_version_from_epoch"], row["testnet_delinquent"]) == ("4.5.2", "26.11.4", 900, True)
-    without, rows = program.report(VERSIONS, 1125, people, "2026-12-26", BEGINS.get, None, {"epoch": 900, "versions": None, "nodes": nodes})
+    without, rows = program.report(VERSIONS, 1125, people, "2026-12-26", BEGINS.get, {"epoch": 900, "versions": None, "nodes": nodes})
     assert without["testnet"] is None and rows["m2"]["testnet"] is None                             # the releases of testnet are not known
 
 
@@ -130,7 +215,7 @@ def test_where_too_much_stake_stands():
     big, dense, rare = ("Big Host", "DE", "Frankfurt am Main"), ("Dense Host", "NL", "Amsterdam"), ("Rare Host", "KE", "Nairobi")
     places = [(big, 15.0), (("Big Host", "US", "Ashburn"), 10.0), (dense, 15.5), (rare, 1.0), (None, 40.0)]
     people = [{**person("a"), "place": big}, {**person("b"), "place": dense}, {**person("c"), "place": rare}, person("d")]
-    metrics, rows = program.report(VERSIONS, 1125, people, "2026-12-26", BEGINS.get, None, None, places)
+    metrics, rows = report(people, places=places)
     assert rows["a"]["place"] == {"provider_pct": 25.0, "site_pct": 15.0, "over": "provider"}              # less than 25%, so 25% is too much
     assert rows["b"]["place"] == {"provider_pct": 15.5, "site_pct": 15.5, "over": "site"} and rows["c"]["place"]["over"] is None and rows["d"]["place"] is None
     assert metrics["places"]["providers"][0] == {"provider": "Big Host", "stake_pct": 25.0, "participants": 1, "over": True}
@@ -140,6 +225,10 @@ def test_where_too_much_stake_stands():
     said = timeline.warnings([record("a", "Big Host"), record("b", "Dense Host"), record("c", "Rare Host")], None, None, program=metrics)
     assert said["a"] == {"program provider Big Host": "Big Host has 25% of all stake by the count of SONDA, and the delegation program of the Solana Foundation asks for a provider with less than 25%"}
     assert "15.5% of all stake" in said["b"]["program site Dense Host"] and "c" not in said
+    judged = official(mainnet={"A": page("None", ["HIGH_COMPANY_CONCENTRATION"], given=0), "D": page("None", ["HIGH_COMPANY_CONCENTRATION"], given=0)})
+    metrics, rows = report(people, places=places, official=judged)
+    assert rows["a"]["fails"] == ["provider"] and rows["d"]["fails"] == []                              # now the Foundation says so too; the other one has left that provider
+    assert timeline.warnings([record("a", "Big Host")], None, None, program=metrics)["a"]["program provider Big Host"].endswith("than 25%. In epoch 1123 it gave this validator nothing for that reason")
 
 
 def test_the_calendar_and_the_channel():
@@ -155,6 +244,12 @@ def test_the_calendar_and_the_channel():
     assert network_events.program(memory, at("2026-12-29T09:00+00:00"), metrics) == []            # once is enough
     ready, _ = report([person("ready")])
     assert network_events.program({}, at("2026-12-29T09:00+00:00"), ready) == []                  # it concerns nobody
+    metrics, _ = report([person("mute", testnet="T"), person("low", votes=(90, 90)), person("ready")], official=official(mainnet={"MUTE": page(missed=25)}, testnet={"T": page(missed=25)}))
+    memory = {}
+    assert network_events.program(memory, at("2027-01-01T23:00+00:00"), metrics) == []            # two days before 4 January
+    (text,) = network_events.program(memory, at("2027-01-02T00:05+00:00"), metrics)
+    assert "From 4 January on" in text and "Of its 3 validators 1 reported too little in epoch 1123, 1 with their node on testnet, and 1 had too few votes" in text
+    assert network_events.program(memory, at("2027-01-02T09:00+00:00"), metrics) == [] and network_events.program({}, at("2027-01-04T00:05+00:00"), metrics) == []
 
 
 def test_the_file_of_the_program():
@@ -165,3 +260,8 @@ def test_the_file_of_the_program():
     assert [r["vote"] for r in table] == ["b", "a"] and table[1]["version_from_epoch"] == 1129 and table[1]["stake_sol"] == 5
     assert doc["meta"] == {"epoch": 1125, "count": 2} and doc["program"]["validators"] == 2
     assert split_snapshot.sfdp([record("outside", 9)], metrics, {}) is None
+    metrics, rows = report([person("a", testnet="T")], official=official(mainnet={"A": page(missed=7, passed=6)}, testnet={"T": page("None", ["INELIGIBLE_VERSION"])}))
+    doc = split_snapshot.sfdp([{**record("a", 5), "sfdp": rows["a"]}], metrics, {})
+    row = dict(zip(doc["fields"], doc["rows"][0]))
+    assert [row[k] for k in ("state", "issues", "metrics_missed", "without", "will_fail", "testnet_state", "testnet_issues", "testnet_metrics_missed", "testnet_passed")] == [
+        "Bonus", [], 7, 0, ["metrics"], "None", ["INELIGIBLE_VERSION"], 0, 6]

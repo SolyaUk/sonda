@@ -215,18 +215,21 @@ All of it by month, with the last updates of every validator: `epochs/mainnet-be
 
 ### The program of the Foundation
 
-Half of the validators get stake from the Solana Foundation, and its [delegation program](https://solana.org/delegation-criteria) takes it back from everybody who does not meet its rules. The lowest release is set for every epoch, some days ahead, so an operator can know in time. On 26 December 2026 106 of the 331 validators in the program ran something older than what it takes from epoch 1129 on.
+Half of the validators get stake from the Solana Foundation, and its [delegation program](https://solana.org/delegation-criteria) takes it back from everybody who does not meet its rules. SONDA tells an operator in time. A part of the rules can be compared from outside, minutes after something has changed. The other part only the Foundation can see. It judges every epoch about a day after its end and writes the result on a page for each validator, and SONDA reads all of these pages.
 
 | Rule | What SONDA compares |
 |---|---|
 | Release | The one that a validator runs with the lowest one of this epoch and of the next five, read from the Foundation once an hour. What counts is the beginning of an epoch |
 | Commission | At most 5% on inflation rewards and 10% on MEV |
-| Votes, from 4 January 2027 | At least 95% of the validator in the middle, for everybody with 25,000 SOL or more, epoch by epoch for the last ten |
-| The node on testnet, which has to pass in five of the last ten epochs there | Its release with the lowest one of testnet, and whether it votes, as it is now |
-| Less than 25% of all stake at the provider, not more than 15% in the data centre | Its own count of both, a data centre being what a provider has in one city. On 26 December TeraSwitch had 31% of all stake and one of the 331, and its data centre in Frankfurt 13.8% |
-| Metrics | Cannot be seen from outside |
+| Stake from others | At most 1,000,000 SOL. Whoever has more has grown out of the program |
+| Votes, from 4 January 2027 | At least 95% of the validator in the middle, for everybody with 25,000 SOL or more. SONDA counts what has arrived in the last epoch and in this one so far |
+| Metrics, from 4 January 2027 | At most 5 hours of an epoch without them, on testnet too. Only the Foundation knows it |
+| The node on testnet, which has to pass in five of the last ten epochs there | Its release with the lowest one of testnet, and whether it votes, as it is now. In how many epochs it has passed, and why not, is on the page of the Foundation |
+| Less than 25% of all stake at the provider, not more than 15% in the data centre | Its own count of both, a data centre being what a provider has in one city. On 26 December TeraSwitch had 30.73% of all stake, by the count of the Foundation too, and one of the 331, which gets nothing |
 
-`sfdp` on every validator in the program, all of them in `current/mainnet-beta/sfdp.json`. Who is concerned finds it in the feed (`feeds/{vote account}.xml`) and in the calendar. The method: [`analyzer/delegation_program.py`](analyzer/delegation_program.py).
+On 26 December 2026 106 of the 331 validators in the program ran something older than what it takes from epoch 1129 on. In epoch 1123 the Foundation got too few metrics from 31 of them, from 21 none at all. That does not count yet; on 4 January it would cost 30 validators 2.1 million SOL together, almost a tenth of what the program gives. On Agave metrics are switched on with [`SOLANA_METRICS_CONFIG`](https://docs.anza.xyz/clusters/available), on Firedancer with `telemetry = true` in its configuration.
+
+`sfdp` on every validator in the program, all of them in `current/mainnet-beta/sfdp.json`: `fails` are the rules that it misses, `will_fail` those that are announced. Who is concerned finds it in `todo.json`, in the feed (`feeds/{vote account}.xml`) and in the calendar. The method: [`analyzer/delegation_program.py`](analyzer/delegation_program.py), the reading: [`automation/program_watch.py`](automation/program_watch.py).
 
 ### Who is still there
 
@@ -467,6 +470,7 @@ sonda/
 │   ├── snapshot_watch.py           How to join a cluster today: shred version, who gives a snapshot
 │   ├── source_watch.py             How much of the stake the Foundation and the pools gave since May 2024
 │   ├── pace_watch.py               How fast the chain runs, and what the way between its leaders costs
+│   ├── program_watch.py            How the Solana Foundation has judged the validators of its delegation program
 │   ├── pools_fetch.py              Stake pool ranks and on-chain pool stake
 │   ├── validator_series.py         Stake and performance of every validator, epoch by epoch, from the chain
 │   ├── after_move.py               What validators earned before and after every move since May 2024
@@ -564,7 +568,7 @@ What does not belong into every cycle runs at its own pace, so that a slow answe
 | Every hour | Pictures of links, what providers announce, the calendars, the lists of upgrades: `link_cards.py`, `provider_notices.py`, `calendar_feed.py`, `upgrades.py` |
 | Every 6 hours | The rules of the Jito pool and the series of every validator, from the chain: `steward_rules.py`, `validator_series.py` |
 | Every day, every week | Copies of the database, logos: `timeseries.py`, `validator_logos.py`, `dc_logos.py` |
-| Once an epoch | Trends, moves, outages, weeks, timelines, feeds, tables, what a block brings, who is still there, what the way costs: `epochs.py` and the modules that it calls, `source_watch.py`, `pace_watch.py` |
+| Once an epoch | Trends, moves, outages, weeks, timelines, feeds, tables, what a block brings, who is still there, what the way costs, how the Foundation has judged its program: `epochs.py` and the modules that it calls, `source_watch.py`, `pace_watch.py`, `program_watch.py` |
 
 ### Cluster rollback detection
 

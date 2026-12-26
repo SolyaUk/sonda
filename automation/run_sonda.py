@@ -877,8 +877,10 @@ def _start_watchers(config: dict, notifier, shutdown: threading.Event) -> list:
     that we have missed, and publishes it epoch by epoch.
     pace_watch.py (v6.19) reads the time of one block in 200 on mainnet and testnet: how fast the
     chain runs, and how much longer a turn lasts when its leader stands far from most of the stake.
+    program_watch.py (v6.20) reads what the Solana Foundation has written down about the validators
+    of its delegation program, one question every four seconds until an epoch is complete.
     `watch: false` in a cluster's config turns all but geo_watch.py off for it,
-    `geo_watch: false`, `snapshot_watch: false`, `source_watch: false` and `pace_watch: false` at the top level these four.
+    `geo_watch: false`, `snapshot_watch: false`, `source_watch: false`, `pace_watch: false` and `program_watch: false` at the top level these five.
     """
     out, watched, chains = [], [], {}
     clusters_cfg, paths = config.get("clusters") or {}, config.get("paths") or {}
@@ -909,6 +911,8 @@ def _start_watchers(config: dict, notifier, shutdown: threading.Event) -> list:
             out += _snapshot_watchers(config, chains, notifier, shutdown)
         if "mainnet-beta" in watched and config.get("source_watch", True):
             out += _source_watchers(config, shutdown)
+        if "mainnet-beta" in watched and config.get("program_watch", True):
+            out += _program_watchers(config, shutdown)
         for w in out:
             w.start()
     except Exception as e:
@@ -956,6 +960,16 @@ def _source_watchers(config: dict, shutdown: threading.Event) -> list:
         return [SourceWatch(config["paths"]["data_dir"], shutdown, publish=lambda path, key: r2_upload.upload_file(s3, bucket, Path(path), key))]
     except Exception as e:
         logger.warning(f"stake sources watch not started: {type(e).__name__}")
+        return []
+
+
+def _program_watchers(config: dict, shutdown: threading.Event) -> list:
+    """v6.20: what the Solana Foundation has written down about its delegation program. The same rule."""
+    try:
+        from program_watch import ProgramWatch
+        return [ProgramWatch(config["paths"]["data_dir"], shutdown)]
+    except Exception as e:
+        logger.warning(f"delegation program watch not started: {type(e).__name__}")
         return []
 
 

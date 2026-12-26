@@ -6,6 +6,12 @@ Changes in v3.29.0 (2026-12-27):
 - record.votes.unheard and leaves_out say since which epoch two servers do not hear
   each other (since_epoch, since_exact, from epochs/<cluster>/unheard.json);
   unheard.json has that and the cost of every pair, the most expensive first.
+- record.sfdp and metrics.sfdp have what the Solana Foundation itself writes down
+  about every epoch of its delegation program (official, from program_watch.py):
+  who got stake and why not, whose nodes report no metrics, how often the node on
+  testnet has passed. will_fail: rules that are announced for 4 January 2027.
+  votes_pct is now a count of the votes that have arrived. Until now it came from
+  the rewards, and half of these are for blocks, so it showed half of a loss.
 - An answer of DB-IP about one address alone is no longer thrown away. Addresses
   that are in the cache without DB-IP are asked again, 25 in a cycle.
 
@@ -1284,6 +1290,7 @@ WATCH_DIR = "watch"
 WATCH_MAX_AGE_S = 1800                   # older than this: the watch is not running, publish nothing
 TICKETS_LOW = 2                          # v3.19: so many tickets left, or fewer, and nobody adds money: running out
 REWARDS_MAX_EPOCHS = 4                   # v3.23: rewards.json that ends longer ago than this says nothing about now
+PROGRAM_MAX_EPOCHS = 5                   # v3.29: the same for what the Foundation has said about the epochs of its program
 TOP_UP = 50_000_000                      # lamports; smaller sums that come to a vote account are not a top-up
 VOTES_MIN_POSSIBLE = 500                 # no percentage of missed votes over fewer votes than this
 FINALITY_MIN_SAMPLES = 100               # no share in finalization over fewer samples than this
@@ -5025,9 +5032,22 @@ class SolanaNetworkAnalyzer:
             logger.debug(f"testnet nodes of the program: {type(e).__name__}")
             return None
 
+    def _program_official(self):
+        """v3.29: what the Foundation has written down about its program, program/official.json of program_watch.py; None when it is missing or too old."""
+        try:
+            with open(os.path.join(self.data_dir, "program", "official.json")) as f:
+                doc = json.load(f)
+            return doc if self.current_epoch - doc["mainnet-beta"]["epoch"] <= PROGRAM_MAX_EPOCHS else None
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            logger.warning(f"⚠️  Delegation program: official.json is unreadable ({type(e).__name__})")
+            return None
+
     def _attach_program(self):
         """v3.28: record.sfdp and metrics.sfdp, who in the delegation program of the Foundation meets its rules, see delegation_program.py.
-        Who is in it comes from Trillium (sfdp_state), the releases from upgrades.json, the votes from series/rewards.json."""
+        Who is in it comes from Trillium (sfdp_state), the releases from upgrades.json, the votes from record.votes, what only the
+        Foundation knows from its own pages (_program_official)."""
         if self.cluster != "mainnet-beta" or self.current_epoch is None:
             return
         try:
@@ -5039,9 +5059,15 @@ class SolanaNetworkAnalyzer:
                 g = self.geo_data.get(r.ip_address) if r.ip_address else None
                 return (g.provider or g.asn_name, g.country_code, g.metro or g.city) if g and g.country_code and g.country_code != "??" and (g.provider or g.asn_name) else None
 
-            people = [{"vote": v, "client": r.client_type, "version": r.version, "commission": r.commission,
-                       "mev": r.mev_commission / 100 if r.mev_commission is not None else None,
-                       "stake_sol": (r.activated_stake_lamports or 0) / LAMPORTS_PER_SOL, "stake_pct": r.stake_percentage, "testnet": r.testnet_pubkey, "place": place(r)} for v, r in recs.items()]
+            votes = {r.vote_account: r.votes for r in self.records if r.is_validator and r.vote_account and r.votes}
+            enough = lambda ep: ep and ep.get("admitted") and (ep.get("possible") or 0) >= VOTES_MIN_POSSIBLE
+            then, so_far = (delegation_program.arrived({v: (ep["possible"], ep["missed"]) for v, ep in rows if enough(ep)}) for rows in
+                            ([(v, x.get("previous")) for v, x in votes.items() if (x.get("previous") or {}).get("epoch") == self.current_epoch - 1], votes.items()))
+            sol = lambda r: (r.activated_stake_lamports or 0) / LAMPORTS_PER_SOL
+            people = [{"vote": v, "identity": r.identity_pubkey, "client": r.client_type, "version": r.version, "commission": r.commission,
+                       "mev": r.mev_commission / 100 if r.mev_commission is not None else None, "votes": (then.get(v), so_far.get(v)),
+                       "others_sol": sol(r) * (1 - r.stake_sources["foundation_pct"] / 100) if r.stake_sources else None,
+                       "stake_sol": sol(r), "stake_pct": r.stake_percentage, "testnet": r.testnet_pubkey, "place": place(r)} for v, r in recs.items()]
             now, pace, done = datetime.now(timezone.utc), self.chain.get("slot_time_ms_typical"), self.epoch_completed_percent
 
             def begins(epoch):
@@ -5050,16 +5076,16 @@ class SolanaNetworkAnalyzer:
                 slots = ((100 - done) / 100 + epoch - self.current_epoch - 1) * 432000
                 return datetime.fromtimestamp(round((now.timestamp() + slots * pace / 1000) / 300) * 300, timezone.utc).isoformat(timespec="minutes")
 
-            votes = (self.rewards_doc or {}).get("votes")
-            self.sfdp, mine = delegation_program.report(versions, self.current_epoch, people, now.date().isoformat(), begins, votes, self._testnet_nodes(now),
-                                                             [(place(r), r.stake_percentage) for r in self.records if r.is_validator and r.stake_percentage])
+            self.sfdp, mine = delegation_program.report(versions, self.current_epoch, people, now.date().isoformat(), begins, self._testnet_nodes(now),
+                                                             [(place(r), r.stake_percentage) for r in self.records if r.is_validator and r.stake_percentage], self._program_official())
             if self.sfdp:
                 self.sfdp["updated"] = self.upgrades_doc.get("generated")
             for vote, row in mine.items():
                 recs[vote].sfdp = row
             if self.sfdp:
                 logger.info(f"✅ Delegation program: {self.sfdp['validators']} validators, {self.sfdp['fail_any']} miss a rule now, "
-                            + ", ".join(f"{v['not_ready']} from epoch {v['epoch']}" for v in self.sfdp["versions"][1:]))
+                            + ", ".join([f"{v['not_ready']} from epoch {v['epoch']}" for v in self.sfdp["versions"][1:]] + [f"{n} by {k}, announced" for k, n in self.sfdp["will_fail"].items() if n])
+                            + (f", the Foundation has judged epoch {self.sfdp['official']['epoch']}" if self.sfdp["official"] else ""))
         except Exception as e:                    # the snapshot does not wait for it
             logger.warning(f"⚠️  Delegation program: {type(e).__name__}: {e}")
 

@@ -38,8 +38,10 @@ from Solana clusters and produces JSON snapshots.
 
 - **`delegation_program.py`**: the rules of the delegation program of the Solana Foundation, and who
   meets them. The lowest releases for the running epoch and the next five come from
-  `api.solana.org`, read by `upgrades.py`; the other limits stand at the top of the file and have to
-  be changed by hand when https://solana.org/delegation-criteria changes.
+  `api.solana.org`, read by `upgrades.py`; the other limits, and what only the Foundation knows,
+  from the same place, read by `automation/program_watch.py`. The limits at the top of the file are
+  used as long as that one has nothing. A rule that is announced for a day has to be added by hand,
+  see `VOTES_FROM` and `METRICS_FROM`.
 
 - **`endpoints.yaml`**: endpoint definitions per cluster
   (Solana entrypoints, RPC official, Jito BAM/block-engine, Harmonic, etc.)

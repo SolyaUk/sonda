@@ -136,9 +136,9 @@ def from_program(metrics, today):
                         "text": f"From epoch {v['epoch']} on the delegation program of the Solana Foundation takes {v['words']}. What counts is the release at the beginning of the epoch. The time is an estimate."})
     rules = (metrics or {}).get("rules") or {}
     if rules and today.isoformat() < rules["votes_from"]:
-        out.append({**common, "id": f"program-votes-{rules['votes_from']}", "start": rules["votes_from"], "title": f"Mainnet: the Foundation's program asks for {rules['votes_pct']}% of the votes",
+        out.append({**common, "id": f"program-votes-{rules['votes_from']}", "start": rules["votes_from"], "title": f"Mainnet: the Foundation's program asks for metrics and {rules['votes_pct']}% of the votes",
                     "text": f"From this day on a validator in the delegation program of the Solana Foundation with {rules['votes_from_sol']:,} SOL of stake or more needs at least {rules['votes_pct']}% of the votes of the validator in the middle, "
-                            "and every node has to report its metrics all the time."})
+                            f"and a node may miss {rules['metrics_missed']} hours of metrics in an epoch, on testnet too."})
     return out
 
 

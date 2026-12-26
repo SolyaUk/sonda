@@ -40,7 +40,7 @@ data.sonda.network/
 │   │   ├── todo.json                ~60 KB, what the operator of a validator should know today
 │   │   ├── unheard.json             ~20 KB, which leaders do not get whose votes
 │   │   ├── jagpool.json             ~25 KB, mainnet only: the validators of JagPool, where each stands and how that is known
-│   │   └── sfdp.json                ~70 KB, mainnet only: the validators in the delegation program of the Foundation, and which of its rules they miss
+│   │   └── sfdp.json                ~120 KB, mainnet only: the validators in the delegation program of the Foundation, and which of its rules they miss
 │   ├── testnet/
 │   ├── devnet/
 │   └── alpenglow-community/
@@ -267,17 +267,40 @@ Who is in the delegation program of the Solana Foundation has `sfdp`, everybody 
 
 ```json
 "sfdp": {
-  "fails": [],                       // the rules that it misses today: version, commission, mev_commission, votes
+  "fails": [],                       // the rules that it misses: version, commission, mev_commission, stake, votes, metrics, testnet, provider, site
+  "will_fail": ["metrics"],          // rules that are announced and not yet in force, and that it would miss: votes, metrics, testnet_metrics
   "version_from_epoch": 1129,        // the first epoch for which its release is too old, null = none that is known
   "version_needed": "4.5.2",         // the release that is enough for all epochs known so far
-  "votes_pct": 99.96,                // in the last settled epoch (metrics.sfdp.votes_epoch), 100 = the validator in the middle
-  "votes_below": 0, "votes_of": 10,  // in how many of the last ten epochs it was under 95
+  "votes_pct": 99.97,                // votes that arrived in the last epoch (metrics.sfdp.votes_epoch), 100 = the validator in the middle
+  "votes_now_pct": 99.99,            // the same in this epoch so far
+  "votes_below": 0, "votes_of": 10,  // in how many of the epochs that the Foundation has judged, ten at most, it was under 95
   "votes_count": true,               // it has 25,000 SOL or more, so the rule about votes is for it
+  "others_sol": 70912,               // stake that is not from the Foundation: with more than 1,000,000 a validator leaves the program
   "testnet": { "seen": true, "client": "JitoBAM", "version": "4.5.1", "delinquent": false, "version_from_epoch": null, "version_needed": null },
                                      // its node on testnet, by the epochs of testnet; null when testnet could not be read
-  "place": { "provider_pct": 0.92, "site_pct": 0.06, "over": null }
-}                                    // how much of all stake is at its provider and in its data centre; over: "provider" (25%) or "site" (15%)
+  "place": { "provider_pct": 0.92, "site_pct": 0.06, "over": null },
+                                     // how much of all stake is at its provider and in its data centre; over: "provider" (25%) or "site" (15%)
+  "official": {                      // how the Foundation has judged the epoch metrics.sfdp.official.epoch, null = it has no page for this validator
+    "state": "Bonus",                // Bonus: all of the stake, Baseline: without the part that matches the stake of others, None: nothing
+    "issues": [],                    // why it was less than all, the codes of the Foundation; what they mean is in metrics.sfdp.official.issues
+    "metrics_missed": 21,            // hours of the epoch without metrics, five are accepted
+    "metrics_epochs": 3,             // in so many epochs in a row, up to this one, there were too few
+    "without": 0,                    // epochs in a row without stake: after ten the program ends for a validator
+    "votes_pct": 99.92,              // votes_pct by the count of the Foundation, which it takes out of the rewards
+    "testnet": { "state": "Bonus", "issues": [], "metrics_missed": 0, "metrics_epochs": 0, "passed": 10 }
+  }                                  // its node on testnet in the epoch metrics.sfdp.official.testnet_epoch; passed: in how many of the last ten
+}
 ```
+
+In `metrics.sfdp`, `fail` and `will_fail` count the validators by rule, `rules` has the limits as the Foundation applied them last, and `official` how the last epoch that it has judged came out:
+
+```json
+"official": { "epoch": 1123, "begun": "2026-12-23T20:43+00:00", "testnet_epoch": 1124, "validators": 331, "states": { "Bonus": 326, "None": 5 }, "testnet_states": { "Bonus": 322, "None": 7, "Baseline": 2 },
+  "issues": [{ "code": "HIGH_THIRD_PARTY_STAKE", "text": "it had more stake from others than the program allows", "validators": 3 }],
+  "metrics": { "hours": 25, "too_few": 31, "none": 21, "testnet_too_few": 25, "stake_sol": 2058807, "stake_pct": 9.4 }, "url": "https://solana.org/sfdp-validators/" }
+```
+
+`too_few` missed more than five of the `hours`, `none` all of them; `stake_sol` is what these validators have from the program together, `stake_pct` its share of all that the program gives. `url` and the identity of a validator lead to its page at the Foundation. The Foundation judges an epoch about a day after its end, so what only it knows is one or two epochs old.
 
 `pays` is the commission on the rewards of this epoch, of the next one and of the one after it, `from_epoch` the first epoch whose rewards pay `to_pct`: stake that is deactivated before it begins does not pay it.
 
