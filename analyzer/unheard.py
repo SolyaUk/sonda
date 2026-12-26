@@ -14,9 +14,9 @@ It can be read from the same samples of getVoteAccounts from which vote_watch.py
      per vote, from its stake, and only those come into question whose votes are missing in this interval. Whoever is not heard
      loses all four votes of a turn, so there is not much to choose from: nearly always one combination fits, and only one.
 
-First tried on 40 minutes of mainnet on 26 December 2026: 2430 turns of four blocks, 2208 of them complete, 221 of the others
-solved, one not. What is behind it is nearly always the same: not a slow block now and then, but a pair of servers that do not
-hear each other at all, turn after turn, while both are fine with everybody else.
+First tried on 80 minutes of mainnet on 26 December 2026: 5078 turns of four blocks, 4509 of them complete, 548 of the others
+solved, 21 not. What is behind it is mostly the same: not a slow block now and then, but a pair of servers that do not hear each
+other at all, turn after turn, while both are fine with everybody else. Four of five missing votes belong to 51 such pairs.
 
 The proof does not depend on the method. Two servers of one operator in one data centre lost each other's votes, 2.5% and 0.9% of
 all, which is just the share of the slots that the other one leads. By the vote rewards of every epoch since October both had lost

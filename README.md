@@ -64,6 +64,7 @@ SONDA is built for a specific question: how to make tactical decisions about Sol
 - **The distance costs the network 2.7% of its time.** A turn led from Tokyo takes 175 milliseconds longer than one led from Frankfurt, because the signatures come from where the stake is. [What the way costs](#what-the-way-costs)
 - **It takes about 62,000 SOL of stake to pay for the admission ticket without any commission.** Nine of ten validators earn more than the ticket costs. [Does a validator pay for itself](#does-a-validator-pay-for-itself)
 - **With less than 100,000 SOL of stake fewer than half of the validators are still there a year later,** with more it is eight of ten. [Who is still there](#who-is-still-there)
+- **Four of five votes that are lost on the way are lost between the same few pairs of servers,** which do not hear each other at all. SONDA names them, and what they cost. [Who does not hear whom](#who-does-not-hear-whom)
 - **On 7 December 2026 8.8% of all stake left one hosting provider within an hour,** four hours before the provider asked its customers to change their passwords, and the chain did not notice any of it. [When they leave in a hurry](#when-they-leave-in-a-hurry)
 - **Databases put servers into the wrong city,** so nine of ten places are proven by ping. [Locations proven by ping](#locations-proven-by-ping)
 
@@ -292,7 +293,7 @@ A vote goes to all validators, but only one can put it into a block and have it 
 - Nine turns of ten have every vote there is, and all these leaders get the same sum.
 - Whoever gets less has left out votes. Every validator is paid another amount per vote, so the difference says whose they were.
 
-What comes out is hardly ever a late vote. It is a pair of servers that do not hear each other at all, turn after turn, while both are fine with everybody else: a firewall, a broken route, an identity that was changed and not noticed. In the first 40 minutes on mainnet, on 26 December 2026, 2,208 of 2,430 turns had every vote. In all the others but one the missing votes could be named: 1,164 of them belong to such pairs, eight were lost here and there. Distance plays no part, leaders in Asia have the votes of Europe as completely as those in Europe.
+What comes out is seldom a late vote. In the first 80 minutes on mainnet, on 26 December 2026, 4,509 of 5,078 turns had every vote, and in nearly all the others the missing votes could be named. Four of five belong to 51 pairs of servers, most of which do not hear each other at all, turn after turn, while both are fine with everybody else: a firewall, a broken route, an identity that was changed and not noticed. The others were lost here and there, or by validators that were just going off or coming back. Distance plays a small part: apart from these pairs the leaders in Europe lack 0.005% of the votes, and those in Asia 0.02%.
 
 Some pairs come in groups: five servers at one provider and five at another, in five cities, that do not hear each other in either direction; two servers in Amsterdam and seven in Asia, nearly all of them at the same provider. One pair were two servers of the same operator in the same data centre, and it cost them 27 SOL in every epoch, half of it as voters and half as leaders. Twice since October one of the two had stood in another city for some days: neither lost a vote then, and both did again as soon as it was back.
 
@@ -342,7 +343,7 @@ The operator of a validator finds work of the first kind in its feed (`feeds/{vo
 
 ### When they leave in a hurry
 
-On 7 December 2026 somebody broke into Latitude.sh, where 102 validators with 15.1% of Solana's stake stood. Within one hour of that evening twelve of them took 8.8% of all stake to other providers, and nearly all of it belonged to two operators with five validators each; by the next morning twenty had gone, with 10.2%. Four hours after the rule below would have spoken, the provider asked its customers to change their passwords. The chain did not notice any of it.
+On 7 December 2026 somebody broke into Latitude.sh, where 102 validators with 15.1% of Solana's stake stood. Running servers went on running, [says the company](https://status.latitude.sh/incidents/a723910e3e094c11b727e16b53f2265f). Within one hour of that evening twelve of them took 8.8% of all stake to other providers, and nearly all of it belonged to two operators with five validators each; by the next morning twenty had gone, with 10.2%. Four hours after the rule below would have spoken, the provider asked its customers to change their passwords. The chain did not notice any of it.
 
 SONDA sees every address every minute, so it can tell such an hour from the many others: validators go to a spare server and back for every new release, and one operator moves eighteen of them at once. The rule asks for at least 2% of all stake within an hour, three operators, two destinations, hardly anybody who arrives, and no wave through the whole network. Played over seven months and 27,000 changes of an address it speaks up twice: when TeraSwitch was down on 12 August, and on this evening, at 21:22 UTC. From now on the [public channel](https://t.me/sonda_network_events) hears of it within a minute.
 
@@ -352,7 +353,7 @@ SONDA sees every address every minute, so it can tell such an hour from the many
 
 Every slot has a leader who should make a block, and on a normal day one or two slots in a thousand stay empty. The share that everybody shows counts from the beginning of the epoch, so an hour of trouble drowns in the day around it. SONDA takes the difference between two looks and knows what the last ten minutes were like. On 14 December 2026 that was up to 18.7% from 06:26 to 07:47 UTC, while the share of the epoch said 3.8%.
 
-`halts.json` of mainnet lists such times since 25 May 2026 under `skipped`, seventeen until 24 December. The worst was on 12 August: validators with 28.9% of the stake were dark together, and every fourth block was missing for half an hour. Nine of them are the beginning of an epoch in the first two weeks of Alpenglow, a bug that Agave 4.4 repaired; the last was on 1 November. The public channel hears of it when a tenth of the blocks is missing and it goes on. The method: [`automation/skipped_slots.py`](automation/skipped_slots.py).
+`halts.json` of mainnet lists such times since 25 May 2026 under `skipped`, sixteen until 24 December. The worst was on 12 August: validators with 28.9% of the stake were dark together, and every fourth block was missing for half an hour. Nine of them are the beginning of an epoch in the first two weeks of Alpenglow, a bug that Agave 4.4 repaired; the last was on 1 November. The public channel hears of it when a tenth of the blocks is missing and it goes on. The method: [`automation/skipped_slots.py`](automation/skipped_slots.py).
 
 ### How old a figure may be
 

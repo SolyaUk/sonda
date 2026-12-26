@@ -12,7 +12,7 @@ the day around it: that morning it said 3.8%. What the last ten minutes were lik
 Tried on every minute from 25 May to 24 December 2026:
 
   - at 10% and more for seven minutes without a break: once, on 14 December. network_events.py tells the public channel then;
-  - at 5% and more: seventeen stretches. The worst was on 12 August, when validators with 28.9% of the stake were dark together:
+  - at 5% and more: sixteen stretches. The worst was on 12 August, when validators with 28.9% of the stake were dark together:
     every fourth block was missing for half an hour. SONDA itself was off the network in these 32 minutes, so only their average is
     known, from the last look before and the first one after ("blind_min"), and nobody could have been told. Nine of them are the beginning of an epoch in the two weeks after Alpenglow was switched
     on: Agave and its forks skipped most of the blocks of their first turn, a bug that was repaired in 4.4. The last was on
