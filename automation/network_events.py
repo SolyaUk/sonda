@@ -273,17 +273,18 @@ def places(memory, ts, rows, cluster=MAINNET):
 
 
 def leaving(memory, ts, rows, operators):
-    """rows: {identity: (provider, per cent of stake)} of everybody who votes and has a place, operators: departures.Operators, or None"""
+    """rows: {identity: (provider, per cent of stake, address)} of everybody who votes and has a place, operators: departures.Operators, or None"""
     at, moves, running, out = memory.setdefault("at", {}), memory.setdefault("moves", []), memory.setdefault("open", {}), []
-    for who, (provider, share) in rows.items():
-        if at.get(who) not in (None, provider):
-            moves.append([ts, who, at[who], provider, share])
-        at[who] = provider
+    for who, (provider, share, address) in rows.items():
+        was, before = at.get(who) or (provider, address)
+        if was != provider and before != address:                      # the same address with another name: a database has changed its mind
+            moves.append([ts, who, was, provider, share])
+        at[who] = [provider, address]
     for who in [w for w in at if w not in rows and ts - memory.setdefault("seen", {}).get(w, ts) > DAY]:
         del at[who]
     memory["seen"] = {who: memory.get("seen", {}).get(who, ts) for who in at if who not in rows}         # who is off keeps the place for a day
     moves[:] = [m for m in moves if m[0] >= ts - departures.HOUR]
-    there = lambda provider: [share for p, share in rows.values() if p == provider]
+    there = lambda provider: [share for p, share, _ in rows.values() if p == provider]
 
     def ways(places):
         return esc(both([f"{p} {n}" for p, n in Counter(places).most_common()], 5))
@@ -294,7 +295,7 @@ def leaving(memory, ts, rows, operators):
                 event["gone"][who], event["last"] = [new, share], ts
         if ts - event["last"] > departures.QUIET_S or ts - event["noticed"] > departures.LONGEST_S:
             del running[provider]
-            away = {who: to for who, to in event["gone"].items() if at.get(who, to[0]) != provider}
+            away = {who: to for who, to in event["gone"].items() if at.get(who, to)[0] != provider}
             page = link("All about this provider", "/datacenter/", provider=slug(provider), cluster=MAINNET)
             if 2 * len(away) < len(event["gone"]):
                 out.append(f"🟢 *{esc(provider)}: most of the validators that left are back*\n\n{len(event['gone'])} had gone since {clock(event['start'])}, {len(away)} of them are still elsewhere.\n\n{page}")
@@ -606,7 +607,7 @@ class NetworkEvents:
         if validators and chain.get("status") in ("live", "degraded") and not chain.get("snapshot_rpc_stale"):
             if cluster == MAINNET:
                 ask("places", lambda: places(own("places"), ts, {r["vote_account"]: (bool(r.get("delinquent")), home(r), r.get("stake_percentage") or 0, r.get("version")) for r in validators}))
-                ask("leaving", lambda: leaving(own("leaving"), ts, {r["identity_pubkey"]: (home(r)[0], r.get("stake_percentage") or 0)
+                ask("leaving", lambda: leaving(own("leaving"), ts, {r["identity_pubkey"]: (home(r)[0], r.get("stake_percentage") or 0, r.get("ip_address"))
                                                                    for r in validators if home(r) and r.get("identity_pubkey") and not r.get("delinquent")}, self.operators()))
                 rate, done = (metrics.get("cluster_health") or {}).get("average_stake_weighted_skip_rate"), snapshot.get("epoch_completed_percent")
                 if rate is not None and done is not None:

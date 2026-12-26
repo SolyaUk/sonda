@@ -76,7 +76,7 @@ def test_the_channel_hears_of_it_twice():
         for m, who, _, new, *_ in FLIGHT:
             if m <= minute:
                 home[who] = new
-        told += [(minute, text) for text in network_events.leaving(memory, T + 60 * minute, {w: (p, 0.6) for w, p in home.items()}, None)]
+        told += [(minute, text) for text in network_events.leaving(memory, T + 60 * minute, {w: (p, 0.6, p) for w, p in home.items()}, None)]
     (begun, first), (over, second) = told
     assert begun == 20 and "Validators are leaving Old" in first and "5 of them with 3.0% of all stake" in first and "East 3 and West 2" in first and "not why" in first
     assert over > 6 * 60 and "Old: 5 validators have left" in second and "3 validators with 1.8% are still there" in second
@@ -87,11 +87,22 @@ def test_the_channel_hears_when_they_come_back():
     for minute in range(0, 14 * 60, 5):
         for m, who, _, new, *_ in FLIGHT:
             home[who] = new if m <= minute < 120 else "Old"
-        told += network_events.leaving(memory, T + 60 * minute, {w: (p, 0.6) for w, p in home.items()}, None)
+        told += network_events.leaving(memory, T + 60 * minute, {w: (p, 0.6, p) for w, p in home.items()}, None)
     assert len(told) == 2 and "most of the validators that left are back" in told[1]
 
 
 def test_who_is_off_for_a_moment_has_not_left():
-    memory, home = {}, {w: ("Old", 0.6) for w in "abcdefgh"}
+    memory, home = {}, {w: ("Old", 0.6, w) for w in "abcdefgh"}
     network_events.leaving(memory, T, home, None)
     assert network_events.leaving(memory, T + 60, {}, None) == [] and network_events.leaving(memory, T + 120, home, None) == [] and not memory["moves"]
+
+
+def test_a_database_that_changes_its_mind_is_not_a_departure():
+    """Every address stays the same, and in the next minute five of them have another provider."""
+    memory, home = {}, {w: ("Old", 0.6, w) for w in "abcdefgh"}
+    network_events.leaving(memory, T, home, None)
+    renamed = {**home, **{w: (name, 0.6, w) for w, name in zip("abcde", ("East", "East", "West", "East", "West"))}}
+    assert network_events.leaving(memory, T + 60, renamed, None) == [] and not memory["moves"]
+    moved = {**renamed, **{w: (name, 0.6, f"new {w}") for w, name in zip("abcdefgh", ("North", "North", "Old", "North", "Old", "East", "West", "East"))}}
+    network_events.leaving(memory, T + 120, moved, None)
+    assert {(who, old, new) for _, who, old, new, _ in memory["moves"]} >= {("a", "East", "North"), ("f", "Old", "East")}                  # from where the database had it last
