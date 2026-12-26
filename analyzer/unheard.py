@@ -20,7 +20,11 @@ solved, 21 not. What is behind it is mostly the same: not a slow block now and t
 other at all, turn after turn, while both are fine with everybody else. Four of five missing votes belong to 45 such couples of
 servers.
 
-The proof does not depend on the method. Two servers of one operator in one data centre lost each other's votes, 2.5% and 0.9% of
+Who has it with one server has it with many: in nine couples of ten one of the two has the same trouble with three others or more. So
+the count of its partners says on which side to look, see partners().
+
+The proof does not depend on the method. Vortex (vx.tools) reads from the signatures in the blocks who is missing in them, and all 53
+pairs that this program has found in 95 minutes of epoch 1125 are in its list for that epoch. And two servers of one operator in one data centre lost each other's votes, 2.5% and 0.9% of
 all, which is just the share of the slots that the other one leads. By the vote rewards of every epoch since October both had lost
 as much whenever they stood together, and nothing in the two weeks in which one of them was in another city.
 
@@ -44,6 +48,7 @@ REGULAR = 0.5              # a pair that does not work: this share of the votes 
 CHANCE = 0.001             # and it cannot be chance
 SLOTS = 432000             # of an epoch
 NAMED = 10                 # so many of the others are named on one validator, those that cost most first
+MANY = 3                   # who has it with so many others is the common point of all these pairs
 AWAY = 5                   # a small leader does not lead in every epoch: a pair that is seen again after so many is the same trouble
 
 
@@ -210,6 +215,15 @@ def regular(way, missed):
     return sorted(out, key=lambda x: (-x[2], x[0], x[1]))
 
 
+def partners(pairs):
+    """{vote account: all with whom it has the trouble, in either direction}"""
+    out = {}
+    for u, v, *_ in pairs:
+        out.setdefault(u, set()).add(v)
+        out.setdefault(v, set()).add(u)
+    return out
+
+
 def of_epoch(ep, sizes, leads, begun=None):
     """report() for an epoch as vote_watch.py keeps it"""
     missed = {v: x["missed"] / x["seen"] for v, x in ep.get("validators", {}).items() if x["seen"]}
@@ -223,7 +237,7 @@ def remember(kept, epoch, figures, pairs):
     if not figures or (kept["epochs"] and epoch <= kept["epochs"][-1]):
         return kept
     n = len(kept["epochs"])
-    lines = {k: [*kept["lines"].get(k, [None] * n), figures.get(k)] for k in ("pairs", "couples", "validators", "leaders", "complete_pct", "left_out_pct", "unsolved_pct", "cost_sol", "turns")}
+    lines = {k: [*kept["lines"].get(k, [None] * n), figures.get(k)] for k in ("pairs", "couples", "hub_couples", "hubs", "validators", "leaders", "complete_pct", "left_out_pct", "unsolved_pct", "cost_sol", "turns")}
     rows, open_ = [list(row) for row in kept["pairs"]], {}
     for row in rows:
         if epoch - row[3] <= AWAY + 1:
@@ -257,32 +271,35 @@ def price(pair, sizes, leads):
 def report(way, missed, sizes, leads, begun=None):
     """({vote account: {"unheard", "leaves_out"}}, figures of the network, [the regular pairs]). way: see add(), missed: see regular(),
     sizes: lamports per vote or {}, leads: {vote account: share of the slots that it leads, which is its share of the stake}
-      unheard      {lost_pct, leaders, cost_sol, by: [{vote, lost, of, since_epoch, since_exact}]}: leaders that do not get its votes;
+      unheard      {lost_pct, leaders, cost_sol, partners, by: [{vote, lost, of, partners, since_epoch, since_exact}]}: leaders that do not get its votes;
                    lost_pct: of all its votes, cost_sol: what the voter does not get for them in an epoch. None when there is no such leader
-      leaves_out   {turns, pct, validators, cost_sol, whose: [the same]}: from the side of the leader; pct: of all votes by stake,
+      leaves_out   {turns, pct, validators, cost_sol, partners, whose: [the same]}: from the side of the leader; pct: of all votes by stake,
                    cost_sol: his own part of the reward. None when none of its turns has been looked at
+      partners     with how many servers it has this trouble, in either direction; in a row of by and whose: the same of the other one
     begun: of since(); without it nothing is said about when it began
-    A pair is one direction, the votes of one in the blocks of the other; couples in the figures counts every two servers once"""
+    A pair is one direction, the votes of one in the blocks of the other; couples in the figures counts every two servers once.
+    hubs: how many servers have it with MANY others or more, hub_couples: how many couples have such a one"""
     if not (way or {}).get("leaders"):
         return {}, None, []
     pairs, out, all_ = regular(way, missed), {}, sum(sizes.values())
-    by, whose = {}, {}
+    by, whose, others = {}, {}, partners(pairs)
+    couples, hubs = {frozenset(p[:2]) for p in pairs}, {x for x, all_of in others.items() if len(all_of) >= MANY}
     for u, v, lost, of in pairs:
         what = {"lost": lost, "of": of, **(dict(zip(("since_epoch", "since_exact"), begun(u, v))) if begun else {})}
-        by.setdefault(v, []).append((leads.get(u, 0) * min(1.0, lost / of), {"vote": u, **what}))
-        whose.setdefault(u, []).append((sizes.get(v, 0), {"vote": v, **what}))
+        by.setdefault(v, []).append((leads.get(u, 0) * min(1.0, lost / of), {"vote": u, "partners": len(others[u]), **what}))
+        whose.setdefault(u, []).append((sizes.get(v, 0), {"vote": v, "partners": len(others[v]), **what}))
     first = lambda rows: [x for _, x in sorted(rows, key=lambda r: (-r[0], r[1]["vote"]))[:NAMED]]
     sol = lambda share, lamports: round(share * SLOTS * lamports / 1e9, 3) if lamports else None
     for v, rows in by.items():
         share = sum(x for x, _ in rows)
-        out.setdefault(v, {})["unheard"] = {"lost_pct": round(100 * share, 3), "leaders": len(rows), "cost_sol": sol(share, sizes.get(v)), "by": first(rows)}
+        out.setdefault(v, {})["unheard"] = {"lost_pct": round(100 * share, 3), "leaders": len(rows), "cost_sol": sol(share, sizes.get(v)), "partners": len(others[v]), "by": first(rows)}
     for u, (turns, share, lacking, unsolved) in way["leaders"].items():
         mean = share / turns
         out.setdefault(u, {})["leaves_out"] = {"turns": turns, "pct": round(100 * mean, 3), "validators": len(whose.get(u, ())),
-                                               "cost_sol": sol(mean * leads.get(u, 0), all_), "whose": first(whose.get(u, ()))}
+                                               "cost_sol": sol(mean * leads.get(u, 0), all_), "partners": len(others.get(u, ())), "whose": first(whose.get(u, ()))}
     total = [sum(row[i] for row in way["leaders"].values()) for i in range(4)]
     costs = [r[k]["cost_sol"] for r in out.values() for k in ("unheard", "leaves_out") if (r.get(k) or {}).get("cost_sol")]
     return out, {"turns": total[0], "complete_pct": round(100 * (1 - total[2] / total[0]), 2), "left_out_pct": round(100 * total[1] / total[0], 4),
-                 "unsolved_pct": round(100 * total[3] / total[0], 2), "pairs": len(pairs), "couples": len({frozenset(p[:2]) for p in pairs}),
+                 "unsolved_pct": round(100 * total[3] / total[0], 2), "pairs": len(pairs), "couples": len(couples), "hub_couples": sum(bool(c & hubs) for c in couples), "hubs": len(hubs),
                  "validators": len(by), "leaders": len(whose),
                  "cost_sol": round(sum(costs), 2) if all_ else None}, pairs

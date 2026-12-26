@@ -95,9 +95,9 @@ def test_what_the_page_of_a_validator_gets():
     way = {"leaders": {"A": [52, 0.52, 52, 2], "B": [10, 0.0, 0, 0], "C": [100, 0.0, 0, 0]}, "pairs": {"A": {"B": [200, 50, 0], "C": [4, 1, 20]}, "C": {"B": [8, 2, 50]}}}
     rows, figures, pairs = unheard.report(way, {"B": 0.02, "C": 0.0001}, {"A": 500_000, "B": 100_000, "C": 400_000}, {"A": 0.5, "B": 0.1, "C": 0.4})
     assert pairs == [("A", "B", 200, 200)]                                                      # C lost one turn, and B two of 50 of C: chance
-    assert rows["B"]["unheard"] == {"lost_pct": 50.0, "leaders": 1, "cost_sol": 21.6, "by": [{"vote": "A", "lost": 200, "of": 200}]}
-    assert rows["A"]["leaves_out"] == {"turns": 52, "pct": 1.0, "validators": 1, "cost_sol": 2.16, "whose": [{"vote": "B", "lost": 200, "of": 200}]}
-    assert "unheard" not in rows["C"] and rows["C"]["leaves_out"]["pct"] == 0.0
+    assert rows["B"]["unheard"] == {"lost_pct": 50.0, "leaders": 1, "cost_sol": 21.6, "partners": 1, "by": [{"vote": "A", "partners": 1, "lost": 200, "of": 200}]}
+    assert rows["A"]["leaves_out"] == {"turns": 52, "pct": 1.0, "validators": 1, "cost_sol": 2.16, "partners": 1, "whose": [{"vote": "B", "partners": 1, "lost": 200, "of": 200}]}
+    assert "unheard" not in rows["C"] and rows["C"]["leaves_out"]["pct"] == 0.0 and rows["C"]["leaves_out"]["partners"] == 0
     assert (figures["turns"], figures["complete_pct"], figures["pairs"], figures["validators"], figures["leaders"]) == (162, 67.9, 1, 1, 1)
     assert unheard.report({}, {}, {}, {}) == ({}, None, [])
     assert unheard.price(pairs[0], {"B": 100_000}, {"A": 0.5}) == 43.2 == 2 * rows["B"]["unheard"]["cost_sol"] and unheard.price(pairs[0], {}, {"A": 0.5}) is None
@@ -108,6 +108,15 @@ def test_two_servers_that_do_not_hear_each_other_both_ways_are_one_couple():
     both_ways = {**one_way, "pairs": {**one_way["pairs"], "B": {"A": [120, 30, 0]}}}
     count = lambda way: [unheard.report(way, dict.fromkeys("ABC", 0.02), {}, dict.fromkeys("ABC", 0.3))[1][k] for k in ("pairs", "couples")]
     assert count(one_way) == [2, 2] and count(both_ways) == [3, 2]
+
+
+def test_the_common_point_of_many_pairs():
+    """D does not hear A, B and C, and C does not hear E: whoever has it with three or more is where to look."""
+    way = {"leaders": {x: [52, 0.5, 52, 0] for x in "ABCDE"}, "pairs": {"D": {x: [208, 52, 0] for x in "ABC"}, "E": {"C": [208, 52, 0]}, "A": {"D": [208, 52, 0]}}}
+    rows, figures, pairs = unheard.report(way, dict.fromkeys("ABCDE", 0.02), {}, dict.fromkeys("ABCDE", 0.2))
+    assert (figures["pairs"], figures["couples"], figures["hubs"], figures["hub_couples"]) == (5, 4, 1, 3)
+    assert {x: len(them) for x, them in unheard.partners(pairs).items()} == {"A": 1, "B": 1, "C": 2, "D": 3, "E": 1}
+    assert rows["A"]["unheard"]["partners"] == 1 and rows["A"]["unheard"]["by"][0]["partners"] == 3 and rows["D"]["leaves_out"]["partners"] == 3
 
 
 def test_since_when():
@@ -124,7 +133,7 @@ def test_since_when():
     assert unheard.since({}, 1126)("A", "B") == (1126, False)
     way = {"leaders": {"A": [52, 0.52, 52, 0], "B": [10, 0.0, 0, 0]}, "pairs": {"A": {"B": [208, 50, 0]}}}
     rows, _, _ = unheard.report(way, {"B": 0.02}, {"A": 500_000, "B": 100_000}, {"A": 0.5, "B": 0.1}, begun)
-    assert rows["B"]["unheard"]["by"] == [{"vote": "A", "lost": 208, "of": 208, "since_epoch": 1126, "since_exact": False}]
+    assert rows["B"]["unheard"]["by"] == [{"vote": "A", "partners": 1, "lost": 208, "of": 208, "since_epoch": 1126, "since_exact": False}]
 
 
 def test_the_file_of_all_epochs(tmp_path):

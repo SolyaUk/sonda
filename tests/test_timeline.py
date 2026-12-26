@@ -171,6 +171,21 @@ def test_servers_that_do_not_hear_each_other():
     for unknown in ([(1121, False)], [(1125, True)], [(1121, True), (1123, True)]):                 # it was so before we looked; it is new; each has its own day
         assert "do not hear each other. The" in since(*unknown)
 
+
+def test_on_which_side_to_look_when_servers_do_not_hear_each_other():
+    """Who has the trouble with many servers is the common point of all these pairs."""
+    def said(mine, *others, leaders=None, at="Example Host"):
+        rows = [{"vote": f"L{k}", "lost": 100, "of": 100, "partners": n} for k, n in enumerate(others)]
+        me = {"vote_account": "A", "votes": {"previous": {"epoch": 1125, "unheard": {"lost_pct": 1.5, "leaders": leaders or len(rows), "cost_sol": 1.0, "partners": mine, "by": rows}}}}
+        there = [{"vote_account": x["vote"], "name": f"Leader {k}", "geolocation": {"provider": at if k else "Example Host"}} for k, x in enumerate(rows)]
+        return timeline.warnings([me, *there], None, None)["A"]["unheard L0"].split("do not hear each other. ")[1]
+    assert said(1, 30) == "The other one has this with 29 more servers, so the reason is most likely over there"
+    assert said(12, 1, 2, 1, leaders=9, at="Another Host").startswith("It has this with 12 servers, so the reason is most likely on its own side: a firewall")
+    assert said(5, 7, 7, 6, 7, 5) == "All of them stand at Example Host, so the reason is most likely on the way between the two networks"
+    for unsure in ((1, 1), (2, 2, 1), (4, 9, 1, 1, 3)):
+        assert said(unsure[0], *unsure[1:], at="Another Host") == "The reason can be a firewall, the route between them or an old identity"
+
+
 def test_what_the_operator_should_know_today():
     ticket = {"paid": True, "epochs": 1, "of": 5, "topped_up": 0, "topped_up_now": False}
     metrics = {"upgrades": {"queue": [{"id": "G", "simds": ["0550"], "title": "a rule", "waits": True, "min": {"agave": "4.5.0"}}]}, "pools": {"pools": {"jito": {"next": {"scoring_epoch": 1130, "places": 250}}}}}

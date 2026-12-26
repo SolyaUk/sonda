@@ -28,6 +28,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
 import events_feed
+import unheard
 import upgrades
 from network_events import span
 
@@ -232,11 +233,22 @@ def of_the_way(r, names, homes):
         epoch, exact = at.pop() if len(at) == 1 else (None, None)
         return f" since epoch {epoch}" if exact and epoch < ep["epoch"] else ""
 
+    def where(mine, rows, n):
+        """On which side to look: who has the trouble with many is the common point. mine: with how many servers this one has it"""
+        at, busy = {homes.get(x["vote"]) for x in rows}, max(rows, key=lambda x: x.get("partners") or 0)
+        if mine >= unheard.MANY and n >= unheard.MANY and len(rows) == n and len(at) == 1 and None not in at:
+            return f"All of them stand at {next(iter(at))}, so the reason is most likely on the way between the two networks"
+        if mine >= unheard.MANY and mine > (busy.get("partners") or 0):
+            return f"It has this with {mine} servers, so the reason is most likely on its own side: a firewall, its provider, or an address that the others do not know yet"
+        if mine < unheard.MANY <= (busy.get("partners") or 0) and n == 1:
+            return f"The other one has this with {busy['partners'] - 1} more servers, so the reason is most likely over there"
+        return "The reason can be a firewall, the route between them or an old identity"
+
     worth = lambda sol: f", about {sol:.1f} SOL" if (sol or 0) >= 0.1 else ""
     lost, left = ep.get("unheard") or {}, ep.get("leaves_out") or {}
     if (lost.get("lost_pct") or 0) >= UNHEARD_PCT:
         out[f"unheard {lost['by'][0]['vote']}"] = (f"In epoch {ep['epoch']} its votes were missing in the blocks of {whom(lost['by'], lost['leaders'])}: {lost['lost_pct']:.1f}% of all its votes{worth(lost.get('cost_sol'))}. "
-                                                   f"These servers do not hear each other{began(lost['by'])}. The reason can be a firewall, the route between them or an old identity")
+                                                   f"These servers do not hear each other{began(lost['by'])}. {where(lost.get('partners') or 0, lost['by'], lost['leaders'])}")
     if left.get("validators") and (left.get("pct") or 0) >= UNHEARD_PCT:
         out[f"leaves out {left['whose'][0]['vote']}"] = (f"In epoch {ep['epoch']} the votes of {whom(left['whose'], left['validators'])} were missing in its own blocks: {left['pct']:.1f}% of all votes by stake. "
                                                          f"A leader is paid for every vote in its blocks{', so that costs' + worth(left.get('cost_sol'))[1:] if worth(left.get('cost_sol')) else ''}")

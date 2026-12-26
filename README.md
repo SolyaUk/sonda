@@ -324,6 +324,17 @@ Some pairs come in groups: five servers at one provider and five at another, in 
 
 `unheard` and `leaves_out` in `votes` of every validator with the epoch in which it began, all pairs in `current/<cluster>/unheard.json`, epoch by epoch in `epochs/<cluster>/unheard.json`, and a line in the feed of both. The method: [`analyzer/unheard.py`](analyzer/unheard.py).
 
+### What helps when two servers do not hear each other
+
+[Vortex](https://vx.tools) finds the same pairs in another way, from the signatures in every block, and has them for every epoch since Alpenglow began on 21 October 2026. All 53 that SONDA had found in 95 minutes from the credits of the leaders are in its list. We put this list, 62 epochs, next to the times at which servers were moved, started again or offline:
+
+- **In nine pairs of ten one of the two has the same trouble with three servers or more.** So their number says on which side to look: who is not heard by thirty others does not have thirty bad neighbours. SONDA says it to every operator: `partners` next to every pair.
+- **A restart does not help.** 150 times one of the two was started again at the same address, and 3 times the pair was gone within three hours, no more than at any other time. A switch to another server ended 21 of 100 pairs, where 9 would have ended anyway. In October it was different: one server did not hear 214 others, and on 30 October all of these pairs were gone when it was started again with a new release.
+- **What ended them.** Of 436 pairs since 30 October whose end is known to within an hour and a half, 177 were over as soon as a new epoch began, 167 when one of the two had been moved, started again or offline, and for 92 nothing is to be seen. Why a connection comes back with a new epoch we do not know.
+- Until 30 October there were 210 to 424 such pairs in every epoch, since then 12 to 189, and on 25 December 2026 91.
+
+Data: [Vortex (vx.tools)](https://vx.tools), CC BY 4.0. The counting is ours.
+
 ### What the way costs
 
 Under Alpenglow a leader may begin when validators with 60% of the stake have signed the block before its own, and three quarters of the stake stand in Europe. So the chain waits longer when its leader is far from there. How long, the chain can say itself: one block in 200 is asked in which second it was made, the schedule says who led the turns in between, and an epoch gives 2,160 such equations. Epochs 1123 and 1124, 24 to 26 December 2026, places compared on the same software:

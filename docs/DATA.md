@@ -204,20 +204,20 @@ Who misses votes is in `votes` of every validator, the epoch so far and, under `
 "votes": {
   "epoch": 1125, "admitted": true, "possible": 39120, "missed": 1002, "missed_own": 1002, "missed_own_pct": 2.561, "missed_sol": 0.6176, "finality_pct": 99.1, "outages": [],
   "unheard": {                                        // leaders that do not get its votes, null = none
-    "lost_pct": 2.516, "leaders": 1, "cost_sol": 6.701,         // of all its votes; what it is not paid for them in an epoch
-    "by": [{ "vote": "51JBzSTU...", "lost": 100, "of": 100, "since_epoch": 1121, "since_exact": true }]   // the ten that cost most
+    "lost_pct": 2.516, "leaders": 1, "cost_sol": 6.701, "partners": 1,      // of all its votes; what it is not paid for them in an epoch; with how many servers it has this trouble
+    "by": [{ "vote": "51JBzSTU...", "partners": 1, "lost": 100, "of": 100, "since_epoch": 1121, "since_exact": true }]   // the ten that cost most
   },
   "leaves_out": {                                     // whose votes are missing in its own blocks, null = none of its turns has been looked at
-    "turns": 6, "pct": 2.514, "validators": 1, "cost_sol": 6.701,
-    "whose": [{ "vote": "51JBzSTU...", "lost": 24, "of": 24, "since_epoch": 1121, "since_exact": true }]
+    "turns": 6, "pct": 2.514, "validators": 1, "cost_sol": 6.701, "partners": 1,
+    "whose": [{ "vote": "51JBzSTU...", "partners": 1, "lost": 24, "of": 24, "since_epoch": 1121, "since_exact": true }]
   },
   "previous": null
 }
 ```
 
-The figures of the cluster are in `metrics.votes.now.on_the_way`, all pairs in `current/<cluster>/unheard.json`, one row for each in the order of `fields` (`leader, validator, lost, of, since_epoch, since_exact, cost_sol`), the most expensive first, for the epoch so far (`now`) and the one before it (`previous`). A pair is in it when at least half of the votes were lost since the first loss, in two turns or more, and chance can be ruled out. A row is one direction, the votes of one server in the blocks of the other; `couples` counts every two servers once, `pairs` the rows. `since_epoch` is the epoch in which it began; `since_exact: false` means that it was so already when the record began. `cost_sol` is what the two of them are not paid for it in an epoch, half of it the voter and half the leader.
+The figures of the cluster are in `metrics.votes.now.on_the_way`, all pairs in `current/<cluster>/unheard.json`, one row for each in the order of `fields` (`leader, validator, lost, of, since_epoch, since_exact, cost_sol`), the most expensive first, for the epoch so far (`now`) and the one before it (`previous`). A pair is in it when at least half of the votes were lost since the first loss, in two turns or more, and chance can be ruled out. A row is one direction, the votes of one server in the blocks of the other; `couples` counts every two servers once, `pairs` the rows. `hubs` is the number of servers that have this trouble with three others or more, `hub_couples` in how many couples there is such a one: that is the side on which to look. `partners` on a validator says with how many servers it has it, in either direction, and in a row of `by` and `whose` the same of the other one. `since_epoch` is the epoch in which it began; `since_exact: false` means that it was so already when the record began. `cost_sol` is what the two of them are not paid for it in an epoch, half of it the voter and half the leader.
 
-How that has changed from epoch to epoch is in `epochs/<cluster>/unheard.json`: under `lines` the pairs, couples, validators and leaders, the share of complete turns and of votes left out, and the cost, one value for each of `epochs`; under `pairs` every pair with the first and the last epoch in which it was seen and the number of epochs (`fields`). A pair that has not been seen for more than five epochs begins anew when it comes back.
+How that has changed from epoch to epoch is in `epochs/<cluster>/unheard.json`: under `lines` the pairs, couples, hubs, validators and leaders, the share of complete turns and of votes left out, and the cost, one value for each of `epochs`; under `pairs` every pair with the first and the last epoch in which it was seen and the number of epochs (`fields`). A pair that has not been seen for more than five epochs begins anew when it comes back.
 
 What the operator of a validator should know today is in `current/<cluster>/todo.json`, the most urgent first. Who is not in it has nothing to do:
 
