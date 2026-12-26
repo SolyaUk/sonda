@@ -90,6 +90,7 @@ import json
 import logging
 import os
 import sqlite3
+import statistics
 import subprocess
 import sys
 import time
@@ -138,6 +139,7 @@ TOGETHER = 180         # seconds between two validators that go dark together, a
 SAME_EVENT = 3600      # waves at one provider that are closer than this belong to one event
 CITY_MIN, CITY_PCT, PROVIDER_MIN = 3, 33, 7
 HALTS_SINCE = "2026-04-24"        # the first snapshot
+IN_A_ROW_S = 900                  # looks that follow one another: a minute apart on mainnet, five on testnet and devnet
 ALPENGLOW = {"mainnet-beta": 1064}           # from this epoch votes are paid in another way, see validator_series.py
 PLACES_DAYS, PLACES_MIN_DAYS = 90, 30      # steadiness of a place: over how long, and who has been there long enough to be asked
 FRANKFURT = 50.116, 8.684                  # center of the circles of half_km
@@ -576,6 +578,28 @@ def halts(cluster, data_dir):
     return {"since": HALTS_SINCE, "halts": sorted(past["halts"] + new, key=lambda h: -h["start"]), "genesis": sorted(past["genesis"], reverse=True)}
 
 
+def offline_days(conn, cluster, events):
+    """How much of the stake was offline at the worst moment of every day, in two looks in a row, for halts.json: {"typical_pct": at any
+    moment, "ordinary_day_pct": at the worst moment of the day in the middle, "days": [[day, share, when], ...]}.
+    events: of outages.json, for what has happened while SONDA itself was off the network"""
+    days, shares, then = {}, [], None
+    for ts, share in conn.execute("SELECT ts, delinquent_stake_pct FROM cluster_metrics WHERE cluster=? AND delinquent_stake_pct IS NOT NULL ORDER BY ts", (cluster,)):
+        at = datetime.fromisoformat(ts).timestamp()
+        shares.append(share)
+        if then and at - then[0] <= IN_A_ROW_S and min(share, then[1]) > days.get(ts[:10], (-1,))[0]:
+            days[ts[:10]] = (min(share, then[1]), round(then[0]))
+        then = (at, share)
+    for e in events:
+        e = e.get("chain") or e
+        day = f"{datetime.fromtimestamp(e['start'], timezone.utc):%Y-%m-%d}"
+        if day in days and e["stake_pct"] > days[day][0]:
+            days[day] = (e["stake_pct"], e["start"])
+    if not days:
+        return None
+    return {"typical_pct": round(statistics.median(shares), 2), "ordinary_day_pct": round(statistics.median(x for x, _ in days.values()), 2),
+            "days": [[day, round(x, 2), at] for day, (x, at) in sorted(days.items())]}
+
+
 def common_outages(cluster, up, seen=None):
     """outages.json: {"events": [...], "places": [...]}, see the top of this file. seen: {provider: {id: notice}} of provider_notices.py"""
     dark, staked = {}, [{v for v, r in rows.items() if r.stake} for rows in cluster.rows]
@@ -982,6 +1006,10 @@ def main():
     record, outages = cluster.record(up, chain), common_outages(cluster, up, seen)
     docs = {"trends.json": trends, "moves.json": moves, "record.json": record, "outages.json": outages,
             "halts.json": {"meta": cluster.meta(), **halts(args.cluster, paths["data_dir"])}}
+    try:
+        docs["halts.json"]["offline"] = offline_days(conn, args.cluster, outages["events"])
+    except Exception as e:
+        logger.warning(f"{args.cluster}: nothing about the stake that was offline: {type(e).__name__}: {e}")
     if args.cluster == "mainnet-beta":                            # without these two everything else is still published
         try:
             docs["halts.json"]["skipped"] = skipped_slots.explained(skipped_slots.of_database(conn, args.cluster), by_hand("halts_past.json")[args.cluster]["skipped"])

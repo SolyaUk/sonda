@@ -1,5 +1,9 @@
 """Mainnet that is alive and skips its blocks: how long and how many, from a share that counts since the beginning of the epoch."""
 
+import sqlite3
+from datetime import datetime, timezone
+
+import epochs
 import network_events
 import skipped_slots
 
@@ -82,3 +86,18 @@ def test_and_not_of_a_moment():
 def test_a_new_epoch_in_the_middle_of_it():
     out = told(rows((1500, 1620, 17.0)))
     assert len(out) == 2 and (out[1][0] - T) / 60 - 1620 <= 30                                   # one trouble, not two
+
+
+def test_how_much_stake_was_offline_at_the_worst_moment_of_a_day():
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE cluster_metrics (ts TEXT, cluster TEXT, delinquent_stake_pct REAL)")
+    look = lambda minute, share: conn.execute("INSERT INTO cluster_metrics VALUES (?, 'testnet', ?)", (datetime.fromtimestamp(T + 60 * minute, timezone.utc).isoformat(), share))
+    for minute in range(3 * 1440):                                       # from 02:40 UTC on 14 December, so a part of a fourth day as well
+        look(minute, {100: 9.0, 1500: 4.0, 1501: 3.5, 1502: 0.1}.get(minute, 0.1))
+    found = epochs.offline_days(conn, "testnet", [])
+    assert found["typical_pct"] == 0.1 and [d[0] for d in found["days"]] == ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17"]
+    assert found["days"][0][1] == 0.1                                    # one look only: a node that answered wrongly
+    assert found["days"][1][1:] == [3.5, T + 60 * 1500]
+    outage = {"start": T + 60 * 1510, "stake_pct": 13.3, "chain": {"start": T + 60 * 1505, "stake_pct": 28.9}}
+    assert epochs.offline_days(conn, "testnet", [outage])["days"][1] == ["2026-12-15", 28.9, T + 60 * 1505]          # what the chain knows and nobody saw
+    assert epochs.offline_days(conn, "devnet", []) is None

@@ -357,6 +357,8 @@ Every slot has a leader who should make a block, and on a normal day one or two 
 
 `halts.json` of mainnet lists such times since 25 May 2026 under `skipped`, sixteen until 24 December. The worst was on 12 August: validators with 28.9% of the stake were dark together, and every fourth block was missing for half an hour. Nine of them are the beginning of an epoch in the first two weeks of Alpenglow, a bug that Agave 4.4 repaired; the last was on 1 November. The public channel hears of it when a tenth of the blocks is missing and it goes on. The method: [`automation/skipped_slots.py`](automation/skipped_slots.py).
 
+How close has a cluster come to stopping? `offline` in the same file has the largest share of the stake that was offline at one moment of every day. On mainnet that is 0.9% on an ordinary day, 28.9% on 12 August, and 6.7% at most since Alpenglow, on the day of the change. It takes 20% to end finality in one round, and 40% to end finality.
+
 ### How old a figure may be
 
 An outside source can stop without an error: it keeps answering, with the figures of last month. One score did that for 59 epochs before anybody noticed. So every source is judged in every snapshot, by the epoch of its figures where it names one, otherwise by the last time that the value of any validator changed. `metrics.sources` in `network_summary.json` has the result:

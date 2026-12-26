@@ -8,6 +8,7 @@ New:
 
 - **What the operator of a validator should know today,** for all validators in one file, all day long: that it does not vote, money for the admission tickets that runs out, a rule that opens and that the software does not know, the program of the Foundation, votes that do not arrive, a place in a pool about to be lost, work of the provider. Until now this came into the feed of a validator once an epoch. `current/<cluster>/todo.json`
 - **Five years of Solana in a notebook.** On which continent the stake stands, whom the servers are rented from, how many validators are left, how close together they are, on how many programs they run, when they went dark together: five pictures and a list from the public tables, to run in the browser and to change. [`examples/where_solana_stands.ipynb`](examples/where_solana_stands.ipynb)
+- **How close a cluster has come to stopping.** The largest share of the stake that was offline at one moment, for every day since May 2026: 0.9% on an ordinary day of mainnet, and it takes 40% to end finality. `offline` in `epochs/<cluster>/halts.json`
 
 ## 26 December 2026 (3.28.0)
 

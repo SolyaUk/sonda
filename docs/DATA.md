@@ -462,10 +462,13 @@ Every endpoint is asked once a minute from one server: a TCP connection, an HTTP
 ```json
 // halts.json: when a cluster made no blocks; genesis = when it began again from the start
 { "since": "2026-04-24", "halts": [{ "start": 1788864900, "end": 1789398540, "minutes": 8894, "epoch": 1031, "offline_max_pct": 39.5, "seen_by": "blocks" }], "genesis": [],
-  "skipped": [{ "start": 1797229612, "minutes": 81, "max_pct": 18.7, "offline_pct": 3.6, "epoch": 1114, "epoch_minute": 217, "blind_min": null, "why": "A project wrote an AI model of 21 GB on the chain", "url": "https://..." }] }
+  "skipped": [{ "start": 1797229612, "minutes": 81, "max_pct": 18.7, "offline_pct": 3.6, "epoch": 1114, "epoch_minute": 217, "blind_min": null, "why": "A project wrote an AI model of 21 GB on the chain", "url": "https://..." }],
+  "offline": { "typical_pct": 0.05, "ordinary_day_pct": 0.86, "days": [["2026-05-25", 0.23, 1779717965]] } }
 ```
 
 `skipped` is there on mainnet only: times when at least 5% of the slots of ten minutes had no block. `max_pct` is the worst of these ten minutes, `epoch_minute` how long after the beginning of the epoch it began, `why` what others have written about it, or null. `blind_min`: for so many minutes SONDA could not look itself, and `max_pct` is the average of that time; null = it saw all of it.
+
+`offline` says how close a cluster has come to stopping: the largest share of the stake that did not vote at one moment (in two looks in a row) of every day since 25 May 2026, and when that was. `ordinary_day_pct` is that share on the day in the middle, `typical_pct` the share at any moment. Under Alpenglow 20% offline end finality in one round and 40% end finality itself; before, a third did. The share of 12 August on mainnet is counted from the vote credits, because SONDA was off the network as well.
 
 `seen_by`: `blocks` = the counters of the cluster stood still, `silence` = it did not answer, `parts` = it stopped more than once in that time, then `minutes` is the time without blocks. Mainnet has had none since we watch.
 
