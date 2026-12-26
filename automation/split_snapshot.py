@@ -159,13 +159,14 @@ def sfdp(validators, program, meta):
 
 
 def todo(validators, metrics, meta, data_dir):
-    """What the operator of a validator should know today: money for tickets, new rules, the program of the Foundation, votes that do
-    not arrive, a place in a pool, work of the provider. The same that comes into its feed once an epoch, see timeline.py."""
+    """What the operator of a validator should know today: it does not vote, money for tickets, new rules, the program of the Foundation,
+    votes that do not arrive, a place in a pool, work of the provider. All but the first come into its feed as well, once an epoch,
+    see timeline.py."""
     sys.path.append(str(Path(__file__).resolve().parent.parent / "analyzer"))
     import series_upload
     import timeline
     notices = series_upload.remembered(Path(data_dir) / "notices" / "notices.json").get("notices") or ()
-    found = timeline.to_do(timeline.of_today(validators, metrics, notices if meta["cluster"] == "mainnet-beta" else (), meta["timestamp"][:10]))
+    found = timeline.to_do({**timeline.of_today(validators, metrics, notices if meta["cluster"] == "mainnet-beta" else (), meta["timestamp"][:10]), **timeline.silent(validators)})
     kinds = Counter(kind for rows in found.values() for kind in {x["kind"] for x in rows})
     return {"meta": {**meta, "count": len(found)}, "kinds": dict(kinds.most_common()), "validators": found}
 

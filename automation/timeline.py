@@ -273,12 +273,29 @@ def of_today(records, metrics, notices, today):
     return warnings(records, metrics.get("upgrades"), (then["scoring_epoch"], then.get("places")) if then.get("scoring_epoch") else None, notices, today, metrics.get("sfdp"))
 
 
+def silent(records):
+    """{vote: {"offline": text}}: who does not vote right now, and since when"""
+    out = {}
+    for r in records:
+        if r.get("vote_account") and r.get("delinquent"):
+            votes, last = r.get("votes") or {}, (r.get("uptime") or {}).get("last_outage")
+            gaps, before = votes.get("outages"), (votes.get("previous") or {}).get("outages")
+            since = gaps[-1][0] if gaps else None
+            if since and before and since - before[-1][1] < 600:                         # it was silent already when this epoch began
+                since = before[-1][0]
+                if last and last[0] < since <= last[0] + last[1] * 60:                   # and even when the one before it did
+                    since = last[0]
+            when = datetime.fromtimestamp(since, timezone.utc) if since else None
+            out[r["vote_account"]] = {"offline": f"It has not voted since {in_words(when.isoformat())}, {when:%H:%M} UTC" if when else "It does not vote"}
+    return out
+
+
 # the first word of a key -> what it is about, the most urgent first
-ABOUT = {"ticket": "ticket", "gate": "upgrade", "notice": "provider", "program": "program", "unheard": "votes", "leaves": "votes", "jito": "pool", "work": "maintenance"}
+ABOUT = {"offline": "offline", "ticket": "ticket", "gate": "upgrade", "notice": "provider", "program": "program", "unheard": "votes", "leaves": "votes", "jito": "pool", "work": "maintenance"}
 
 
 def to_do(found):
-    """{vote: [{"kind", "text"}, ...]} of of_today(), the most urgent first, for todo.json"""
+    """{vote: [{"kind", "text"}, ...]} of of_today() and silent(), the most urgent first, for todo.json"""
     order = list(ABOUT)
     return {vote: [{"kind": ABOUT[key.split()[0]], "text": text} for key, text in sorted(texts.items(), key=lambda x: (order.index(x[0].split()[0]), x[0]))]
             for vote, texts in found.items() if texts}

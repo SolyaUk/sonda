@@ -177,5 +177,13 @@ def test_what_the_operator_should_know_today():
     found = timeline.to_do(timeline.of_today([a, b, {"vote_account": "C"}], metrics, [work], "2026-12-26"))
     assert set(found) == {"A", "B"} and [x["kind"] for x in found["A"]] == ["ticket", "upgrade", "pool"]          # what cannot wait comes first
     assert found["B"] == [{"kind": "maintenance", "text": "Example Host has announced work in Frankfurt am Main for 28 December, 22:00, to 29 December, 02:00 UTC: Core Switch"}]
+    began, out = 1798245554, {"vote_account": "D", "delinquent": True}                                # 26 December, 00:39 UTC: the beginning of the epoch
+    since = lambda now, before, last: timeline.to_do(timeline.silent([{**out, "votes": {"outages": now, "previous": {"outages": before}}, "uptime": {"last_outage": last}}]))["D"][0]
+    long = [began - 93000, began - 20, 400000]                                                       # all of the epoch before
+    assert since([[began + 600, began + 1200, 2000]], [], [began - 90000, 5]) == {"kind": "offline", "text": "It has not voted since 26 December, 00:49 UTC"}
+    assert since([[began, began + 1200, 5000]], [[began - 66480, began - 20, 300000]], [began - 66480, 1108])["text"] == "It has not voted since 25 December, 06:11 UTC"
+    assert since([[began, began + 1200, 5000]], [long], [began - 19 * 86400, 26640])["text"] == "It has not voted since 7 December, 00:39 UTC"        # half a day of it nobody watched
+    assert since([[began, began + 1200, 5000]], [long], [began - 9 * 86400, 5])["text"] == "It has not voted since 24 December, 22:49 UTC"             # that was another one
+    assert timeline.silent([out, {"vote_account": "E"}]) == {"D": {"offline": "It does not vote"}}
     keys = {key.split()[0] for texts in timeline.of_today([a, b], metrics, [work], "2026-12-26").values() for key in texts}
     assert keys <= set(timeline.ABOUT)                                                               # a new kind of warning needs its place in the list

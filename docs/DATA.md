@@ -219,13 +219,13 @@ What the operator of a validator should know today is in `current/<cluster>/todo
 
 ```json
 {
-  "meta": { "cluster": "mainnet-beta", "epoch": 1125, "timestamp": "2026-12-26T01:22:13.427436+00:00", "count": 212 },
-  "kinds": { "program": 105, "pool": 63, "votes": 41, "ticket": 3 },          // how many validators each kind concerns
+  "meta": { "cluster": "mainnet-beta", "epoch": 1125, "timestamp": "2026-12-26T01:22:13.427436+00:00", "count": 266 },
+  "kinds": { "program": 105, "pool": 63, "offline": 54, "votes": 41, "ticket": 3 },          // how many validators each kind concerns
   "validators": { "HwcVgFSg...": [{ "kind": "program", "text": "From epoch 1129, about 30 December, the delegation program of the Solana Foundation takes no Agave older than 4.5.2, and this validator runs 4.5.1" }] }
 }
 ```
 
-`kind` is one of `ticket` (the SOL for the admission tickets runs out), `upgrade` (a rule opens with the next epoch that the software does not know), `provider` (a trouble there on which its customers have to act), `program` (the delegation program of the Foundation), `votes` (servers that do not hear each other), `pool` (a place in the Jito pool), `maintenance` (work announced for its city).
+`kind` is one of `offline` (it does not vote right now, and since when), `ticket` (the SOL for the admission tickets runs out), `upgrade` (a rule opens with the next epoch that the software does not know), `provider` (a trouble there on which its customers have to act), `program` (the delegation program of the Foundation), `votes` (servers that do not hear each other), `pool` (a place in the Jito pool), `maintenance` (work announced for its city).
 
 What reaches the people who stake is in `rewards` of every validator and in `metrics.rewards` (mainnet):
 
