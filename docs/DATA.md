@@ -233,8 +233,10 @@ Who is in the delegation program of the Solana Foundation has `sfdp`, everybody 
   "votes_pct": 99.96,                // in the last settled epoch (metrics.sfdp.votes_epoch), 100 = the validator in the middle
   "votes_below": 0, "votes_of": 10,  // in how many of the last ten epochs it was under 95
   "votes_count": true,               // it has 25,000 SOL or more, so the rule about votes is for it
-  "testnet": { "seen": true, "client": "JitoBAM", "version": "4.5.1", "delinquent": false, "version_from_epoch": null, "version_needed": null }
-}                                    // its node on testnet, by the epochs of testnet; null when testnet could not be read
+  "testnet": { "seen": true, "client": "JitoBAM", "version": "4.5.1", "delinquent": false, "version_from_epoch": null, "version_needed": null },
+                                     // its node on testnet, by the epochs of testnet; null when testnet could not be read
+  "place": { "provider_pct": 0.92, "site_pct": 0.06, "over": null }
+}                                    // how much of all stake is at its provider and in its data centre; over: "provider" (25%) or "site" (15%)
 ```
 
 `pays` is the commission on the rewards of this epoch, of the next one and of the one after it, `from_epoch` the first epoch whose rewards pay `to_pct`: stake that is deactivated before it begins does not pay it.

@@ -126,6 +126,22 @@ def test_the_node_on_testnet():
     assert without["testnet"] is None and rows["m2"]["testnet"] is None                             # the releases of testnet are not known
 
 
+def test_where_too_much_stake_stands():
+    big, dense, rare = ("Big Host", "DE", "Frankfurt am Main"), ("Dense Host", "NL", "Amsterdam"), ("Rare Host", "KE", "Nairobi")
+    places = [(big, 15.0), (("Big Host", "US", "Ashburn"), 10.0), (dense, 15.5), (rare, 1.0), (None, 40.0)]
+    people = [{**person("a"), "place": big}, {**person("b"), "place": dense}, {**person("c"), "place": rare}, person("d")]
+    metrics, rows = program.report(VERSIONS, 1125, people, "2026-12-26", BEGINS.get, None, None, places)
+    assert rows["a"]["place"] == {"provider_pct": 25.0, "site_pct": 15.0, "over": "provider"}              # less than 25%, so 25% is too much
+    assert rows["b"]["place"] == {"provider_pct": 15.5, "site_pct": 15.5, "over": "site"} and rows["c"]["place"]["over"] is None and rows["d"]["place"] is None
+    assert metrics["places"]["providers"][0] == {"provider": "Big Host", "stake_pct": 25.0, "participants": 1, "over": True}
+    assert metrics["places"]["sites"][0] == {"provider": "Dense Host", "country_code": "NL", "city": "Amsterdam", "stake_pct": 15.5, "participants": 1, "over": True}
+    assert not any(r["fails"] for r in rows.values())                                                   # the counting is ours, so it is a hint and no verdict
+    record = lambda v, host: {"vote_account": v, "client_type": "Agave", "version": "4.5.2", "geolocation": {"provider": host}, "sfdp": rows[v]}
+    said = timeline.warnings([record("a", "Big Host"), record("b", "Dense Host"), record("c", "Rare Host")], None, None, program=metrics)
+    assert said["a"] == {"program provider Big Host": "Big Host has 25% of all stake by the count of SONDA, and the delegation program of the Solana Foundation asks for a provider with less than 25%"}
+    assert "15.5% of all stake" in said["b"]["program site Dense Host"] and "c" not in said
+
+
 def test_the_calendar_and_the_channel():
     metrics, _ = report([person("later", "4.5.1"), person("ready")])
     entries = calendar_feed.from_program(metrics, date(2026, 12, 26))

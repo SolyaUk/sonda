@@ -199,7 +199,8 @@ Half of the validators get stake from the Solana Foundation, and its [delegation
 | Commission | At most 5% on inflation rewards and 10% on MEV |
 | Votes, from 4 January 2027 | At least 95% of the validator in the middle, for everybody with 25,000 SOL or more, epoch by epoch for the last ten |
 | The node on testnet, which has to pass in five of the last ten epochs there | Its release with the lowest one of testnet, and whether it votes, as it is now |
-| Metrics, places | Cannot be seen from outside, or not in the way in which the Foundation counts |
+| Less than 25% of all stake at the provider, not more than 15% in the data centre | Its own count of both, a data centre being what a provider has in one city. On 26 December TeraSwitch had 31% of all stake and one of the 331, and its data centre in Frankfurt 13.8% |
+| Metrics | Cannot be seen from outside |
 
 `sfdp` on every validator in the program, all of them in `current/mainnet-beta/sfdp.json`. Who is concerned finds it in the feed (`feeds/{vote account}.xml`) and in the calendar. The method: [`analyzer/delegation_program.py`](analyzer/delegation_program.py).
 

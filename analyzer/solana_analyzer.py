@@ -2403,7 +2403,6 @@ class SolanaNetworkAnalyzer:
         self._fetch_features()
         self._attach_upgrades()      # v3.21: upgrades.json, non-critical
         self._fetch_chain_vitals()  # v3.11, non-critical
-        self._attach_program()       # v3.28: the delegation program of the Foundation, non-critical
         # v3.10: BLS pubkeys on every cluster (VAT is active on mainnet and
         # testnet as well). Cached per vote account, see _fetch_bls_pubkeys.
         self._fetch_bls_pubkeys()
@@ -2418,6 +2417,7 @@ class SolanaNetworkAnalyzer:
         self._detect_co_hosted(); self._determine_version_status(); self._calculate_superminority()
         self._judge_validators()     # v3.16
         self._attach_stake_sources()  # v3.26, needs the places; non-critical
+        self._attach_program()       # v3.28: the delegation program of the Foundation, needs the places too; non-critical
         self._attach_since()         # v3.26: epochs/<cluster>/since.json, non-critical
         self._attach_commission_ahead()  # v3.27: epochs/<cluster>/rates.json, non-critical
         return True
@@ -4986,9 +4986,13 @@ class SolanaNetworkAnalyzer:
             recs = {r.vote_account: r for r in self.records if r.is_validator and r.vote_account and r.sfdp_state == "Approved"}
             if not recs or not versions:
                 return
+            def place(r):
+                g = self.geo_data.get(r.ip_address) if r.ip_address else None
+                return (g.provider or g.asn_name, g.country_code, g.metro or g.city) if g and g.country_code and g.country_code != "??" and (g.provider or g.asn_name) else None
+
             people = [{"vote": v, "client": r.client_type, "version": r.version, "commission": r.commission,
                        "mev": r.mev_commission / 100 if r.mev_commission is not None else None,
-                       "stake_sol": (r.activated_stake_lamports or 0) / LAMPORTS_PER_SOL, "stake_pct": r.stake_percentage, "testnet": r.testnet_pubkey} for v, r in recs.items()]
+                       "stake_sol": (r.activated_stake_lamports or 0) / LAMPORTS_PER_SOL, "stake_pct": r.stake_percentage, "testnet": r.testnet_pubkey, "place": place(r)} for v, r in recs.items()]
             now, pace, done = datetime.now(timezone.utc), self.chain.get("slot_time_ms_typical"), self.epoch_completed_percent
 
             def begins(epoch):
@@ -4998,7 +5002,8 @@ class SolanaNetworkAnalyzer:
                 return datetime.fromtimestamp(round((now.timestamp() + slots * pace / 1000) / 300) * 300, timezone.utc).isoformat(timespec="minutes")
 
             votes = (self.rewards_doc or {}).get("votes")
-            self.sfdp, mine = delegation_program.report(versions, self.current_epoch, people, now.date().isoformat(), begins, votes, self._testnet_nodes(now))
+            self.sfdp, mine = delegation_program.report(versions, self.current_epoch, people, now.date().isoformat(), begins, votes, self._testnet_nodes(now),
+                                                             [(place(r), r.stake_percentage) for r in self.records if r.is_validator and r.stake_percentage])
             if self.sfdp:
                 self.sfdp["updated"] = self.upgrades_doc.get("generated")
             for vote, row in mine.items():

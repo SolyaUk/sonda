@@ -130,7 +130,8 @@ def jagpool(validators, pool, meta):
 # sfdp.json: one row per validator in the delegation program of the Solana Foundation, the largest stake first
 SFDP_FIELDS = ("vote", "identity", "name", "logo_v", "stake_sol", "client", "version", "fails", "version_from_epoch", "version_needed", "commission_pct",
                "mev_commission_pct", "votes_pct", "votes_below", "votes_of", "votes_count", "country_code", "city", "provider", "delinquent",
-               "testnet_client", "testnet_version", "testnet_version_from_epoch", "testnet_version_needed", "testnet_delinquent")
+               "testnet_client", "testnet_version", "testnet_version_from_epoch", "testnet_version_needed", "testnet_delinquent",
+               "provider_pct", "site_pct", "place_over")
 
 
 def sfdp(validators, program, meta):
@@ -138,7 +139,8 @@ def sfdp(validators, program, meta):
     first epoch for which its release is too old, version_needed: the one that is enough for all epochs known so far; votes_pct:
     its votes in votes_epoch against the validator in the middle, votes_below: in how many of the last votes_of epochs it was
     under the line, votes_count: its stake is large enough for the rule about votes; testnet_*: the
-    same of its node on testnet, null when it is not there."""
+    same of its node on testnet, null when it is not there; provider_pct and site_pct: of all stake, at its provider and in its data
+    centre, place_over: "provider" or "site" when that is more than the program takes."""
     table = {r["vote"]: r for r in (dict(zip(CARD_FIELDS, row)) for row in cards(validators, meta)["rows"])}
     rows = []
     for r in validators:
@@ -146,7 +148,8 @@ def sfdp(validators, program, meta):
         if not p or r.get("vote_account") not in table:
             continue
         card = table[r["vote_account"]]
-        there = {f"testnet_{k}": v for k, v in (p.get("testnet") or {}).items()}
+        there, here = {f"testnet_{k}": v for k, v in (p.get("testnet") or {}).items()}, p.get("place") or {}
+        there.update(provider_pct=here.get("provider_pct"), site_pct=here.get("site_pct"), place_over=here.get("over"))
         rows.append([{**card, **p, **there, "client": r.get("client_type"), "version": r.get("version")}.get(field) for field in SFDP_FIELDS])
     rows.sort(key=lambda x: (-(x[4] or 0), x[0]))
     return {"meta": {**meta, "count": len(rows)}, "program": program, "fields": SFDP_FIELDS, "rows": rows} if rows else None

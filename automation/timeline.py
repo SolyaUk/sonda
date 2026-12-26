@@ -171,6 +171,11 @@ def of_providers(records, notices, today):
     return out
 
 
+def home(r):
+    g = r.get("geolocation") or {}
+    return g.get("provider") or g.get("asn_name")
+
+
 def of_program(r, metrics):
     """{key: text}: what costs a validator the stake of the Foundation, once for every release and every epoch. metrics: metrics.sfdp"""
     p, out = r.get("sfdp") or {}, {}
@@ -188,6 +193,11 @@ def of_program(r, metrics):
     if "votes" in (p.get("fails") or ()):
         out[f"program votes {metrics.get('votes_epoch')}"] = (f"In epoch {metrics.get('votes_epoch')} it had {p['votes_pct']:.0f}% of the votes of the validator in the middle. "
                                                              f"The delegation program of the Solana Foundation asks for {metrics['rules']['votes_pct']}%")
+    here, rules = p.get("place") or {}, metrics.get("rules") or {}
+    if here.get("over") == "provider":
+        out[f"program provider {home(r)}"] = f"{home(r)} has {here['provider_pct']:.0f}% of all stake by the count of SONDA, and the delegation program of the Solana Foundation asks for a provider with less than {rules['provider_pct']}%"
+    elif here.get("over"):
+        out[f"program site {home(r)}"] = f"The data centre of {home(r)} in its city has {here['site_pct']:.1f}% of all stake by the count of SONDA. The delegation program of the Solana Foundation accepts up to {rules['site_pct']}%: above that it takes its stake back, beginning with those who came last"
     t, there = p.get("testnet") or {}, metrics.get("testnet") or {}
     if there and t.get("version_from_epoch") is not None:
         name, need = side(t["client"], t["version"]), t.get("version_needed")

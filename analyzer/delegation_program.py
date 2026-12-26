@@ -16,7 +16,9 @@ What can be checked from outside:
                   4 January 2027 on. Under Alpenglow the votes of an epoch are seen in its rewards, the Foundation counts them so too
   testnet         everybody in the program runs a node on testnet as well, and it has to pass in five of the last ten epochs of
                   testnet. We see its release and whether it votes now, not how it stood in the epochs before
-What cannot: whether a node reports its metrics, and by which list the Foundation counts places.
+  place           less than 25% of all stake at its provider, and not more than 15% in its data centre. Here a data centre is what a
+                  provider has in one city, and the counting is ours: the Foundation may come to other shares near these lines
+What cannot: whether a node reports its metrics.
 
 upgrades.py reads the releases once an hour, see read(); the analyzer judges the validators, see report().
 """
@@ -33,7 +35,9 @@ AHEAD = 5                                            # so many epochs after the 
 COMMISSION_PCT, MEV_PCT = 5, 10
 VOTES_PCT, VOTES_FROM, VOTES_SOL = 95, "2027-01-04", 25000
 TESTNET_EPOCHS, TESTNET_OF = 5, 10                   # the node on testnet has to pass in so many of so many epochs
-NOT_CHECKED = ("metrics", "place")
+PROVIDER_PCT, SITE_PCT = 25, 15                        # the most stake at one provider and in one data centre
+LARGEST = 5                                            # so many of both are named
+NOT_CHECKED = ("metrics",)
 
 
 def number(text):
@@ -116,15 +120,42 @@ def on_testnet(testnet, keys):
             "passes": TESTNET_EPOCHS, "of": TESTNET_OF}, out
 
 
-def report(versions, epoch, people, today, begins=lambda epoch: None, votes=None, testnet=None):
+def shares(places):
+    """({provider: per cent of all stake}, {(provider, country code, city): the same}). places: [(place or None, per cent of all stake)] of all validators"""
+    provider, site = Counter(), Counter()
+    for place, pct in places:
+        if place:
+            provider[place[0]] += pct or 0
+            site[place] += pct or 0
+    return provider, site
+
+
+def of_places(provider, site, people):
+    """metrics.sfdp.places: the largest providers and data centres, and how many of the program are there."""
+    here, there = Counter(p["place"][0] for p in people if p.get("place")), Counter(p["place"] for p in people if p.get("place"))
+    return {"providers": [{"provider": name, "stake_pct": round(pct, 2), "participants": here[name], "over": pct >= PROVIDER_PCT} for name, pct in provider.most_common(LARGEST)],
+            "sites": [{"provider": s[0], "country_code": s[1], "city": s[2], "stake_pct": round(pct, 2), "participants": there[s], "over": pct > SITE_PCT} for s, pct in site.most_common(LARGEST)]}
+
+
+def near(place, provider, site):
+    """record.sfdp.place: how much of all stake is where this validator is, and which of the two lines that crosses."""
+    if place not in site:
+        return None
+    a, b = provider[place[0]], site[place]
+    return {"provider_pct": round(a, 2), "site_pct": round(b, 2), "over": "provider" if a >= PROVIDER_PCT else "site" if b > SITE_PCT else None}
+
+
+def report(versions, epoch, people, today, begins=lambda epoch: None, votes=None, testnet=None, places=()):
     """(metrics.sfdp, {vote: record.sfdp}) of the validators in the program.
-    versions: read() of this cluster, people: [{"vote", "client", "version", "commission", "mev", "stake_sol", "stake_pct", "testnet"}],
+    versions: read() of this cluster, people: [{"vote", "client", "version", "commission", "mev", "stake_sol", "stake_pct", "testnet",
+    "place": (provider, country code, city) or None}], places: see shares(), of all validators,
     today: ISO date, begins(epoch): when an epoch begins, as text, votes: {"to_epoch", "validators": {vote: [percent of the
     validator in the middle, epoch by epoch, the last one is to_epoch]}} or None, testnet: see on_testnet().
     version_from_epoch: the first epoch for which its release is too old, version_needed: the release that is enough for all epochs known."""
     plan, out = steps(versions or {}, epoch), {}
     fails, late = Counter(), Counter()
     there, nodes = on_testnet(testnet, {p["testnet"] for p in people if p.get("testnet")})
+    provider, site = shares(places)
     in_force = today >= VOTES_FROM
     for p in people:
         bad = []
@@ -146,16 +177,17 @@ def report(versions, epoch, people, today, begins=lambda epoch: None, votes=None
         fails.update(bad)
         out[p["vote"]] = {"fails": bad, "version_from_epoch": first, "version_needed": need,
                           "votes_pct": last, "votes_below": below if rows else None, "votes_of": len(rows) or None, "votes_count": counts,
-                          "testnet": nodes.get(p.get("testnet"))}
+                          "testnet": nodes.get(p.get("testnet")), "place": near(p.get("place"), provider, site)}
     if not out:
         return None, {}
     held = [r for r in out.values() if r["votes_pct"] is not None and r["votes_count"]]
     return {"validators": len(out), "stake_pct": round(sum(p.get("stake_pct") or 0 for p in people), 2),
             "versions": [{"epoch": e, "begins": begins(e) if e > epoch else None, "agave": need["agave"], "firedancer": need["firedancer"], "not_ready": late[e]} for e, need in plan],
-            "rules": {"commission_pct": COMMISSION_PCT, "mev_commission_pct": MEV_PCT, "votes_pct": VOTES_PCT, "votes_from": VOTES_FROM, "votes_from_sol": VOTES_SOL},
+            "rules": {"commission_pct": COMMISSION_PCT, "mev_commission_pct": MEV_PCT, "votes_pct": VOTES_PCT, "votes_from": VOTES_FROM, "votes_from_sol": VOTES_SOL,
+                      "provider_pct": PROVIDER_PCT, "site_pct": SITE_PCT},
             "fail": {k: fails[k] for k in ("version", "commission", "mev_commission", "votes")}, "fail_any": sum(bool(r["fails"]) for r in out.values()),
             "votes_epoch": (votes or {}).get("to_epoch"), "votes_below": sum(r["votes_pct"] < VOTES_PCT for r in held) if held else None,
-            "testnet": there, "not_checked": list(NOT_CHECKED), "url": RULES_URL}, out
+            "testnet": there, "places": of_places(provider, site, people) if site else None, "not_checked": list(NOT_CHECKED), "url": RULES_URL}, out
 
 
 def coming(metrics):
