@@ -14,6 +14,7 @@ Output structure (mirrors R2 bucket):
     jagpool.json           - mainnet: the validators of JagPool, where each of them stands and how we know that
     sfdp.json              - mainnet: the validators in the delegation program of the Foundation and which of its rules they miss
     unheard.json           - which leaders do not get whose votes, see unheard.py
+    todo.json              - what the operator of a validator should know today, see timeline.py
     stake_sources.json     - mainnet: where in the world the sources of stake put it; stays on the server
     rpc.json               — rpc nodes
     infrastructure.json    — jito-*/harmonic-*/solana-*/dz-device
@@ -26,6 +27,7 @@ Usage:
 import json
 import argparse
 import logging
+import sys
 from collections import Counter
 from pathlib import Path
 from datetime import datetime, timezone
@@ -156,6 +158,18 @@ def sfdp(validators, program, meta):
     return {"meta": {**meta, "count": len(rows)}, "program": program, "fields": SFDP_FIELDS, "rows": rows} if rows else None
 
 
+def todo(validators, metrics, meta, data_dir):
+    """What the operator of a validator should know today: money for tickets, new rules, the program of the Foundation, votes that do
+    not arrive, a place in a pool, work of the provider. The same that comes into its feed once an epoch, see timeline.py."""
+    sys.path.append(str(Path(__file__).resolve().parent.parent / "analyzer"))
+    import series_upload
+    import timeline
+    notices = series_upload.remembered(Path(data_dir) / "notices" / "notices.json").get("notices") or ()
+    found = timeline.to_do(timeline.of_today(validators, metrics, notices if meta["cluster"] == "mainnet-beta" else (), meta["timestamp"][:10]))
+    kinds = Counter(kind for rows in found.values() for kind in {x["kind"] for x in rows})
+    return {"meta": {**meta, "count": len(found)}, "kinds": dict(kinds.most_common()), "validators": found}
+
+
 def split_snapshot(snapshot_path: str, data_dir: str) -> dict:
     """
     Split a full snapshot into category files.
@@ -238,6 +252,10 @@ def split_snapshot(snapshot_path: str, data_dir: str) -> dict:
             files["sfdp.json"] = sfdp(validators, snap["metrics"]["sfdp"], {"cluster": cluster, "epoch": epoch, "timestamp": timestamp})
         except Exception as e:
             logger.warning(f"  sfdp.json was not made: {type(e).__name__}: {e}")
+    try:
+        files["todo.json"] = todo(validators, snap.get("metrics") or {}, {"cluster": cluster, "epoch": epoch, "timestamp": timestamp}, data_dir)
+    except Exception as e:
+        logger.warning(f"  todo.json was not made: {type(e).__name__}: {e}")
     files = {name: doc for name, doc in files.items() if doc}
 
     written = {}

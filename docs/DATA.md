@@ -9,6 +9,7 @@ Everything that SONDA counts is public at `https://data.sonda.network/`, without
 | Everything about every validator | [`current/mainnet-beta/validators.json`](https://data.sonda.network/current/mainnet-beta/validators.json), [its fields](#real-time-snapshot-solana_analyzerpy) |
 | The history in a spreadsheet or a notebook | [eleven tables](#tables-for-spreadsheets-and-notebooks) |
 | The history for a program | [`trends.json`, `past.json`, `past_2021.json`](#epochs-trends-moves-records-outages-endpoints-and-series) |
+| What the operator of each validator should know today | [`current/mainnet-beta/todo.json`](https://data.sonda.network/current/mainnet-beta/todo.json) |
 | What has happened to one validator | `epochs/mainnet-beta/timeline/{vote account}.json`, as a feed `feeds/{vote account}.xml` |
 | What is happening to the network | [`events.json`](https://data.sonda.network/events.json), as a feed [`events.xml`](https://data.sonda.network/events.xml) |
 | What comes next | [`calendar.json`](https://data.sonda.network/calendar.json), for a calendar [`calendar.ics`](https://data.sonda.network/calendar.ics) |
@@ -36,6 +37,7 @@ data.sonda.network/
 │   │   ├── cards.json               ~180 KB, a few fields of every validator, for previews and widgets
 │   │   ├── snapshots.json           ~5 to 40 KB, every ten minutes: how to join the cluster, who gives a snapshot
 │   │   ├── jito.json                ~115 KB, mainnet only: who keeps a place in the Jito pool, and the way in
+│   │   ├── todo.json                ~60 KB, what the operator of a validator should know today
 │   │   ├── unheard.json             ~20 KB, which leaders do not get whose votes
 │   │   ├── jagpool.json             ~25 KB, mainnet only: the validators of JagPool, where each stands and how that is known
 │   │   └── sfdp.json                ~70 KB, mainnet only: the validators in the delegation program of the Foundation, and which of its rules they miss
@@ -210,6 +212,18 @@ Who misses votes is in `votes` of every validator, the epoch so far and, under `
 ```
 
 The figures of the cluster are in `metrics.votes.now.on_the_way`, all pairs in `current/<cluster>/unheard.json`, one row for each in the order of `fields` (`leader, validator, lost, of`), for the epoch so far (`now`) and the one before it (`previous`). A pair is in it when at least half of the votes were lost since the first loss, in two turns or more, and chance can be ruled out. A row is one direction, the votes of one server in the blocks of the other; `couples` counts every two servers once, `pairs` the rows.
+
+What the operator of a validator should know today is in `current/<cluster>/todo.json`, the most urgent first. Who is not in it has nothing to do:
+
+```json
+{
+  "meta": { "cluster": "mainnet-beta", "epoch": 1125, "timestamp": "2026-12-26T01:22:13.427436+00:00", "count": 212 },
+  "kinds": { "program": 105, "pool": 63, "votes": 41, "ticket": 3 },          // how many validators each kind concerns
+  "validators": { "HwcVgFSg...": [{ "kind": "program", "text": "From epoch 1129, about 30 December, the delegation program of the Solana Foundation takes no Agave older than 4.5.2, and this validator runs 4.5.1" }] }
+}
+```
+
+`kind` is one of `ticket` (the SOL for the admission tickets runs out), `upgrade` (a rule opens with the next epoch that the software does not know), `provider` (a trouble there on which its customers have to act), `program` (the delegation program of the Foundation), `votes` (servers that do not hear each other), `pool` (a place in the Jito pool), `maintenance` (work announced for its city).
 
 What reaches the people who stake is in `rewards` of every validator and in `metrics.rewards` (mainnet):
 

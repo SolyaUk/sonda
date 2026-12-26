@@ -917,10 +917,8 @@ def told(conn, cluster, trends, moves, record, outages, data_dir, out):
         notes = {}
     try:
         now, metrics = json.loads((current / "validators.json").read_text()), json.loads((current / "network_summary.json").read_text())["metrics"]
-        jito = ((metrics.get("pools") or {}).get("pools") or {}).get("jito") or {}
-        scoring = ((jito.get("next") or {}).get("scoring_epoch"), (jito.get("next") or {}).get("places"))
         today, said = now["meta"]["timestamp"][:10], series_upload.remembered(Path(data_dir) / "notices" / "notices.json").get("notices") or ()
-        notes = timeline.noted(notes, today, now["meta"]["epoch"], timeline.warnings(now["records"], metrics.get("upgrades"), scoring if scoring[0] else None, said, today, metrics.get("sfdp")))
+        notes = timeline.noted(notes, today, now["meta"]["epoch"], timeline.of_today(now["records"], metrics, said, today))
         save(out / "timeline_notes.json", notes)
     except (OSError, ValueError, KeyError) as e:
         logger.warning(f"{cluster.cluster}: no new warnings in the timeline: {type(e).__name__}")

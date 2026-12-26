@@ -44,7 +44,7 @@ CURRENT_FILES = [
     "rpc.json",
     "infrastructure.json",
 ]
-WHEN_THERE = ["jito.json", "jagpool.json", "sfdp.json", "unheard.json"]       # not on every cluster, or not at once
+WHEN_THERE = ["jito.json", "jagpool.json", "sfdp.json", "unheard.json", "todo.json"]       # not on every cluster, or not at once
 
 
 def load_config(config_path: str) -> dict:

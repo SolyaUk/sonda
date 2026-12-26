@@ -165,3 +165,17 @@ def test_servers_that_do_not_hear_each_other():
     several = {**lost, "leaders": 2, "by": [{"vote": "X", "lost": 8, "of": 8}, {"vote": "Y", "lost": 8, "of": 8}]}
     there = [{"vote_account": v, "name": v, "geolocation": {"provider": "Example Host"}} for v in "XY"]
     assert "in the blocks of X and 1 other, all at Example Host: 2.5%" in timeline.warnings([record("A", "One", unheard=several), *there], None, None)["A"]["unheard X"]
+
+
+def test_what_the_operator_should_know_today():
+    ticket = {"paid": True, "epochs": 1, "of": 5, "topped_up": 0, "topped_up_now": False}
+    metrics = {"upgrades": {"queue": [{"id": "G", "simds": ["0550"], "title": "a rule", "waits": True, "min": {"agave": "4.5.0"}}]}, "pools": {"pools": {"jito": {"next": {"scoring_epoch": 1130, "places": 250}}}}}
+    a = {"vote_account": "A", "ticket": ticket, "upgrades": {"misses": ["G"]}, "client_type": "Agave", "version": "4.4.1", "pool_ranks": {"jito": {"in_set": True, "next": {"at_scoring": {"place": False, "rank": 301}}}}}
+    b = {"vote_account": "B", "version": "4.5.2", "client_type": "Agave", "geolocation": {"provider": "Example Host", "country_code": "DE", "city": "Frankfurt am Main"}}
+    work = {"id": "1", "provider": "Example Host", "kind": "maintenance", "state": "ahead", "part": "site", "title": "Core Switch", "cities": [{"country_code": "DE", "city": "Frankfurt am Main"}],
+            "from": "2026-12-28T22:00+00:00", "to": "2026-12-29T02:00+00:00"}
+    found = timeline.to_do(timeline.of_today([a, b, {"vote_account": "C"}], metrics, [work], "2026-12-26"))
+    assert set(found) == {"A", "B"} and [x["kind"] for x in found["A"]] == ["ticket", "upgrade", "pool"]          # what cannot wait comes first
+    assert found["B"] == [{"kind": "maintenance", "text": "Example Host has announced work in Frankfurt am Main for 28 December, 22:00, to 29 December, 02:00 UTC: Core Switch"}]
+    keys = {key.split()[0] for texts in timeline.of_today([a, b], metrics, [work], "2026-12-26").values() for key in texts}
+    assert keys <= set(timeline.ABOUT)                                                               # a new kind of warning needs its place in the list

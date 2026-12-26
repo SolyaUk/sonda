@@ -267,6 +267,23 @@ def warnings(records, queue, scoring, notices=(), today=None, program=None):
     return out
 
 
+def of_today(records, metrics, notices, today):
+    """warnings() from the files of a snapshot: records of validators.json, metrics of network_summary.json, notices of notices.json"""
+    then = (((metrics.get("pools") or {}).get("pools") or {}).get("jito") or {}).get("next") or {}
+    return warnings(records, metrics.get("upgrades"), (then["scoring_epoch"], then.get("places")) if then.get("scoring_epoch") else None, notices, today, metrics.get("sfdp"))
+
+
+# the first word of a key -> what it is about, the most urgent first
+ABOUT = {"ticket": "ticket", "gate": "upgrade", "notice": "provider", "program": "program", "unheard": "votes", "leaves": "votes", "jito": "pool", "work": "maintenance"}
+
+
+def to_do(found):
+    """{vote: [{"kind", "text"}, ...]} of of_today(), the most urgent first, for todo.json"""
+    order = list(ABOUT)
+    return {vote: [{"kind": ABOUT[key.split()[0]], "text": text} for key, text in sorted(texts.items(), key=lambda x: (order.index(x[0].split()[0]), x[0]))]
+            for vote, texts in found.items() if texts}
+
+
 def noted(notes, today, epoch, found):
     """Add the warnings of today to notes, {vote: [[date, epoch, key, text], ...]}, unless they have been given already."""
     for vote, texts in found.items():
