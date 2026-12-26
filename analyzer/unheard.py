@@ -18,6 +18,10 @@ First tried on 20 minutes of mainnet on 26 December 2026: 560 turns of four bloc
 solved, 3 not. What is behind it is nearly always the same: not a slow block now and then, but a pair of servers that do not
 hear each other at all, turn after turn, while both are fine with everybody else.
 
+The proof does not depend on the method. Two servers of one operator in one data centre lost each other's votes, 2.5% and 0.9% of
+all, which is just the share of the slots that the other one leads. By the vote rewards of every epoch since October both had lost
+as much whenever they stood together, and nothing in the two weeks in which one of them was in another city.
+
 Which blocks a sample has seen: with the newest final slot R the accounts are those after block R + 1.
 
 Pure functions, no network and no clock. vote_watch.py feeds them and keeps the count of the epoch, the analyzer makes
