@@ -100,6 +100,7 @@ def test_what_the_page_of_a_validator_gets():
     assert "unheard" not in rows["C"] and rows["C"]["leaves_out"]["pct"] == 0.0
     assert (figures["turns"], figures["complete_pct"], figures["pairs"], figures["validators"], figures["leaders"]) == (162, 67.9, 1, 1, 1)
     assert unheard.report({}, {}, {}, {}) == ({}, None, [])
+    assert unheard.price(pairs[0], {"B": 100_000}, {"A": 0.5}) == 43.2 == 2 * rows["B"]["unheard"]["cost_sol"] and unheard.price(pairs[0], {}, {"A": 0.5}) is None
 
 
 def test_two_servers_that_do_not_hear_each_other_both_ways_are_one_couple():

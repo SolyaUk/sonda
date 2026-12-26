@@ -248,6 +248,12 @@ def since(kept, epoch):
     return lambda u, v: (rows.get((u, v), epoch), rows.get((u, v), epoch) > first)
 
 
+def price(pair, sizes, leads):
+    """What a pair of regular() costs in an epoch, SOL: the voter and the leader lose the same. None when the size of a vote is not known"""
+    u, v, lost, of = pair[:4]
+    return round(2 * leads.get(u, 0) * min(1.0, lost / of) * SLOTS * sizes[v] / 1e9, 3) if sizes.get(v) else None
+
+
 def report(way, missed, sizes, leads, begun=None):
     """({vote account: {"unheard", "leaves_out"}}, figures of the network, [the regular pairs]). way: see add(), missed: see regular(),
     sizes: lamports per vote or {}, leads: {vote account: share of the slots that it leads, which is its share of the stake}

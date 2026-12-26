@@ -3840,10 +3840,10 @@ class SolanaNetworkAnalyzer:
         ep = self.votes_doc.get(which) or {}
         try:
             leads = {r.vote_account: r.stake_percentage / 100 for r in self.records if r.is_validator and r.vote_account and r.stake_percentage}
-            begun = unheard.since(self._pairs_of_epochs(), ep.get("epoch") or 0)
-            rows, figures, pairs = unheard.of_epoch(ep, self.votes_doc.get("lamports_per_vote") or {}, leads, begun)
+            sizes, begun = self.votes_doc.get("lamports_per_vote") or {}, unheard.since(self._pairs_of_epochs(), ep.get("epoch") or 0)
+            rows, figures, pairs = unheard.of_epoch(ep, sizes, leads, begun)
             if figures:
-                self.on_the_way[which] = figures, [[*p, *begun(*p[:2])] for p in pairs]
+                self.on_the_way[which] = figures, sorted(([*p, *begun(*p[:2]), unheard.price(p, sizes, leads)] for p in pairs), key=lambda p: -(p[-1] or 0))
             return rows
         except Exception as e:                    # the snapshot does not wait for it
             logger.warning(f"⚠️  Votes on the way, {which}: {type(e).__name__}: {e}")
@@ -6296,7 +6296,7 @@ class SolanaNetworkAnalyzer:
             except Exception as e:                       # a page of its own, the snapshot goes out without it
                 logger.warning(f"⚠️  Jito pool: {type(e).__name__}: {e}")
         if self.on_the_way:                       # v3.28: a file of its own
-            full["unheard"] = {"meta": {"cluster": self.cluster, "timestamp": self.run_timestamp}, "fields": ["leader", "validator", "lost", "of", "since_epoch", "since_exact"],
+            full["unheard"] = {"meta": {"cluster": self.cluster, "timestamp": self.run_timestamp}, "fields": ["leader", "validator", "lost", "of", "since_epoch", "since_exact", "cost_sol"],
                                **{k: {"epoch": self.votes_doc[k]["epoch"], **self.on_the_way[k][0], "pairs": self.on_the_way[k][1]} if k in self.on_the_way else None for k in ("now", "previous")}}
         if self.stake_sources_file:
             full["stake_sources"] = {"meta": {"cluster": self.cluster, "timestamp": self.run_timestamp}, **self.stake_sources_file}   # v3.26: a file of its own as well
