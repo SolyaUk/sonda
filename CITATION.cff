@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use SONDA in your work, please cite it. For figures from sonda.network or data.sonda.network add the day on which you took them."
+title: "SONDA: Solana Observatory for Network Decentralization Analysis"
+abstract: "Network analytics and infrastructure intelligence for Solana validators: where the stake stands and how concentrated it is since May 2021, proven locations of servers, outages, votes and rewards, on mainnet, testnet, devnet and the community cluster."
+type: software
+authors:
+  - name: "SONDA"
+    website: "https://sonda.network"
+url: "https://sonda.network"
+repository-code: "https://github.com/SolyaUk/sonda"
+version: 3.27.0
+date-released: 2026-12-26
+keywords:
+  - Solana
+  - validators
+  - decentralization
+  - network monitoring

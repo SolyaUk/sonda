@@ -1,0 +1,97 @@
+# Changelog
+
+What has changed for those who use SONDA, the newest first. File names are paths below `https://data.sonda.network/`, and [docs/DATA.md](docs/DATA.md) says what is in them. The number in brackets is the version of the analyzer, `analyzer_version` in every snapshot. The site has a [history of its own](https://github.com/SolyaUk/sonda-network/commits/main).
+
+## 26 December 2026 (3.27.0)
+
+New:
+
+- **The history begins in May 2021.** The stake by provider, country and continent and the number of validators for five and a half years, put together from three public records of that time and checked against the reports of the Solana Foundation. `epochs/mainnet-beta/past_2021.json`, [how](README.md#since-2021)
+- **The whole history as tables.** Eleven CSV files for spreadsheets and notebooks: the network, providers, countries, cities, clients, validators, their places and commissions, outages, halts, new rules. `datasets/`, [how to read them](docs/DATA.md#tables-for-spreadsheets-and-notebooks)
+- **What hosting providers announce.** The status pages of five providers with almost two thirds of the stake, once an hour: work ahead, incidents, which places and how many validators. `notices.json`, a calendar for each provider, a line in the feed of every validator that stands there
+- **When validators leave a provider in a hurry.** A rule that speaks up twice in seven months of records, on 12 August and on 7 December, and from now on in the public channel within a minute. `epochs/mainnet-beta/departures.json`
+- **When mainnet is alive and yet skips its blocks.** What the last ten minutes were like, not the average of the epoch. `skipped` in `epochs/mainnet-beta/halts.json`
+- **What the distance costs.** The length of a slot read from the clock of the chain, and how much longer a turn lasts when its leader is far from the stake: 2.7% of the time all together. `epochs/<cluster>/pace.json`
+- **What a move costs.** The vote rewards of every validator before and after each of its moves since May 2024, next to those that stayed: no difference, also after leaving Europe. `epochs/mainnet-beta/after_move.json`
+- **What followed.** The stake 30, 90 and 180 days after a move, a change of commission or a night offline, next to peers that did nothing. `epochs/mainnet-beta/what_followed.json`
+- **Who is still there** after 90, 180 and 365 days, by stake and by place. `epochs/mainnet-beta/survival.json`
+- **Does a validator pay for itself.** What an epoch brings to its operator, with the blocks, next to the price of the admission ticket. `earnings` on every validator, `epochs/mainnet-beta/earnings.json`
+- **What a block brings** in different places, compared on the same software. `epochs/mainnet-beta/block_income.json`
+- **A raise of the commission is shown before it counts.** Up to which epoch the old one is still paid (SIMD-0249). `commission_ahead`
+- **On how few decisions the stake hangs.** How much of it comes from the Solana Foundation, from pools and from all others, for each validator and for the network since May 2024. `stake_sources`
+- **Follow one validator.** Its history in one list since May 2024 and a feed, without an account: `epochs/mainnet-beta/timeline/{vote account}.json`, `feeds/{vote account}.xml`
+- **The week of the network.** Who came, left, moved or changed the commission, for the last seven days and for every week since April. `epochs/mainnet-beta/week.json`, `weeks/`
+- **What comes next, in your calendar.** Releases on every cluster, new rules, the scores of the Jito pool, the next epochs. `calendar.ics`
+- **The events of the public channel as a feed.** `events.xml`, `events.json`
+- Since when a validator has been in its place (`geolocation.since`); the share of every continent since May 2024; every node that gives a snapshot on mainnet, by name.
+- **Tests that anybody can run,** and a run on every push. [`tests/`](tests)
+
+Changed:
+
+- **The number of validators in the past counts who voted.** Before, accounts with a forgotten stake went in and out. 1 January 2026: 789 instead of 808.
+- 730 closed validators have been found on the chain, so the record since May 2024 is complete but for ten names in an epoch at most.
+- Suburbs belong to their city in the past as well, and more networks have their usual names.
+
+## 25 December 2026 (3.18.1 to 3.25.0)
+
+New:
+
+- **Where every validator stood since May 2024,** two years before our first snapshot: read from the chain and from the routing tables of the time. `epochs/mainnet-beta/past.json`, `past_stays.json`
+- **Every validator epoch by epoch:** stake, performance, commissions, places. `epochs/mainnet-beta/series/{vote account}.json`
+- **Every hosting provider epoch by epoch:** stake, who came and left, time offline. `epochs/<cluster>/providers/{name}.json`
+- **Common outages of places since December 2024,** next to what the providers wrote about them. `epochs/mainnet-beta/past_outages.json`, and the outage of 12 August counted from the chain: 88 validators with 28.9% of the stake
+- **Availability of public endpoints by day** since May 2026, and **halts of every cluster** since April. `endpoints.json`, `halts.json`
+- **Which new rules come next,** and how much of the stake has software for them; how fast mainnet took every release since May 2024. `metrics.upgrades`, `epochs/mainnet-beta/releases.json`
+- **The Jito pool before it is cut to 250 places:** who keeps a place at the next scoring, and the smallest change that gives one to the others. `current/mainnet-beta/jito.json`
+- **How to join a cluster today:** shred version, who gives a snapshot, which validators of the documentation are still there. `current/<cluster>/snapshots.json`
+- **What of the inflation rewards reaches the stakers** of every validator, and what that gives in a year. `rewards`
+- **Admission tickets of Alpenglow:** for how many epochs the SOL of a vote account will do. `ticket`
+- More proofs of a place where ping does not reach: proven neighbours, the names of the last routers, the lists of the providers. `geolocation.basis`
+- JagPool among the pool ranks, and its validators in a file of their own. A small file with every validator for previews and widgets. A picture for the link to every validator and provider.
+- [The public channel](https://t.me/sonda_network_events) says when something begins and when it is over, and once an epoch how mainnet is doing. Before, it reported every crossing of a threshold.
+
+Changed:
+
+- The commission on MEV comes from the chain, a day or two earlier than before.
+- SONDA works with RPC nodes of Agave 5.0, which have no account scans.
+- The list of DoubleZero multicast groups is alive again: 57 groups instead of 33.
+
+## 24 December 2026 (3.13 to 3.18)
+
+New:
+
+- **Voting under Alpenglow:** missed votes, outages and the share in finalization of every validator, and whose signatures finalize Solana, by country, provider and city. The lines at 20% and 40% of the stake.
+- **The post-quantum community cluster:** how many transactions carry ML-DSA signatures, how large they are, who sends them.
+- **Locations proven by ping** from independent networks. Dozens of servers stood in another city than all databases said, and are now in the right one.
+- **What a validator does for the network:** how much of the stake goes dark together with it, time offline, the record of its commission, five checks. Facts, without weights.
+- **Trends and moves for every epoch** since April 2026 and an archive of full snapshots. `epochs/`
+- **When validators of one provider went dark together,** and how steady every place is.
+- How fresh every outside source is; the figures of a source that has stopped are not published. `metrics.sources`
+- Logos of validators from our own storage.
+
+Changed:
+
+- xSHIN by its new algorithm, IBRL by its current method, Jito from the chain.
+- The server is updated with one command that rehearses on a copy first and goes back when something is wrong.
+
+## October 2026 (3.13)
+
+- Ranks and places of validators in the stake pools that choose by performance: Jito, xSHIN, SOL Strategies, JPool.
+- DoubleZero on testnet and on the community cluster; its figures say where they come from when the API does not answer.
+- The usual time of a slot, and the age of validators that have not voted yet.
+
+## September 2026 (3.10 to 3.13)
+
+- The age of a validator by JIP-25, from the chain.
+- Vote credits against the best validator and the latency of votes, on all clusters.
+- The state of a cluster judged by all RPC nodes, so that one stale node cannot report a halt.
+- Names of validator clients from the shared registry; networks and providers told apart; 55 more networks checked by hand.
+- BLS keys on all clusters.
+- A chain of reserve RPC nodes.
+
+## March to May 2026 (3.5 to 3.9)
+
+- March: the first version. Every node of the network with its place from several databases, Nakamoto coefficients and concentration by country, network, city and validator.
+- 24 April, epoch 961: the first of our own snapshots that the history is made of.
+- April: past places of validators from the Jito and SFDP programs.
+- May: testnet, devnet and the Alpenglow community cluster next to mainnet; a restart or a new genesis of a cluster is told apart from a normal epoch. The site [sonda.network](https://sonda.network).

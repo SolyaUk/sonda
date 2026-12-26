@@ -10,11 +10,12 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 - **Live dashboard:** [sonda.network](https://sonda.network)
-- **Public data:** [what the files are](#public-data-on-cloudflare-r2), for example [the numbers of mainnet](https://data.sonda.network/current/mainnet-beta/network_summary.json)
+- **Public data:** [what the files are](docs/DATA.md), for example [the numbers of mainnet](https://data.sonda.network/current/mainnet-beta/network_summary.json)
 - **Events as they happen:** [SONDA Network Events](https://t.me/sonda_network_events) in Telegram, and the same as a feed for readers, Slack and Discord: [Atom](https://data.sonda.network/events.xml), [JSON Feed](https://data.sonda.network/events.json)
 - **Follow one validator:** a feed for each of them, `https://data.sonda.network/feeds/{vote account}.xml`: moves, commissions, outages, software, whether the Foundation delegates to it, and warnings for its operator. No account, no bot
 - **What comes next, in your calendar:** [calendar.ics](https://data.sonda.network/calendar.ics) for Google Calendar, Apple Calendar or Outlook: when testnet, devnet and mainnet move to the next release, when its new rules begin to open, which rule opens with the next epoch, when the Jito pool counts its scores. One cluster only: `calendar/testnet.ics`, `calendar/devnet.ics`, `calendar/mainnet-beta.ics`; the next epochs of mainnet: `calendar/epochs.ics`; the work that a hosting provider has announced: `calendar/providers/teraswitch.ics` and [others](#what-the-providers-announce).
-- **The whole history as tables:** eleven CSV files for spreadsheets and notebooks: the network, its providers, countries, cities and clients epoch by epoch since 2021, where every validator stood, commissions, outages. [How to read them](#tables-for-spreadsheets-and-notebooks)
+- **The whole history as tables:** eleven CSV files for spreadsheets and notebooks: the network, its providers, countries, cities and clients epoch by epoch since 2021, where every validator stood, commissions, outages. [How to read them](docs/DATA.md#tables-for-spreadsheets-and-notebooks)
+- **What is new:** [CHANGELOG.md](CHANGELOG.md)
 - **Project Twitter:** [@SondaNetwork](https://x.com/SondaNetwork)
 
 > [!NOTE]
@@ -412,6 +413,9 @@ sonda/
 │   ├── network_events.py           What the public channel is told: when something begins and when it is over
 │   ├── events_feed.py              The same messages as Atom and JSON Feed
 │   ├── heartbeat.py                Signal for an outside watch that notices when SONDA is silent
+│   ├── diagnose_geo_cache.py       By hand: what the cache of locations holds and what it costs
+│   ├── test_features_rpc.py        By hand: feature gates read over RPC, next to what the CLI says
+│   ├── generate_dc_overrides_template.py  By hand: a draft for networks that dc_overrides.yaml does not know
 │   ├── update.sh                   One-command server update with rehearsal and rollback
 │   ├── config.example.yaml         Configuration template
 │   └── README.md                   Configuration and operation guide
@@ -421,11 +425,14 @@ sonda/
 │   ├── sonda-logrotate             Log rotation config
 │   └── README.md                   Installation and troubleshooting
 │
+├── docs/DATA.md                    Which public file has what, and what its fields mean
 ├── tests/                          What SONDA says, checked against small networks where the answer is known
 ├── requirements.txt                Python packages
 ├── .github/workflows/tests.yml     Runs the tests on every push
 ├── .githooks/pre-commit            Blocks accidental secret commits
 ├── .gitignore                      Protects config.yaml with real keys
+├── CHANGELOG.md                    What has changed for those who use SONDA
+├── CITATION.cff                    How to cite it
 ├── LICENSE                         MIT
 └── README.md                       This file
 ```
@@ -630,446 +637,9 @@ Detailed operational instructions: [`systemd/README.md`](systemd/README.md), [`a
 
 ## Output Format
 
-### Real-time snapshot (`solana_analyzer.py`)
+Everything the pipeline counts is public at `data.sonda.network`, without a key: JSON for programs, [tables for spreadsheets and notebooks](docs/DATA.md#tables-for-spreadsheets-and-notebooks), feeds and a calendar. **[docs/DATA.md](docs/DATA.md)** says which file has what, and what its fields mean.
 
-Structured JSON with predictable field schemas per node role.
-
-```json
-{
-  "timestamp": "2026-05-26T09:55:00.000000+00:00",
-  "cluster": "alpenglow-community",
-  "epoch": 30,
-  "slot": 1641261,
-  "epoch_completed_percent": 39.37,
-  "genesis_hash": "3QWCajStkp68qAAgCjofJ3BpCyYfPQFxSVZppkYrSpju",
-  "features": {
-    "total_count": 278,
-    "active_count": 278,
-    "pending_count": 0,
-    "pending": []
-  },
-  "record_counts": {
-    "validator": 82, "rpc": 4, "infrastructure-node": 2
-  },
-  "records": [
-    {
-      "identity_pubkey": "...",
-      "role": "validator",
-      "ip_address": "1.2.3.4",
-      "geolocation": {
-        "country_code": "US", "city": "Ashburn",
-        "asn": "AS24940", "asn_name": "HETZNER-AS",
-        "confidence": "high", "discrepancy": false
-      },
-      "version": "0.3.2",
-      "client_type": "Anza Alpenglow (1)",
-      "bls_pubkey": "7B34dCYCh9wkUUmBpxrbNNsuU1gxMjRgLBs6PhDCdzMbJeyUu2tgUPkw7zJLLdobuT",
-      "stake_percentage": 1.72,
-      "is_rakurai": null,
-      "dz_connected": false
-    }
-  ],
-  "metrics": {
-    "validators": {
-      "decentralization": {
-        "nakamoto": { "country": 3, "asn": 4, "city": 5, "validator": 9 },
-        "hhi": { "country": 1842, "asn": 1201 },
-        "gini": 0.847,
-        "shannon_entropy": { "country": 0.71, "asn": 0.68 }
-      }
-    }
-  }
-}
-```
-
-`genesis_hash`, `features`, `consensus` and the per-validator `bls_pubkey` are populated on every cluster.
-
-What is about to be switched on is in `metrics.upgrades`, on every cluster, and what a validator is missing in `upgrades` of its record:
-
-```json
-{
-  "queue": [{ "id": "3jcLEDNB...", "simds": ["0550"], "title": "Double disinflation rate", "next": "testnet", "waits": false,
-              "min": { "agave": "4.5.0", "firedancer": "26.12.1" }, "ready_stake_pct": 81.55, "ready_validators": 517, "unknown_stake_pct": 0.33 }],
-  "later": [], "opened": [], "identified_stake_pct": 99.54,
-  "floor": { "now": { "agave": "4.4.1", "firedancer": "26.10.6" }, "next": { "agave": null, "firedancer": null }, "below_validators": 1, "below_stake_pct": 0.03 },
-  "calendar": [{ "release": "5.0", "recommended": ["2027-01-25", null], "activations": ["2027-02-01", null] }]
-}
-
-"upgrades": { "ready": 7, "of": 10, "misses": ["CJytyQPp...", "3jcLEDNB...", "646WmqJe..."], "below_floor": false }
-```
-
-What reaches the people who stake is in `rewards` of every validator and in `metrics.rewards` (mainnet):
-
-```json
-"rewards": { "kept_pct": 94.9, "earned_pct": 99.89, "apy_pct": 4.86, "epochs": 30 }
-
-{ "from_epoch": 1093, "to_epoch": 1122, "epochs": 30, "epoch_days": 1.075, "possible_apy_pct": 5.13, "validators": 606, "median_kept_pct": 94.91,
-  "median_apy_pct": 4.86, "stake_kept_pct": 95.89, "keep_everything": { "validators": 61, "stake_pct": 23.63 } }
-```
-
-`earned_pct` is the share of the inflation rewards that the stake of the validator could have earned in the last 30 epochs, `kept_pct` what the commission of each epoch left of it, `apy_pct` what that gives in a year, added to the stake every epoch. Inflation only: MEV gave the stakers less than 0.1% a year in December 2026. All of it is read from the chain, and what the validators got adds up to 99.9% of what the network paid. Validators with a commission of 100% are private or pay their customers themselves, so they are counted apart in `keep_everything`. The method: `staker_rewards()` in [`automation/validator_series.py`](automation/validator_series.py).
-
-What an epoch brings to the operator is in `earnings` of the validator (averages in SOL) and in `metrics.earnings` (mainnet):
-
-```json
-"earnings": { "epochs": 10, "slots": 154.8, "commission_sol": 0.0, "blocks_sol": 1.858, "others_sol": 0.059, "tips_sol": 0.0, "net_sol": 1.117, "without_foundation_sol": 0.898 }
-
-{ "from_epoch": 1114, "to_epoch": 1123, "epochs": 10, "ticket_sol": 0.8, "validators": 646, "covered": 581, "covered_by_commission_alone": 291,
-  "not_covered": { "validators": 65, "stake_pct": 0.47 },
-  "at_other_prices": [{ "ticket_sol": 0.4, "covered": 611, "not_covered": 35, "not_covered_stake_pct": 0.07 }],
-  "foundation": { "validators": 337, "covered": 330, "covered_without": 221, "by_continent": { "AS": { "validators": 73, "covered": 72, "covered_without": 40 } } }, "per_100k_sol": { "blocks_sol": 1.242, "others_sol": 0.05, "tips_sol": 0.36, "inflation_sol": 14.78 },
-  "needed": [{ "commission_pct": 0, "stake_sol": 61900 }, { "commission_pct": 5, "stake_sol": 39400 }, { "commission_pct": 10, "stake_sol": 28900 }],
-  "by_stake": [{ "from_sol": 0, "to_sol": 25000, "validators": 47, "covered": 11, "median_income_sol": 0.13, "median_net_sol": -0.67 }] }
-```
-
-A change of the commission that does not count yet is in `commission_ahead` of the validator and in `metrics.commission_ahead` (mainnet):
-
-```json
-"commission_ahead": { "from_pct": 0, "to_pct": 95, "from_epoch": 1125, "pays": [0, 95, 95] }    // null for everybody else
-
-{ "epoch": 1124, "raises": { "validators": 2, "stake_pct": 0.41 }, "cuts": { "validators": 1, "stake_pct": 0.02 } }
-```
-
-`pays` is the commission on the rewards of this epoch, of the next one and of the one after it, `from_epoch` the first epoch whose rewards pay `to_pct`: stake that is deactivated before it begins does not pay it.
-
-In `metrics.upgrades`, `queue` is the official order, the gates that mainnet gets next come first; `next` is the cluster on which a gate is opened next, `waits` = it is on this chain already and opens with the next epoch. `later` has the gates that are in the code and in no queue yet. `calendar` gives the planned day and the day on which it happened.
-
-### Historical timeline (`solana_history.py`)
-
-Per-validator datacenter history from epoch 196 (2021) to present.
-
-```json
-{
-  "meta": {
-    "cluster": "mainnet-beta",
-    "fetched_at": "2026-03-27T12:26:40Z",
-    "sources": ["jito_kobe", "sfdp", "stakewiz"],
-    "total_validators": 788
-  },
-  "epoch_dates": { "500": "2023-02-15", "947": "2026-03-25" },
-  "validators": {
-    "HwcVgFSg...": {
-      "identity": "HwN6eoEe...",
-      "vote_account": "HwcVgFSg...",
-      "location_changes": [
-        {
-          "from_epoch": 231, "to_epoch": 499,
-          "ip": null,
-          "country_code": "CA", "city": "Beauharnois",
-          "asn": "AS16276", "asn_name": "OVH",
-          "source": "sfdp",
-          "dc_stake_percent": 1.79
-        },
-        {
-          "from_epoch": 500, "to_epoch": 804,
-          "ip": "15.235.13.5",
-          "country_code": "CA", "city": "Montreal",
-          "region": "Quebec", "latitude": 45.50, "longitude": -73.57,
-          "asn": "AS16276", "asn_name": "OVH", "isp": "Ovh Sas",
-          "source": "jito"
-        }
-      ]
-    }
-  }
-}
-```
-
-### Public data on Cloudflare R2
-
-The automation pipeline publishes split files to `data.sonda.network` on every cycle.
-
-```
-data.sonda.network/
-├── current/
-│   ├── mainnet-beta/
-│   │   ├── network_summary.json     ~100 KB (meta + metrics, no records)
-│   │   ├── validators.json          ~1.9 MB (~690 validators)
-│   │   ├── rpc.json                 ~130 KB
-│   │   ├── infrastructure.json      ~160 KB (DZ, BAM, Jito, Harmonic)
-│   │   ├── cards.json               ~180 KB, a few fields of every validator, for previews and widgets
-│   │   ├── snapshots.json           ~5 to 40 KB, every ten minutes: how to join the cluster, who gives a snapshot
-│   │   ├── jito.json                ~115 KB, mainnet only: who keeps a place in the Jito pool, and the way in
-│   │   └── jagpool.json             ~25 KB, mainnet only: the validators of JagPool, where each stands and how that is known
-│   ├── testnet/
-│   ├── devnet/
-│   └── alpenglow-community/
-├── history/
-│   ├── mainnet-beta/
-│   │   ├── _index.json
-│   │   └── {identity}.json          ~5 KB each, 787 files
-│   ├── testnet/                     761 files
-│   └── devnet/                      36 files (mostly empty)
-├── epochs/
-│   ├── mainnet-beta/
-│   │   ├── trends.json              ~200 KB, one number per epoch since April 2026
-│   │   ├── moves.json               ~350 KB, where every validator was and when it moved
-│   │   ├── past.json                ~580 KB, the same as trends.json from May 2024 to April 2026
-│   │   ├── past_2021.json           ~780 KB, the same from May 2021 to May 2024
-│   │   ├── past_stays.json          ~280 KB, where every validator was from May 2024 to April 2026
-│   │   ├── past_voted.json          ~135 KB, the epochs of that time in which every validator voted
-│   │   ├── record.json              ~400 KB, outages and changes of commission
-│   │   ├── releases.json            ~30 KB, mainnet only: how fast every release was taken, readiness for every feature gate
-│   │   ├── outages.json             ~50 KB, common outages of a provider, steadiness of every place
-│   │   ├── past_outages.json        ~60 KB, the same from December 2024 to May 2026, from vote credits (mainnet)
-│   │   ├── departures.json          ~5 KB, mainnet only: the hours in which validators left a provider in a hurry, minute by minute
-│   │   ├── stake_sources.json       ~20 KB, mainnet only: stake of the Foundation, of all pools together and of all others since May 2024
-│   │   ├── after_foundation.json    ~60 KB, mainnet only: what became of the validators that the Foundation has left
-│   │   ├── closed_accounts.json     Mainnet only: vote accounts that had stake once and are closed today, to complete the past
-│   │   ├── block_income.json        ~40 KB, mainnet only: what a leader slot brings, by place and by software
-│   │   ├── earnings.json            ~65 KB, mainnet only: what an epoch brings to every validator, next to the price of its ticket
-│   │   ├── after_move.json          ~15 KB, mainnet only: what validators earned before and after they moved, and those who stayed
-│   │   ├── after_move_cases.json    ~340 KB, mainnet only: every single move since May 2024
-│   │   ├── what_followed.json       ~10 KB, mainnet only: the stake 30, 90 and 180 days after a move, a change of commission or an outage
-│   │   ├── survival.json            ~40 KB, mainnet only: how many validators are still there after 90, 180 and 365 days, by stake and by place
-│   │   ├── week.json                ~20 KB, mainnet only: what has changed in the last seven days
-│   │   ├── weeks/{year}-W{nn}.json  The same for every week from Monday to Monday since 27 April 2026; index.json is the list
-│   │   ├── halts.json               Times when the cluster made no blocks, since April 2026, and when mainnet skipped many
-│   │   ├── pace.json                ~4 KB, mainnet and testnet: the time of a slot by epoch, and how much longer a turn lasts far from the stake
-│   │   ├── endpoints.json           ~35 KB, availability of public endpoints by day, and their outages
-│   │   ├── timeline/{vote}.json     ~3 KB, mainnet only: what has happened to a validator since May 2024, one line for each event
-│   │   ├── series/{vote}.json       ~10 KB, stake, performance, commissions and places of a validator since May 2024
-│   │   ├── providers/{slug}.json    ~10 KB, stake, validators, arrivals and time offline of a hosting provider since May 2024
-│   │   ├── index.json               List of the archived snapshots
-│   │   └── 5eykt4Us/epoch-N.json.gz Last full snapshot of epoch N
-│   ├── testnet/
-│   ├── devnet/
-│   └── alpenglow-community/
-├── events.xml, events.json          The last 100 messages of the public channel, as Atom and as JSON Feed
-├── feeds/{vote}.xml                 The last 30 events of a validator of mainnet as Atom
-├── datasets/*.csv                   The whole history as tables; index.json explains every column
-├── notices.json                    What hosting providers say on their status pages: now, ahead, the last 60 days
-├── calendar.ics, calendar.json      What comes next: releases, new rules, the scores of the Jito pool; also calendar/{cluster}.ics, calendar/epochs.ics, calendar/providers/{slug}.ics
-├── assets/
-│   ├── dc/AS<n>.png                 Logos of hosting providers
-│   └── validators/<vote>.png        Logos of validators, 96x96; index.json says what could not be loaded and why
-├── og/
-│   └── <cluster>/<vote>.jpg         The picture of a link to a validator, 1200x630; of a provider: providers/<slug>.jpg
-└── backups/
-    └── daily/timeseries-YYYY-MM-DD.db.gz  Nightly SQLite backups
-```
-
-### Tables for spreadsheets and notebooks
-
-Written once an epoch, one row for one fact, UTF-8. [`datasets/index.json`](https://data.sonda.network/datasets/index.json) has the title, the number of rows, the time span and the meaning of every column of every table.
-
-| Table | One row is | Since |
-|---|---|---|
-| [`network.csv`](https://data.sonda.network/datasets/network.csv) | an epoch: validators, stake, Nakamoto coefficients, shared fate, the centre of the stake | May 2021 |
-| [`providers.csv`](https://data.sonda.network/datasets/providers.csv) | a hosting provider in an epoch | May 2021 |
-| [`countries.csv`](https://data.sonda.network/datasets/countries.csv) | a country in an epoch | May 2021 |
-| [`cities.csv`](https://data.sonda.network/datasets/cities.csv) | a city in an epoch | May 2024 |
-| [`clients.csv`](https://data.sonda.network/datasets/clients.csv) | a validator client in an epoch | May 2024 |
-| [`validators.csv`](https://data.sonda.network/datasets/validators.csv) | a validator today: place, proof of the place, stake, commissions, votes, income | today |
-| [`validator_places.csv`](https://data.sonda.network/datasets/validator_places.csv) | a stay of a validator in one place | May 2024 |
-| [`commissions.csv`](https://data.sonda.network/datasets/commissions.csv) | a change of a commission | May 2024 |
-| [`outages.csv`](https://data.sonda.network/datasets/outages.csv) | validators at one provider that went dark together | December 2024 |
-| [`halts.csv`](https://data.sonda.network/datasets/halts.csv) | a time when a cluster made no blocks | mainnet: its launch in 2020, the others: April 2026 |
-| [`feature_gates.csv`](https://data.sonda.network/datasets/feature_gates.csv) | a new rule of the network, and how much of the stake was ready | May 2024 |
-
-```python
-import pandas as pd
-url = "https://data.sonda.network/datasets/providers.csv"
-providers = pd.read_csv(url, storage_options={"User-Agent": "pandas"})      # without a name the server answers 403
-providers.pivot(index="date", columns="provider", values="stake_pct")[["Amazon", "Hetzner", "TeraSwitch"]].plot()
-```
-
-In a spreadsheet: `=IMPORTDATA("https://data.sonda.network/datasets/network.csv")` in Google Sheets, or Data, From Web in Excel. Please name SONDA (https://sonda.network) as the source. The places contain [DB-IP](https://db-ip.com) Lite data, CC BY 4.0.
-
-### Epochs: trends, moves, records, outages, endpoints and series
-
-The files are written again at the start of every epoch. `epochs` and `dates` are the axis; every list next to them has one value per epoch.
-
-SONDA has snapshots of its own since epoch 961, 24 April 2026. `past.json` and `past_stays.json` have the form of `trends.json` and of `stays` in `moves.json` and end one epoch before, so the lists can be put one after the other. `lines.validators` counts whoever voted in that epoch: `past_voted.json` has them by name, `lines.unnamed` says how many more there were, at most ten: they have closed their vote account since, and nobody has found their address yet. `lines.covered_stake_pct` says how much of the stake is there without them, never less than 99.3%. `meta.unsure` names the epochs in which the Jito client said that it runs BAM whether it did or not; they have only the sum of both. How it was done and how right it is: [`automation/past_from_chain.py`](automation/past_from_chain.py). The location tables of the past are [DB-IP](https://db-ip.com) Lite, CC BY 4.0.
-
-`past_2021.json` has the same form for epochs 180 to 612, without clients. `lines.validators`, the figures by validator and the numbers of validators in `by` are null before epoch 220, when nobody counted them; epochs 186, 192 and 211 are missing. `lines.known_stake_pct` says for how much of the stake the place follows from an address, 6% in 2021 and 90% in 2024; for the rest it follows from what the name of the town meant for other validators. `meta.right_pct` says how often that is right: `known_later` for the first kind, `by_name` for the second.
-
-`lines.centre` is the middle of the stake, `[latitude, longitude]`: the point under which it would balance if every city were a weight on the globe, the way economists find the center of the world economy. `lines.half_km` is the radius of the circle around Frankfurt with half of the stake in it.
-
-`past_outages.json` begins with epoch 709, December 2024, because since then every minute without votes costs a validator vote credits that can be counted, and ends where our own record by the minute begins. An event needs at least three operators of a place that lost votes in the same epoch, at least half of all that stood there, and a chance of less than one in a million that this is a coincidence; with a notice of the provider about that day one in a thousand is enough. Nodes whose software always changes in the same epochs count as one operator, because somebody who restarts ten servers one after another is not an outage. With all places mixed up at random the method finds nothing. `minutes_of_votes` is the loss of the validator in the middle; at what time of the epoch it happened the credits do not tell. A place where fewer than three operators stood could not be judged, that is what `days` is for. The method: [`automation/past_outages.py`](automation/past_outages.py).
-
-```json
-// trends.json
-{
-  "epochs": [961, 962], "dates": ["2026-04-24", "2026-04-26"],
-  "lines": { "validators": [760, 757], "nakamoto_provider": [1, 1], "hhi_country": [1684, 1566], "dz_stake_pct": [51.13, 51.25],
-             "centre": [[63.21, 1.84], [63.14, 1.82]], "half_km": [409, 364] },
-  "by": { "provider": { "TeraSwitch": { "stake_pct": [34.65, 34.52], "validators": [120, 118] } }, "continent": { "EU": {} }, "country": {}, "city": {}, "client": {} }
-}
-
-// releases.json: the share of the Agave stake on this line or a later one; gates that were opened, and those that are still closed
-{
-  "releases": [{ "release": "4.5", "recommended": "2026-12-08", "from_epoch": 1102, "epochs": [1102, 1103], "dates": ["2026-12-02", "2026-12-03"],
-                 "stake_pct": [1.4, 5.2], "reached": { "20": "2026-12-04", "50": "2026-12-06", "95": "2026-12-09", "99": null }, "days_to_95": 1 }],
-  "opened": [{ "id": "B8JJXCy5...", "simds": ["0500"], "title": "Disable deployment of SBPF v0, v1 and v2 programs", "epoch": 1111, "date": "2026-12-11",
-               "ready_pct": 100.0, "unknown_stake_pct": 0.72 }],
-  "ready": { "epochs": [1125, 1126], "gates": { "3jcLEDNB...": [81.9, 84.3] } }
-}
-
-// moves.json
-{
-  "places": [{ "provider": "Edgevana", "country_code": "SG", "city": "Singapore", "lat": 1.3, "lon": 103.82 },
-             { "provider": "Amarutu", "country_code": "HK", "city": "Hong Kong", "lat": 22.37, "lon": 114.11 }],
-  "moves": [{ "epoch": 1045, "vote": "HwcVgFSg...", "identity": "...", "from": 0, "to": 1, "stake_pct": 0.032, "returns": false }],
-  "stays": { "HwcVgFSg...": [[977, 1044, 0], [1045, null, 1]] }
-}
-
-// record.json: the last 50 outages as [start, minutes], changes of commission as [epoch, from, to]
-{
-  "not_seen": [[1797638944, 701]],
-  "validators": { "HwcVgFSg...": { "uptime": {}, "outages": [], "commission_record": {}, "commission": [[639, 7, 0]], "mev_commission": [[640, 100, 5]] } }
-}
-
-// outages.json: validators of one provider that went dark together, and how steady every place is
-{
-  "events": [{ "start": 1786508365, "minutes": 3, "provider": "TeraSwitch", "validators": 38, "together": 35, "of": 96, "stake_pct": 13.28,
-               "cities": [{ "city": "Tokyo", "country_code": "JP", "validators": 9, "of": 11 }], "blind_before_min": 32, "votes": [],
-               "chain": { "epoch": 1015, "minutes": 31, "minutes_of_votes": 22, "validators": 88, "stake_pct": 28.86, "networks": [], "cities": [], "votes": [] },
-               "announced": { "title": "Internet Outage Event at Multiple Sites", "kind": "incident", "from": "2026-08-12T05:18+00:00", "to": "2026-08-12T18:29+00:00",
-                              "url": "https://www.teraswitchstatus.com/incidents/kwg2ffkjg5q1" } }],
-  "places": [{ "provider": "ServeTheWorld", "country_code": "NO", "city": "Oslo", "validators": 4, "stake_pct": 0.14, "shared_fate_pct": 0.16,
-               "watched": 6, "offline_90d_min": 0, "never_offline_90d": 5, "events": 0, "events_90d": 0, "before": { "days": 532, "events": 0, "minutes_of_votes": 0 },
-               "since_2024": { "days": 747, "events": 0 },
-               "validators_90d_ago": 3, "came_90d": 2, "left_90d": 1, "quit_90d": 0 }],
-  "status_pages": { "TeraSwitch": "https://www.teraswitchstatus.com/history" }
-}
-
-// past_outages.json, mainnet only: the same before SONDA watched the validators by the minute, from vote credits.
-// One event is one epoch, about two days, in which the validators of a place lost votes together
-{
-  "meta": { "from_epoch": 709, "to_epoch": 976, "from": "2024-12-09T00:39+00:00", "to": "2026-05-25T12:02+00:00", "status_pages": {} },
-  "events": [{ "epoch": 758, "from": "2025-03-17T23:58+00:00", "to": "2025-03-19T23:56+00:00", "provider": "Latitude.sh", "minutes_of_votes": 9.3,
-               "validators": 25, "of": 26, "stake_pct": 6.29,
-               "cities": [{ "city": "Frankfurt am Main", "country_code": "DE", "validators": 25, "of": 26, "minutes_of_votes": 9.3 }],
-               "announced": { "title": "Frankfurt - Core Layer Maintenance", "kind": "maintenance", "from": "2025-03-17T23:00+00:00", "to": "2025-03-18T05:00+00:00",
-                              "url": "https://status.latitude.sh/incidents/v27t45mwzf8f" }, "votes": [] }],
-  "places": [{ "provider": "Latitude.sh", "country_code": "US", "city": "Ashburn", "days": 532, "events": 4, "minutes_of_votes": 57 }]
-}
-```
-
-```json
-// endpoints.json: when the public endpoints did not answer
-{
-  "dates": ["2026-09-26", "2026-09-27"],
-  "endpoints": [{ "provider": "jito", "service": "bam", "region": "tyo", "since": "2026-06-01", "down_since": null,
-                  "up_30d_pct": 100, "up_90d_pct": 99.926, "up_pct": 98.676, "down_30d_min": 0, "down_90d_min": 95, "down_min": 3904,
-                  "outages_90d": 1, "days": [100, 100], "outages": [[1783125525, 3669], [1793972291, 95]] }]
-}
-```
-
-```json
-// stake_sources.json, mainnet only: how much of the stake the Foundation and all pools together gave, and where that of the Foundation stood
-{
-  "epochs": [1119, 1123], "dates": ["2026-12-18", "2026-12-23"], "stake_sol": [415980000, 416236728], "validators": [643, 642], "shared_fate_pct": [29.2, 29.3],
-  "foundation": { "stake_sol": [25900000, 25851766], "validators": [338, 337], "shared_fate_pct": [20.6, 20.5], "effect": [-1.19, -1.2],
-                  "more_than_half_of": [137, 136], "under_50k_without_it": [104, 105] },
-  "pools": { "stake_sol": [82100000, 82196489] }, "others": { "stake_sol": [307980000, 308188473] }
-}
-
-// after_foundation.json: the validators that the Foundation has left, and how many of them went on
-{
-  "fields": ["vote", "epoch", "own_sol", "foundation_sol", "stake_now_sol", "last_epoch"], "rows": [["<vote account>", 1101, 70000, 81000, 71500, 1123]],
-  "left": 900, "together": 300, "stayed": 600, "vote_now": 250, "median_stake_now_sol": 90000, "all": { "90d": { "of": 590, "vote_pct": 60.5 } },
-  "by_own_stake": [{ "own_from_sol": 50000, "own_to_sol": 100000, "validators": 120, "vote_now": 80, "365d": { "of": 90, "vote_pct": 71.1 } }]
-}
-```
-
-The figures in these two examples are made up. "Together" are validators that did not vote any more by the next record after the Foundation had left: which of the two came first cannot be told, so they are not part of the shares.
-
-```json
-// block_income.json, mainnet only: how much more or less a leader slot has brought than elsewhere with the same software, in percent, with the range of 95% certainty
-{ "meta": { "from_epoch": 1114, "to_epoch": 1123, "epochs": 10 },
-  "lines": { "epochs": [1122, 1123], "slots": [432044, 432032], "skipped_pct": [0.022, 0.151], "fees_sol": [0.013718, 0.011875], "tips_sol": [0.003893, 0.003], "others_sol": [0.000535, 0.000508] },
-  "continents": [{ "continent": "AS", "validators": 105, "slots": 437208, "slots_pct": 10.12, "skipped_pct": 0.08,
-                   "fees": { "pct": -4.1, "low": -9.4, "high": 1.3 }, "tips": { "pct": -11.5, "low": -22.7, "high": -0.3 }, "others": null, "all": { "pct": -6.5, "low": -12.2, "high": -0.8 } }],
-  "countries": [], "cities": [], "software": [] }                 // the same; software is compared on the same continent
-```
-
-```json
-// after_move.json, mainnet only: the change of performance_pct against the middle validator, ten epochs after a move minus ten before
-{
-  "moved": { "cases": 4138, "median": 0.0, "p10": -0.1, "p25": -0.025, "p75": 0.025, "p90": 0.11, "much_worse_pct": 4.0, "much_better_pct": 1.6 },
-  "stayed": { "cases": 17669, "median": 0.0, "p10": -0.1, "p25": -0.02, "p75": 0.005, "p90": 0.035, "much_worse_pct": 3.7, "much_better_pct": 1.0 },
-  // the same for left_europe, came_to_europe, inside_europe, to_continent, by_way, to_country, to_city, by_rules
-  "had_a_problem": { "moved": { "cases": 380, "median": 1.33 }, "stayed": { "cases": 771, "median": 0.63 } },
-  // how many percent of the changes lie below -1, from -1 to -0.5 and so on
-  "bins": [-1, -0.5, -0.2, -0.1, -0.05, -0.02, 0.02, 0.05, 0.1, 0.2, 0.5, 1], "shape": { "moved": [1.5, 2.5, 2.5, 3.3, 5.0, 11.2, 44.9, 10.7, 7.8, 5.0, 4.1, 0.6, 1.1] },
-  // what the move itself cost, in minutes without votes
-  "minutes": { "moved": { "cases": 4133, "median": 1.1, "p75": 13.1, "p90": 83.7, "under_1_pct": 49.5 }, "by_year": [{ "year": 2026, "cases": 950, "median": 0.4 }] }
-}
-```
-
-```json
-// what_followed.json, mainnet only: what became of the stake, next to peers that had as much and did nothing
-{ "meta": { "from": "2024-05-09", "to": "2026-12-23", "least_stake_sol": 5000, "peers_within": 1.4 },
-  "rows": [{ "key": "move/SA", "title": "Moved to South America", "validators": 44, "after": {
-    "30d": { "cases": 46, "own_pct": 34, "peers_pct": -1, "better_than_pct": 82, "low": 73, "high": 89, "closed_pct": 0, "peers_closed_pct": 5, "more_stake_pct": 89 } } }] }
-```
-
-```json
-// week.json, mainnet only: the difference between two epochs a week apart, and what happened in between
-{ "meta": { "from_epoch": 1116, "to_epoch": 1123, "from": "2026-12-16", "to": "2026-12-23", "days": 7.6 },
-  "numbers": { "validators": [647, 651], "shared_fate": [28.887, 29.485] },        // a week ago and now
-  "came": [{ "vote": "...", "name": "...", "stake_sol": 250140, "date": "2026-12-17", "place": { "provider": "Latitude.sh", "country_code": "SG", "city": "Singapore" }, "returns": false }],
-  "moved": [{ "vote": "...", "date": "2026-12-19", "from": { "provider": "TeraSwitch", "city": "New York" }, "to": { "provider": "TeraSwitch", "city": "Amsterdam" }, "returns": false }],
-  "commission": [{ "vote": "...", "date": "2026-12-23", "from": 0, "to": 4 }],     // also left, mev_commission, outages, opened
-  "shares": { "country": { "up": [{ "name": "DE", "stake_pct": [37.9, 41.47], "change": 3.57 }], "down": [{ "name": "NL", "change": -2.71 }] } } }
-```
-
-```json
-// timeline/{vote}.json, mainnet only: the newest first
-{ "vote": "HwcVgFSg...", "name": "Solya", "fields": ["date", "epoch", "kind", "text"],
-  "events": [["2026-12-23", 1123, "software", "Updated from 4.5.0 to 4.5.1"],
-             ["2026-09-28", 1045, "moved", "Moved from Edgevana in Singapore to Amarutu in Hong Kong"],
-             ["2025-10-24", 869, "mev_commission", "Lowered the commission on MEV from 2% to 0%"]] }
-// kinds: first, moved, commission, mev_commission, dark, outage, software, program, stake, warning
-```
-
-Every endpoint is asked once a minute from one server: a TCP connection, an HTTPS request, or, for the BAM nodes of mainnet, the list that BAM publishes. An outage is at least two failed checks in a row, given as start and minutes. Checks in which half of all endpoints fail at once say something about our server and do not count. Services on UDP do not answer such questions and are not listed. The method: [`automation/endpoint_history.py`](automation/endpoint_history.py).
-
-```json
-// series/{vote}.json, mainnet only: what the chain remembers, one value per epoch
-{ "vote": "HwcVgFSg...", "from_epoch": 612, "to_epoch": 1123, "stake_sol": [33184, 33252], "performance_pct": [95.75, 95.85],
-  "commission_pct": [7, 7], "mev_commission_pct": [100, 100],
-  // where it stood before our own snapshots, first and last epoch; null = still there when they began, moves.json goes on
-  "stays": [[802, 804, "Edgevana", "DE", "Frankfurt am Main"], [805, null, "Edgevana", "BR", "São Paulo"]],
-  // every move: the epoch, the distance to the middle validator before and after, minutes of votes that it cost
-  "after_moves": [[1045, 0.02, 0.0, 1.2]] }
-
-// series/axis.json: when every epoch began, and the validator in the middle to compare with
-{ "from_epoch": 612, "to_epoch": 1123, "alpenglow_from_epoch": 1064, "starts": [1715085038, 1715282153], "validators": [300, 301],
-  "median_stake_sol": [218347.5, 203315], "median_performance_pct": [95.77, 95.87], "median_commission_pct": [5, 5], "median_mev_commission_pct": [8, 8] }
-```
-
-`performance_pct` is 100 for everything that could be earned by voting: until epoch 1063 vote credits compared with the best validator of the epoch, from epoch 1064 (Alpenglow) inflation rewards compared with what the stake and the leader slots of the validator could have earned. The method: [`automation/validator_series.py`](automation/validator_series.py).
-
-```json
-// providers/{slug}.json: a hosting provider, one value per epoch from its first to its last epoch with a validator
-// (two epochs here), on mainnet since epoch 613
-{ "provider": "Latitude.sh", "from_epoch": 961, "to_epoch": 1123, "stake_pct": [9.072, 9.021], "stake_sol": [38521262, 38604253], "rank": [3, 3],
-  "validators": [126, 126], "cities": [19, 19], "came": [null, 0], "left": [null, 0], "offline_pct": [null, null], "performance_pct": [99.96, 99.98] }
-
-// providers/axis.json: when every epoch began, the whole network to compare with, and the list of files
-{ "from_epoch": 961, "to_epoch": 1123, "starts": [1777053580, 1777186753], "validators": [775, 780], "offline_pct": [null, null],
-  "median_performance_pct": [99.96, 99.98], "files": { "latitude-sh": { "provider": "Latitude.sh", "from_epoch": 961, "to_epoch": 1123 } } }
-```
-
-`offline_pct` is the share of time in which the validators of the provider were delinquent, known since 25 May 2026, without those that stayed dark for more than a day. `performance_pct` (mainnet) is the validator in the middle, measured as in `series/`. The method: [`automation/provider_series.py`](automation/provider_series.py).
-
-```json
-// halts.json: when a cluster made no blocks; genesis = when it began again from the start
-{ "since": "2026-04-24", "halts": [{ "start": 1788864900, "end": 1789398540, "minutes": 8894, "epoch": 1031, "offline_max_pct": 39.5, "seen_by": "blocks" }], "genesis": [],
-  "skipped": [{ "start": 1797229612, "minutes": 81, "max_pct": 18.7, "offline_pct": 3.6, "epoch": 1114, "epoch_minute": 217, "why": "A project wrote an AI model of 21 GB on the chain", "url": "https://..." }] }
-```
-
-`skipped` is there on mainnet only: times when at least 5% of the slots of ten minutes had no block. `max_pct` is the worst of these ten minutes, `epoch_minute` how long after the beginning of the epoch it began, `why` what others have written about it, or null.
-
-`seen_by`: `blocks` = the counters of the cluster stood still, `silence` = it did not answer, `parts` = it stopped more than once in that time, then `minutes` is the time without blocks. Mainnet has had none since we watch.
-
-`not_seen` lists the time in which SONDA itself was not running; it does not count against anybody.
-
-A common outage needs at least three validators, a third of all that the provider has in the city, or at least seven at the provider, that were delinquent at the same moment after they had gone dark within three minutes of each other. Moments when the rest of the network was hit too do not count. That they went dark together is what SONDA sees; why they did, the provider or an operator with several servers, it does not. `blind_before_min` means that SONDA itself had no data right before, so the beginning is missing. Then `chain` says how large the outage was according to the vote credits of that epoch, which every validator without votes is missing; it is counted once, by hand, with [`automation/outage_from_credits.py`](automation/outage_from_credits.py). `announced` is the notice of the provider itself, looked up by hand on the pages in `status_pages`: `maintenance`, `incident`, or `repair` when it only came afterwards. `null` at one of these providers means that there is none, at any other that nobody has looked. `before` sums up `past_outages.json` for the place: how many days could be judged, events, and the minutes of votes lost in them; `since_2024` adds what we have seen ourselves since then, with every city that an outage counted from the chain has reached. `offline_90d_min` of a place is the time offline of the validator in the middle, `shared_fate_pct` is what a newcomer would share there. `watched` counts everybody who stood there for at least 30 of the last 90 days, also those who have left. `validators` = `validators_90d_ago` + `came_90d` - `left_90d` (now somewhere else) - `quit_90d` (no longer validating).
-
-A move needs a new address, a new provider or city, and at least two epochs in both places. Validators that switch to a spare server and come back are not counted, and a database that corrects itself about an old address is not a move. The method: [`automation/epochs.py`](automation/epochs.py).
+The analyzer writes one JSON file per run, `split_snapshot.py` makes the public files of it, and `epochs.py` adds the history at the beginning of every epoch.
 
 ---
 
@@ -1088,7 +658,7 @@ A move needs a new address, a new provider or city, and at least two epochs in b
 | Validator age, stake pool ranks | Live | Age on all clusters, pool ranks on mainnet |
 | Missed votes, share in finalization | Live | All clusters, in the public JSON |
 | Trends, moves, archive of epochs | Live | Trends for every epoch since May 2021, places and moves of every validator since May 2024, full snapshots since December 2026 |
-| Tables, feeds, calendar | Live | [`datasets/`](#tables-for-spreadsheets-and-notebooks), `feeds/`, `events.xml`, `calendar.ics` |
+| Tables, feeds, calendar | Live | [`datasets/`](docs/DATA.md#tables-for-spreadsheets-and-notebooks), `feeds/`, `events.xml`, `calendar.ics` |
 | Shared fate, time offline, checks | Live | All clusters, in the public JSON; record of commission on mainnet |
 | systemd service | Live | 4 workers, auto-restart, daily log rotation |
 | Cloudflare R2 publishing | Live | data.sonda.network, public read |
@@ -1110,7 +680,7 @@ The same steps as on [sonda.network](https://sonda.network/#roadmap).
 
 **History, since December 2026. In progress.** Where the stake stood since [May 2021](#since-2021), the places and moves of every validator since [May 2024](https://sonda.network/history), [outages](https://sonda.network/outages) of places since December 2024, [availability of endpoints](https://sonda.network/endpoints), [where to run a node](https://sonda.network/where), every provider epoch by epoch, the [next upgrades](https://sonda.network/upgrades/) of the network and who is ready for them, [how to join a cluster](#joining-a-cluster) today, [what the providers announce](#what-the-providers-announce).
 
-**Open data, since December 2026. In progress.** Everything the pipeline counts is public as files, the whole history also as [tables](#tables-for-spreadsheets-and-notebooks), every page with numbers can be taken as [Markdown](https://sonda.network/datacenters.md), JSON or CSV, there is a feed for every validator, a calendar to subscribe to and a [card](https://sonda.network/embed) for other sites. Next: a public API, credits for tools built on SONDA.
+**Open data, since December 2026. In progress.** Everything the pipeline counts is public as files, the whole history also as [tables](docs/DATA.md#tables-for-spreadsheets-and-notebooks), every page with numbers can be taken as [Markdown](https://sonda.network/datacenters.md), JSON or CSV, there is a feed for every validator, a calendar to subscribe to and a [card](https://sonda.network/embed) for other sites. Next: a public API, credits for tools built on SONDA.
 
 **Validator Score and Datacenter Score. Vision.** One score for a validator and one for a datacenter, with public weights, so that anyone can repeat the count. Then ratings, a stake pool that delegates by the score, alerts, more languages.
 
