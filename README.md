@@ -189,6 +189,19 @@ In the ten epochs until 23 December 2026 nine of ten validators earned more than
 
 Per validator `earnings`, for the network `metrics.earnings`, and all of it in `epochs/mainnet-beta/earnings.json`. The method: [`automation/earnings.py`](automation/earnings.py).
 
+### The program of the Foundation
+
+Half of the validators get stake from the Solana Foundation, and its [delegation program](https://solana.org/delegation-criteria) takes it back from everybody who does not meet its rules. The lowest release is set for every epoch, some days ahead, so an operator can know in time. On 26 December 2026 106 of the 331 validators in the program ran something older than what it takes from epoch 1129 on.
+
+| Rule | What SONDA compares |
+|---|---|
+| Release | The one that a validator runs with the lowest one of this epoch and of the next five, read from the Foundation once an hour. What counts is the beginning of an epoch |
+| Commission | At most 5% on inflation rewards and 10% on MEV |
+| Votes, from 4 January 2027 | At least 95% of the validator in the middle, for everybody with 25,000 SOL or more, epoch by epoch for the last ten |
+| Metrics, the node on testnet, places | Cannot be seen from outside, or not in the way in which the Foundation counts |
+
+`sfdp` on every validator in the program, all of them in `current/mainnet-beta/sfdp.json`. Who is concerned finds it in the feed (`feeds/{vote account}.xml`) and in the calendar. The method: [`analyzer/delegation_program.py`](analyzer/delegation_program.py).
+
 ### Who is still there
 
 Mainnet had 1,727 validators in May 2024 and has 650 in December 2026. For the first epoch of every month since then SONDA takes everybody who voted in it with at least 1,000 SOL and looks who still votes 90, 180 and 365 days later.
@@ -356,6 +369,7 @@ sonda/
 │   ├── geo_measured.yaml           Locations measured by ping and checked by hand
 │   ├── proven_places.py            Where a node stands that does not answer to ping
 │   ├── stake_sources.py            On how few decisions the stake hangs: the Foundation, pools, all others
+│   ├── delegation_program.py       What the delegation program of the Foundation asks for, and who passes
 │   ├── shared_fate.py              How much of the stake would go dark together
 │   └── README.md                   Detailed usage and reference
 │

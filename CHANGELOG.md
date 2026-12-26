@@ -2,10 +2,11 @@
 
 What has changed for those who use SONDA, the newest first. File names are paths below `https://data.sonda.network/`, and [docs/DATA.md](docs/DATA.md) says what is in them. The number in brackets is the version of the analyzer, `analyzer_version` in every snapshot. The site has a [history of its own](https://github.com/SolyaUk/sonda-network/commits/main).
 
-## 26 December 2026 (3.27.0)
+## 26 December 2026 (3.28.0)
 
 New:
 
+- **The delegation program of the Solana Foundation: who meets its rules, and from which epoch on somebody will not.** The lowest release that the program takes is set by epoch, some days ahead. SONDA compares it with what the validators run, and looks at commissions and votes. `sfdp` on every validator in the program, `current/mainnet-beta/sfdp.json`, a line in the feed of everybody concerned, an entry in the calendar, a message in the channel two days before. [What it asks for](README.md#the-program-of-the-foundation)
 - **The history begins in May 2021.** The stake by provider, country and continent and the number of validators for five and a half years, put together from three public records of that time and checked against the reports of the Solana Foundation. `epochs/mainnet-beta/past_2021.json`, [how](README.md#since-2021)
 - **The whole history as tables.** Eleven CSV files for spreadsheets and notebooks: the network, providers, countries, cities, clients, validators, their places and commissions, outages, halts, new rules. `datasets/`, [how to read them](docs/DATA.md#tables-for-spreadsheets-and-notebooks)
 - **What hosting providers announce.** The status pages of five providers with almost two thirds of the stake, once an hour: work ahead, incidents, which places and how many validators. `notices.json`, a calendar for each provider, a line in the feed of every validator that stands there

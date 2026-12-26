@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""
+delegation_program.py - what the delegation program of the Solana Foundation asks for, and who passes (v1.0, 2026-12-26)
+
+Half of the validators of mainnet get stake from the Foundation, and for many of them it is more than half of all they have. The
+program takes this stake away from everybody who does not meet its rules, and gives it back an epoch or two after they are met.
+The rules are public, https://solana.org/delegation-criteria. The lowest releases are set for every epoch, some days ahead, so
+everybody can know in time who is about to lose stake. On 26 December 2026 these were 106 of 331 validators, for epoch 1129.
+
+What can be checked from outside:
+  version         the release that a validator runs against the lowest one of this epoch and of the coming ones. What counts for
+                  the program is the release at the beginning of an epoch
+  commission      not more than 5% on inflation rewards
+  mev_commission  not more than 10% on MEV
+  votes           at least 95% of what the validator in the middle has, for everybody with 25,000 SOL of stake or more. Asked for from
+                  4 January 2027 on. Under Alpenglow the votes of an epoch are seen in its rewards, the Foundation counts them so too
+What cannot: whether a node reports its metrics, how its node on testnet does, and by which list the Foundation counts places.
+
+upgrades.py reads the releases once an hour, see read(); the analyzer judges the validators, see report().
+"""
+
+import json
+from collections import Counter
+
+from upgrades import release, software
+
+RULES_URL = "https://solana.org/delegation-criteria"
+URL = "https://api.solana.org/api/epoch/required_versions?cluster={}&epoch={}"
+CLUSTERS = ("mainnet-beta", "testnet")
+AHEAD = 5                                            # so many epochs after the running one are read
+COMMISSION_PCT, MEV_PCT = 5, 10
+VOTES_PCT, VOTES_FROM, VOTES_SOL = 95, "2027-01-04", 25000
+NOT_CHECKED = ("metrics", "testnet", "place")
+
+
+def number(text):
+    """A release as text, or None: the program writes "client not allowed" where no release will do."""
+    return text.strip().lstrip("v") if text and release(text) else None
+
+
+def of_epoch(text):
+    """The answer for one epoch: the lowest and the highest release of every client. Frankendancer is Firedancer with Agave inside."""
+    row = json.loads(text)["data"][0]
+    out = {"agave": number(row["agave_min_version"]), "agave_max": number(row.get("agave_max_version")),
+           "firedancer": number(row.get("firedancer_full_min_version")), "firedancer_max": number(row.get("firedancer_full_max_version")),
+           "frankendancer": number(row.get("firedancer_min_version"))}
+    if not out["agave"]:
+        raise ValueError("no release of Agave in the answer")
+    return out
+
+
+def read(old, epochs, get, failed=lambda cluster, e: None):
+    """{cluster: {epoch as text: of_epoch()}} for the running epoch and the next ones. epochs: {cluster: running epoch}.
+    What cannot be read stays as it was, epochs that are over go."""
+    out = dict(old or {})
+    for cluster, now in epochs.items():
+        rows = out[cluster] = {k: v for k, v in (out.get(cluster) or {}).items() if int(k) >= now}
+        try:
+            for epoch in range(now, now + AHEAD + 1):
+                rows[str(epoch)] = of_epoch(get(URL.format(cluster, epoch)))
+        except Exception as e:                      # the others would not be answered either
+            failed(cluster, e)
+    return out
+
+
+def side_of(client, text):
+    """("agave", "firedancer" or "frankendancer", release); the release is None when the node does not tell it."""
+    r = release(text)
+    return ("frankendancer", r) if r and r[0] < 2 and r[2] >= 10000 else software(client, text)
+
+
+def takes(need, client, text):
+    """Does the program take this release? True, False, or None when the node does not tell its release. need: of_epoch()"""
+    side, r = side_of(client, text)
+    if not r:
+        return None
+    if not need.get(side):
+        return False
+    top = need.get(f"{side}_max")
+    return r >= release(need[side]) and (not top or r <= release(top))
+
+
+def steps(versions, epoch):
+    """[(epoch, of_epoch())]: this epoch, and every coming one in which something changes."""
+    out = []
+    for e in sorted(int(k) for k in versions):
+        if e >= epoch and (not out or versions[str(e)] != out[-1][1]):
+            out.append((e, versions[str(e)]))
+    return out
+
+
+def report(versions, epoch, people, today, begins=lambda epoch: None, votes=None):
+    """(metrics.sfdp, {vote: record.sfdp}) of the validators in the program.
+    versions: read() of this cluster, people: [{"vote", "client", "version", "commission", "mev", "stake_sol", "stake_pct"}],
+    today: ISO date, begins(epoch): when an epoch begins, as text, votes: {"to_epoch", "validators": {vote: [percent of the
+    validator in the middle, epoch by epoch, the last one is to_epoch]}} or None.
+    version_from_epoch: the first epoch for which its release is too old, version_needed: the release that is enough for all epochs known."""
+    plan, out = steps(versions or {}, epoch), {}
+    known = plan[-1][1] if plan else {}
+    fails, late = Counter(), Counter()
+    in_force = today >= VOTES_FROM
+    for p in people:
+        bad = []
+        taken = [(e, takes(need, p["client"], p["version"])) for e, need in plan]
+        first = next((e for e, ok in taken if ok is False), None)
+        if first == epoch:
+            bad.append("version")
+        for e, ok in taken:
+            late[e] += ok is False
+        if (p.get("commission") or 0) > COMMISSION_PCT:
+            bad.append("commission")
+        if (p.get("mev") or 0) > MEV_PCT:
+            bad.append("mev_commission")
+        rows = ((votes or {}).get("validators") or {}).get(p["vote"]) or []
+        counts = (p.get("stake_sol") or 0) >= VOTES_SOL
+        below = sum(x is not None and x < VOTES_PCT for x in rows)
+        last = rows[-1] if rows else None
+        if in_force and counts and last is not None and last < VOTES_PCT:
+            bad.append("votes")
+        fails.update(bad)
+        out[p["vote"]] = {"fails": bad, "version_from_epoch": first, "version_needed": known.get(side_of(p["client"], p["version"])[0]) if first else None,
+                          "votes_pct": last, "votes_below": below if rows else None, "votes_of": len(rows) or None, "votes_count": counts}
+    if not out:
+        return None, {}
+    held = [r for r in out.values() if r["votes_pct"] is not None and r["votes_count"]]
+    return {"validators": len(out), "stake_pct": round(sum(p.get("stake_pct") or 0 for p in people), 2),
+            "versions": [{"epoch": e, "begins": begins(e) if e > epoch else None, "agave": need["agave"], "firedancer": need["firedancer"], "not_ready": late[e]} for e, need in plan],
+            "rules": {"commission_pct": COMMISSION_PCT, "mev_commission_pct": MEV_PCT, "votes_pct": VOTES_PCT, "votes_from": VOTES_FROM, "votes_from_sol": VOTES_SOL},
+            "fail": {k: fails[k] for k in ("version", "commission", "mev_commission", "votes")}, "fail_any": sum(bool(r["fails"]) for r in out.values()),
+            "votes_epoch": (votes or {}).get("to_epoch"), "votes_below": sum(r["votes_pct"] < VOTES_PCT for r in held) if held else None,
+            "not_checked": list(NOT_CHECKED), "url": RULES_URL}, out
+
+
+def coming(metrics):
+    """The changes of the releases that are known already: [{"epoch", "begins", "agave", "firedancer", "not_ready", "words"}, ...]"""
+    return [{**v, "words": f"no Agave older than {v['agave']}" + (f" and no Firedancer older than {v['firedancer']}" if v["firedancer"] else " and no Firedancer")}
+            for v in ((metrics or {}).get("versions") or [])[1:]]

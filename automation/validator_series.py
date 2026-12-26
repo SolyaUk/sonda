@@ -20,7 +20,8 @@ performance_pct, 100 = everything that could be earned by voting:
   steward_rules.votes_ratios.
 
 rewards.json, for the analyzer (record.rewards): what of the inflation rewards has reached the stakers of
-every validator in the last 30 finished epochs, see staker_rewards().
+every validator in the last 30 finished epochs, see staker_rewards(); and its votes in the last ten, against the
+validator in the middle, see votes_of_the_middle().
 """
 
 import gzip
@@ -28,6 +29,7 @@ import json
 import logging
 import statistics
 import struct
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -41,8 +43,9 @@ logger = logging.getLogger("pools_fetch")
 
 PREFIX = "epochs/mainnet-beta/series/"
 FORMAT = 1
-METHOD = 4                                # with another number everything is made again at once, not at the next epoch
+METHOD = 5                                # with another number everything is made again at once, not at the next epoch
 REWARDS_EPOCHS, REWARDS_MIN = 30, 3       # about a month; fewer than three epochs say nothing
+VOTES_EPOCHS, SETTLED_S = 10, 12 * 3600   # the last ten epochs that ended so long ago that the chain knows the rewards of everybody
 FIRST_SNAPSHOT = 961                      # the first epoch of our own snapshots, see provider_series.py
 STAKE = struct.Struct("<QH118x")          # the first number of an entry, active stake, and its epoch
 
@@ -165,6 +168,28 @@ def staker_rewards(docs, cluster, migration):
             "possible_apy_pct": apy(100), "validators": out}
 
 
+def votes_of_the_middle(docs, starts, now):
+    """What every validator has voted for, in per cent of the validator in the middle, for the last VOTES_EPOCHS epochs that the
+    chain has settled: {"to_epoch", "validators": {vote: [percent or None, epoch by epoch]}}. The delegation program of the
+    Foundation compares in this way, see delegation_program.py. The epoch that has just ended is left out: for some hours the
+    chain has the rewards of only a part of the validators."""
+    at = lambda d, key, e: d[key][e - d["from_epoch"]] if d["from_epoch"] <= e <= d["to_epoch"] else None
+    middle, epoch = {}, max(d["to_epoch"] for d in docs.values())
+    while len(middle) < VOTES_EPOCHS and epoch in starts:
+        rows = [at(d, "performance_pct", epoch) for d in docs.values() if at(d, "stake_sol", epoch)]
+        known = [x for x in rows if x is not None]
+        if epoch + 1 in starts and now - starts[epoch + 1] >= SETTLED_S and rows and len(known) >= 0.9 * len(rows) and statistics.median(known):
+            middle[epoch] = statistics.median(known)
+        elif middle:
+            break
+        epoch -= 1
+    if not middle:
+        return None
+    share = lambda d, e: (lambda x: None if x is None else number(100 * x / middle[e]))(at(d, "performance_pct", e) if at(d, "stake_sol", e) else None)
+    rows = {vote: [share(d, e) for e in sorted(middle)] for vote, d in docs.items()}
+    return {"to_epoch": max(middle), "validators": {vote: row for vote, row in rows.items() if any(x is not None for x in row)}}
+
+
 def stays_before():
     """{vote: [[first epoch, last epoch or null, provider, country, city], ...]}, null = was still there in our first snapshot."""
     with gzip.open(Path(__file__).with_name("past") / "stays.json.gz", "rt") as f:
@@ -218,6 +243,7 @@ def publish(raws, cluster, migration, epoch, config):
     (path.parent / "performance.json").write_text(json.dumps(earned, separators=(",", ":")))
     rewards = staker_rewards(docs, cluster, migration)
     if rewards:
+        rewards["votes"] = votes_of_the_middle(docs, epoch_starts(cluster), time.time())
         (path.parent / "rewards.json").write_text(json.dumps(rewards, separators=(",", ":")))
     part = path.with_name("paid.part")                               # for earnings.py, read by another process
     part.write_text(json.dumps(earnings.paid({vote: chain.read_history(raw)[2] for vote, raw in raws.items()}, epoch), separators=(",", ":")))

@@ -36,7 +36,8 @@ data.sonda.network/
 │   │   ├── cards.json               ~180 KB, a few fields of every validator, for previews and widgets
 │   │   ├── snapshots.json           ~5 to 40 KB, every ten minutes: how to join the cluster, who gives a snapshot
 │   │   ├── jito.json                ~115 KB, mainnet only: who keeps a place in the Jito pool, and the way in
-│   │   └── jagpool.json             ~25 KB, mainnet only: the validators of JagPool, where each stands and how that is known
+│   │   ├── jagpool.json             ~25 KB, mainnet only: the validators of JagPool, where each stands and how that is known
+│   │   └── sfdp.json                ~70 KB, mainnet only: the validators in the delegation program of the Foundation, and which of its rules they miss
 │   ├── testnet/
 │   ├── devnet/
 │   └── alpenglow-community/
@@ -220,6 +221,19 @@ A change of the commission that does not count yet is in `commission_ahead` of t
 "commission_ahead": { "from_pct": 0, "to_pct": 95, "from_epoch": 1125, "pays": [0, 95, 95] }    // null for everybody else
 
 { "epoch": 1124, "raises": { "validators": 2, "stake_pct": 0.41 }, "cuts": { "validators": 1, "stake_pct": 0.02 } }
+```
+
+Who is in the delegation program of the Solana Foundation has `sfdp`, everybody else null (mainnet). The counts and the releases by epoch are in `metrics.sfdp`, all of them together in `current/mainnet-beta/sfdp.json`, one row for each in the order of `fields`:
+
+```json
+"sfdp": {
+  "fails": [],                       // the rules that it misses today: version, commission, mev_commission, votes
+  "version_from_epoch": 1129,        // the first epoch for which its release is too old, null = none that is known
+  "version_needed": "4.5.2",         // the release that is enough for all epochs known so far
+  "votes_pct": 99.96,                // in the last settled epoch (metrics.sfdp.votes_epoch), 100 = the validator in the middle
+  "votes_below": 0, "votes_of": 10,  // in how many of the last ten epochs it was under 95
+  "votes_count": true                // it has 25,000 SOL or more, so the rule about votes is for it
+}
 ```
 
 `pays` is the commission on the rewards of this epoch, of the next one and of the one after it, `from_epoch` the first epoch whose rewards pay `to_pct`: stake that is deactivated before it begins does not pay it.

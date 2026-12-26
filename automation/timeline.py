@@ -171,8 +171,33 @@ def of_providers(records, notices, today):
     return out
 
 
-def warnings(records, queue, scoring, notices=(), today=None):
-    """{vote: {key: text}}. records: of validators.json, queue: metrics.upgrades, scoring: (epoch, places) of the next scoring of the Jito pool, notices: of notices.json"""
+def of_program(r, metrics):
+    """{key: text}: what costs a validator the stake of the Foundation, once for every release and every epoch. metrics: metrics.sfdp"""
+    p, out = r.get("sfdp") or {}, {}
+    if p.get("version_from_epoch") is not None:
+        first = next((v for v in metrics.get("versions") or () if v["epoch"] == p["version_from_epoch"]), {})
+        name, need = "Firedancer" if upgrades.software(r.get("client_type"), r.get("version"))[0] == "firedancer" else "Agave", p.get("version_needed")
+        if not need:
+            out["program client"] = "The delegation program of the Solana Foundation takes no release of the software that this validator runs"
+        elif "version" in p["fails"]:
+            out[f"program {name} {need}"] = f"The delegation program of the Solana Foundation does not take {name} {r['version']}, which this validator runs. It needs {need}"
+        else:
+            day = f", about {in_words(first['begins'])}" if first.get("begins") else ""
+            out[f"program {name} {need}"] = f"From epoch {p['version_from_epoch']}{day}, the delegation program of the Solana Foundation takes no {name} older than {need}, and this validator runs {r['version']}"
+    if "votes" in (p.get("fails") or ()):
+        out[f"program votes {metrics.get('votes_epoch')}"] = (f"In epoch {metrics.get('votes_epoch')} it had {p['votes_pct']:.0f}% of the votes of the validator in the middle. "
+                                                             f"The delegation program of the Solana Foundation asks for {metrics['rules']['votes_pct']}%")
+    return out
+
+
+def in_words(day):
+    """30 December"""
+    d = datetime.fromisoformat(day[:10])
+    return f"{d.day} {d:%B}"
+
+
+def warnings(records, queue, scoring, notices=(), today=None, program=None):
+    """{vote: {key: text}}. records: of validators.json, queue: metrics.upgrades, scoring: (epoch, places) of the next scoring of the Jito pool, notices: of notices.json, program: metrics.sfdp"""
     waits, out = {g["id"]: g for part in ("queue", "later") for g in (queue or {}).get(part) or () if g.get("waits")}, defaultdict(dict)
     for r in records:
         vote, t, jito = r.get("vote_account"), r.get("ticket") or {}, (r.get("pool_ranks") or {}).get("jito") or {}
@@ -186,6 +211,8 @@ def warnings(records, queue, scoring, notices=(), today=None):
                 need = next((f": it needs {side.capitalize()} {v}" for side, v in (waits[g].get("min") or {}).items() if v and side == upgrades.software(r.get("client_type"), r.get("version"))[0]), "")
                 name = " and ".join(f"SIMD-{n}" for n in waits[g].get("simds") or ()) or waits[g]["title"]
                 out[vote][f"gate {g}"] = f"A new rule, {name}, opens with the next epoch, and the software of this validator does not know it{need}"
+        for key, text in (of_program(r, program) if program and r.get("sfdp") else {}).items():
+            out[vote][key] = text
         then = (jito.get("next") or {}).get("at_scoring") or {}
         if scoring and jito.get("in_set") and then.get("place") is False:
             why = f"it would be number {then['rank']}, and there are {scoring[1]} places" if then.get("rank") and scoring[1] else ""

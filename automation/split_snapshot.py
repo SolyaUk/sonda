@@ -12,6 +12,7 @@ Output structure (mirrors R2 bucket):
     cards.json             - the same validators in a few fields, for link previews and widgets
     jito.json              - mainnet: who keeps a place in the pool of Jito and what the others can change
     jagpool.json           - mainnet: the validators of JagPool, where each of them stands and how we know that
+    sfdp.json              - mainnet: the validators in the delegation program of the Foundation and which of its rules they miss
     stake_sources.json     - mainnet: where in the world the sources of stake put it; stays on the server
     rpc.json               — rpc nodes
     infrastructure.json    — jito-*/harmonic-*/solana-*/dz-device
@@ -126,6 +127,28 @@ def jagpool(validators, pool, meta):
             "fields": JAGPOOL_FIELDS, "rows": rows}
 
 
+# sfdp.json: one row per validator in the delegation program of the Solana Foundation, the largest stake first
+SFDP_FIELDS = ("vote", "identity", "name", "logo_v", "stake_sol", "client", "version", "fails", "version_from_epoch", "version_needed", "commission_pct",
+               "mev_commission_pct", "votes_pct", "votes_below", "votes_of", "votes_count", "country_code", "city", "provider", "delinquent")
+
+
+def sfdp(validators, program, meta):
+    """Who in the program meets its rules, see delegation_program.py. fails: the rules that a validator misses today; version_from_epoch: the
+    first epoch for which its release is too old, version_needed: the one that is enough for all epochs known so far; votes_pct:
+    its votes in votes_epoch against the validator in the middle, votes_below: in how many of the last votes_of epochs it was
+    under the line, votes_count: its stake is large enough for the rule about votes."""
+    table = {r["vote"]: r for r in (dict(zip(CARD_FIELDS, row)) for row in cards(validators, meta)["rows"])}
+    rows = []
+    for r in validators:
+        p = r.get("sfdp")
+        if not p or r.get("vote_account") not in table:
+            continue
+        card = table[r["vote_account"]]
+        rows.append([{**card, **p, "client": r.get("client_type"), "version": r.get("version")}.get(field) for field in SFDP_FIELDS])
+    rows.sort(key=lambda x: (-(x[4] or 0), x[0]))
+    return {"meta": {**meta, "count": len(rows)}, "program": program, "fields": SFDP_FIELDS, "rows": rows} if rows else None
+
+
 def split_snapshot(snapshot_path: str, data_dir: str) -> dict:
     """
     Split a full snapshot into category files.
@@ -201,6 +224,12 @@ def split_snapshot(snapshot_path: str, data_dir: str) -> dict:
                 files["jagpool.json"] = jag
         except Exception as e:                  # the other files must not wait for it
             logger.warning(f"  jagpool.json was not made: {type(e).__name__}: {e}")
+    if (snap.get("metrics") or {}).get("sfdp"):
+        try:
+            files["sfdp.json"] = sfdp(validators, snap["metrics"]["sfdp"], {"cluster": cluster, "epoch": epoch, "timestamp": timestamp})
+        except Exception as e:
+            logger.warning(f"  sfdp.json was not made: {type(e).__name__}: {e}")
+    files = {name: doc for name, doc in files.items() if doc}
 
     written = {}
     for filename, data in files.items():

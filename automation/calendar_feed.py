@@ -18,6 +18,8 @@ Where a date comes from:
             entry moves with it; a date that has passed without a word that it has happened is left out after some days
   rule      a feature gate that waits on the chain and opens when the next epoch begins
   pool      the epoch in which the Jito stake pool counts the scores of the validators (jito.json)
+  program   the epoch from which the delegation program of the Solana Foundation takes no older release, and the day from which
+            it asks for votes (delegation_program.py)
 The time at which an epoch begins is an estimate: the slots that are left, times what a slot has taken lately.
 
 Started by run_sonda.py after link_cards.py. By hand: calendar_feed.py --config config.yaml [--print]
@@ -37,6 +39,8 @@ import yaml
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / "analyzer"))
+import delegation_program                                                 # noqa: E402
 import provider_series                                                    # noqa: E402
 import series_upload                                                      # noqa: E402
 
@@ -120,6 +124,21 @@ def from_rules(cluster, summary):
         out.append({"id": f"rule-{cluster}-{g['id'][:16]}", "cluster": cluster, "kind": "rule", "start": about(start), "url": f"{SITE}/upgrades/?cluster={cluster}", "done": False,
                     "title": f"{CLUSTERS[cluster]}: {' '.join(f'SIMD-{x}' for x in g.get('simds') or ()) or 'a new rule'} opens with epoch {summary['epoch'] + 1}",
                     "text": f"{g['title']}." + (f" Needs {' or '.join(need)} or later." if need else "") + (f" {ready}% of the stake is ready." if ready is not None else "") + " A validator whose software does not know the rule stops following the cluster."})
+    return out
+
+
+def from_program(metrics, today):
+    """What the delegation program of the Foundation is about to ask for. metrics: metrics.sfdp"""
+    out, common = [], {"cluster": "mainnet-beta", "kind": "program", "url": delegation_program.RULES_URL, "done": False}
+    for v in delegation_program.coming(metrics):
+        if v["begins"]:
+            out.append({**common, "id": f"program-{v['epoch']}", "start": v["begins"], "title": f"Mainnet: the Foundation's program needs Agave {v['agave']} (epoch {v['epoch']})",
+                        "text": f"From epoch {v['epoch']} on the delegation program of the Solana Foundation takes {v['words']}. What counts is the release at the beginning of the epoch. The time is an estimate."})
+    rules = (metrics or {}).get("rules") or {}
+    if rules and today.isoformat() < rules["votes_from"]:
+        out.append({**common, "id": f"program-votes-{rules['votes_from']}", "start": rules["votes_from"], "title": f"Mainnet: the Foundation's program asks for {rules['votes_pct']}% of the votes",
+                    "text": f"From this day on a validator in the delegation program of the Solana Foundation with {rules['votes_from_sol']:,} SOL of stake or more needs at least {rules['votes_pct']}% of the votes of the validator in the middle, "
+                            "and every node has to report its metrics all the time."})
     return out
 
 
@@ -209,6 +228,7 @@ def build(data_dir, now, known):
 
     summaries = {c: read("current", c, "network_summary.json") for c in CLUSTERS}
     events = from_schedule(read("upgrades.json").get("calendar") or {}, now.date()) + from_jito(read("current", "mainnet-beta", "jito.json"))
+    events += from_program((summaries["mainnet-beta"].get("metrics") or {}).get("sfdp"), now.date())
     for cluster, summary in summaries.items():
         events += from_rules(cluster, summary) if summary else []
     events.sort(key=lambda e: (e["start"], e["id"]))

@@ -1,7 +1,15 @@
 #!/usr/bin/env python3
 """
-Solana Network Decentralization Analyzer v3.27
+Solana Network Decentralization Analyzer v3.28
 ==============================================
+Changes in v3.28.0 (2026-12-26):
+- record.sfdp and metrics.sfdp, on mainnet: which rules of the delegation program
+  of the Solana Foundation a validator in it does not meet, and from which epoch
+  on its release will be too old. The releases are set by epoch, some days ahead;
+  upgrades.py reads them once an hour. The votes of the last ten epochs against
+  the validator in the middle, for the rule that begins on 4 January 2027 (see
+  delegation_program.py). split_snapshot.py makes sfdp.json of it.
+
 Changes in v3.27.0 (2026-12-25):
 - record.commission_ahead, on mainnet: {from_pct, to_pct, from_epoch, pays} of a
   validator that has changed its commission and is not paid by it yet. Since
@@ -466,6 +474,7 @@ try:
     import upgrades               # v3.21: feature gates and who is ready for them, analyzer/upgrades.py
 except ImportError:
     upgrades = None
+import delegation_program         # v3.28: the rules of the Foundation's program, analyzer/delegation_program.py
 import random
 import signal
 import logging
@@ -551,7 +560,7 @@ DZ_LIST_TIMEOUT = 25
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.27.0"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.28.0"   # published in every snapshot; raise it with every change of the data
 
 CLUSTER_URLS = {
     "mainnet-beta": "https://api.mainnet-beta.solana.com",
@@ -848,6 +857,7 @@ class NodeInfo:
     mev_commission: Optional[float] = None
     is_sfdp: Optional[bool] = None
     sfdp_state: Optional[str] = None
+    sfdp: Optional[Dict] = None                      # v3.28: which rules of the program it does not meet, and from when (delegation_program.py)
     slot_duration_median: Optional[float] = None
     median_vote_latency: Optional[float] = None
     mean_vote_latency: Optional[float] = None        # v3.13: Trillium mean latency in slots (finer than the integer median)
@@ -2300,6 +2310,7 @@ class SolanaNetworkAnalyzer:
         self.pq_gates = {}                       # v3.18: gates of post-quantum signatures, see PQ_GATES
         self.pq_ready = {}                       # v3.21: the same names: how much stake has software for them
         self.upgrades = self.upgrades_doc = None  # v3.21: what is about to be switched on, and upgrades.json
+        self.sfdp = None                         # v3.28: the delegation program of the Foundation, mainnet
         self.gate_epochs = None                  # v3.21: {gate: the epoch in which it was opened, None = it waits}
         self.votes_doc = None                    # v3.13 step 7: vote_watch.py file of this cluster
         self.tickets_doc = None                  # v3.19: ticket_watch.py file of this cluster
@@ -2392,6 +2403,7 @@ class SolanaNetworkAnalyzer:
         self._fetch_features()
         self._attach_upgrades()      # v3.21: upgrades.json, non-critical
         self._fetch_chain_vitals()  # v3.11, non-critical
+        self._attach_program()       # v3.28: the delegation program of the Foundation, non-critical
         # v3.10: BLS pubkeys on every cluster (VAT is active on mainnet and
         # testnet as well). Cached per vote account, see _fetch_bls_pubkeys.
         self._fetch_bls_pubkeys()
@@ -4951,6 +4963,39 @@ class SolanaNetworkAnalyzer:
         except Exception as e:
             logger.warning(f"⚠️  Upgrades: {type(e).__name__}: {e}")
 
+    def _attach_program(self):
+        """v3.28: record.sfdp and metrics.sfdp, who in the delegation program of the Foundation meets its rules, see delegation_program.py.
+        Who is in it comes from Trillium (sfdp_state), the releases from upgrades.json, the votes from series/rewards.json."""
+        if self.cluster != "mainnet-beta" or self.current_epoch is None:
+            return
+        try:
+            versions = ((self.upgrades_doc or {}).get("program") or {}).get(self.cluster) or {}
+            recs = {r.vote_account: r for r in self.records if r.is_validator and r.vote_account and r.sfdp_state == "Approved"}
+            if not recs or not versions:
+                return
+            people = [{"vote": v, "client": r.client_type, "version": r.version, "commission": r.commission,
+                       "mev": r.mev_commission / 100 if r.mev_commission is not None else None,
+                       "stake_sol": (r.activated_stake_lamports or 0) / LAMPORTS_PER_SOL, "stake_pct": r.stake_percentage} for v, r in recs.items()]
+            now, pace, done = datetime.now(timezone.utc), self.chain.get("slot_time_ms_typical"), self.epoch_completed_percent
+
+            def begins(epoch):
+                if not pace or done is None:
+                    return None
+                slots = ((100 - done) / 100 + epoch - self.current_epoch - 1) * 432000
+                return datetime.fromtimestamp(round((now.timestamp() + slots * pace / 1000) / 300) * 300, timezone.utc).isoformat(timespec="minutes")
+
+            votes = (self.rewards_doc or {}).get("votes")
+            self.sfdp, mine = delegation_program.report(versions, self.current_epoch, people, now.date().isoformat(), begins, votes)
+            if self.sfdp:
+                self.sfdp["updated"] = self.upgrades_doc.get("generated")
+            for vote, row in mine.items():
+                recs[vote].sfdp = row
+            if self.sfdp:
+                logger.info(f"✅ Delegation program: {self.sfdp['validators']} validators, {self.sfdp['fail_any']} miss a rule now, "
+                            + ", ".join(f"{v['not_ready']} from epoch {v['epoch']}" for v in self.sfdp["versions"][1:]))
+        except Exception as e:                    # the snapshot does not wait for it
+            logger.warning(f"⚠️  Delegation program: {type(e).__name__}: {e}")
+
     def _agave_feature_names(self):
         """v3.13: {feature pubkey: description} from the agave master feature
         catalog, cached in api_cache for AGAVE_FEATURE_NAMES_TTL_S. On any
@@ -5516,6 +5561,7 @@ class SolanaNetworkAnalyzer:
             "commission_ahead": self.commission_ahead,  # v3.27 (mainnet, null elsewhere)
             "earnings": self.earnings,             # v3.27 (mainnet, null elsewhere)
             "upgrades": self.upgrades,             # v3.21 (every cluster; null while upgrades.py has not run)
+            "sfdp": self.sfdp,                     # v3.28 (mainnet, null elsewhere)
             "post_quantum": self._pq_metrics(),    # v3.13 step 7 (null without version 2 transactions)
             "doublezero": dz_metrics,
             "bam": self._bam_metrics(all_val),
@@ -6056,6 +6102,7 @@ class SolanaNetworkAnalyzer:
                 "mev_commission": rec.mev_commission,
                 "is_sfdp": rec.is_sfdp,
                 "sfdp_state": rec.sfdp_state,
+                "sfdp": rec.sfdp,                                        # v3.28 (mainnet)
                 "testnet_pubkey": rec.testnet_pubkey,
                 # v6.1: BLS pubkey for Alpenglow consensus (null on other clusters)
                 "bls_pubkey": rec.bls_pubkey,

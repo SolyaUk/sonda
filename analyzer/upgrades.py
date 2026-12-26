@@ -18,6 +18,7 @@ What is published by Anza in the wiki of Agave and read from there:
   - the queue: the gates to be opened next, each with the lowest release of every client that is ready,
   - the version floor: the oldest release that is still supported on a cluster,
   - the calendar: when the next release is recommended to everybody.
+And from the Solana Foundation, for every epoch: the lowest release that its delegation program takes, see delegation_program.py.
 
 A validator is ready for a gate when its software knows the gate and its release is not below the lowest
 one in the queue: a release can know a gate and still have a mistake in what is behind it. When the number
@@ -279,8 +280,19 @@ def announced(data_dir):
     return out
 
 
-def update(old, seen, get, parse, now):
-    """The next upgrades.json. old: the last one or None. seen: announced(). get(url) -> text. What cannot be read stays as it was."""
+def running_epochs(data_dir):
+    """{cluster: epoch} by the last snapshots."""
+    out = {}
+    for path in Path(data_dir).glob("current/*/network_summary.json"):
+        try:
+            out[path.parent.name] = int(json.loads(path.read_text(encoding="utf-8"))["epoch"])
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return out
+
+
+def update(old, seen, get, parse, now, epochs=None):
+    """The next upgrades.json. old: the last one or None. seen: announced(). get(url) -> text. epochs: running_epochs(). What cannot be read stays as it was."""
     doc = old or {"queue": [], "done": [], "floor": {}, "calendar": {}, "texts": {}, "heads": {}, "heads_ts": 0, "sets": {}, "tried": {}}
     def step(name, work):
         try:
@@ -308,8 +320,13 @@ def update(old, seen, get, parse, now):
     def heads():
         doc["heads"] = {repo: add(repo, ref, now + HEAD_KEEP_S) for repo, ref in ((AGAVE, "master"), (FIREDANCER, "main"))}
         doc["heads_ts"] = now
+    def program():
+        import delegation_program as rules                     # it takes release() and software() from here
+        doc["program"] = rules.read(doc.get("program"), {c: e for c, e in (epochs or {}).items() if c in rules.CLUSTERS}, get,
+                                    lambda cluster, e: logger.warning(f"delegation program, {cluster}: {type(e).__name__}: {str(e)[:120]}"))
     step("queue", queue)
     step("version floor", floor)
+    step("delegation program", program)
     if now - doc["heads_ts"] >= HEADS_S or not any("rows" in d for d in doc["calendar"].values()):      # files from before 25 December 2026 have none
         step("development branches", heads)
         a, b = FIRST_CALENDAR
@@ -364,7 +381,7 @@ def main():
         r.raise_for_status()
         return r.text
     seen = announced(data_dir)
-    doc = update(load(data_dir), seen, get, parse_agave_feature_names, time.time())
+    doc = update(load(data_dir), seen, get, parse_agave_feature_names, time.time(), running_epochs(data_dir))
     if not args.dry_run:
         path = Path(data_dir) / CACHE_FILE
         with open(f"{path}.tmp", "w") as f:

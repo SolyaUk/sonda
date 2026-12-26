@@ -23,6 +23,8 @@ On the same seven months these rules give some 170 messages, and one per epoch:
   endpoint    a block engine, BAM node, relayer, entrypoint or public RPC has not answered for ten minutes (half
               an hour on the test clusters); all that fails at one provider together is one message
   gate        a new rule of the protocol opens with the next epoch: how much of the stake is ready for it
+  program     from one of the next epochs on the delegation program of the Foundation takes no older release, and some of its
+              validators still run one: once for each such epoch, two days before
   epoch       once per epoch of mainnet: who came and went, votes, hosts, DoubleZero, BAM, software, and how many have
               raised their commission while there is still time to leave (SIMD-0249)
 
@@ -35,15 +37,20 @@ The functions here know nothing of Telegram and of the clock, so the past can be
 import json
 import logging
 import os
+import sys
 import threading
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
+from pathlib import Path
 from urllib.parse import urlencode
 
 import departures
 import endpoint_history
 import skipped_slots
 from provider_series import slug
+
+sys.path.append(str(Path(__file__).resolve().parent.parent / "analyzer"))
+import delegation_program                                                 # noqa: E402
 
 logger = logging.getLogger("telegram")
 
@@ -53,6 +60,7 @@ NAMES = {MAINNET: "Mainnet", "testnet": "Testnet", "devnet": "Devnet"}
 MOST = 12                         # messages a day
 DAY = 86400
 SAVE_S = 300
+PROGRAM_S = 2 * DAY               # so long before the first epoch that needs a newer release
 
 HALTED_S = 600
 TOGETHER_S = 180                  # the same four as in epochs.py; after a longer pause nobody knows who went dark with whom
@@ -431,6 +439,20 @@ def gates(memory, ts, cluster, upgrades, epoch, hours):
     return out
 
 
+def program(memory, ts, metrics):
+    """metrics: metrics.sfdp, see delegation_program.py. What concerns nobody is no news."""
+    told, out = memory.setdefault("told", []), []
+    for v in delegation_program.coming(metrics):
+        left = datetime.fromisoformat(v["begins"]).timestamp() - ts if v["begins"] else None
+        if left is None or left > PROGRAM_S or not v["not_ready"] or v["epoch"] in told:
+            continue
+        told.append(v["epoch"])
+        out.append(f"📋 *Mainnet: the delegation program needs newer software*\n\nFrom epoch {v['epoch']}, in about {max(1, round(left / 3600))} hours, the program of the Solana Foundation takes {v['words']}.\n"
+                   f"{v['not_ready']} of its {metrics['validators']} validators run something older. What counts is the release at the beginning of the epoch.\n\n[The rules]({metrics['url']})")
+    del told[:-10]
+    return out
+
+
 def rule(g):
     simds, name = ", ".join(f"SIMD-{n}" for n in g.get("simds") or []), g.get("title") or g["id"]
     return esc(f"{simds} ({name})" if simds else name)
@@ -585,6 +607,8 @@ class NetworkEvents:
                 slot, done = chain.get("slot_time_ms_typical"), snapshot.get("epoch_completed_percent")
                 hours = max(1, round((100 - done) / 100 * 432000 * slot / 3.6e6)) if slot and done is not None else None
                 out += gates(own("gates"), ts, cluster, metrics["upgrades"], snapshot["epoch"], hours)
+            if metrics.get("sfdp"):
+                out += program(own("program"), ts, metrics["sfdp"])
             if cluster == MAINNET and snapshot.get("epoch") is not None and (snapshot.get("epoch_completed_percent") or 0) >= EPOCH_PCT:
                 out += epoch_begins(own("epoch"), facts(snapshot, validators, self.firedancer))
         rows = checks(snapshot)

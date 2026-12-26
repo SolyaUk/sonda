@@ -32,6 +32,11 @@ from Solana clusters and produces JSON snapshots.
   `record.upgrades`, readiness for post-quantum signatures. A build of a test cluster that is
   in neither main repository goes to `OTHER_BUILDS`.
 
+- **`delegation_program.py`**: the rules of the delegation program of the Solana Foundation, and who
+  meets them. The lowest releases for the running epoch and the next five come from
+  `api.solana.org`, read by `upgrades.py`; the other limits stand at the top of the file and have to
+  be changed by hand when https://solana.org/delegation-criteria changes.
+
 - **`endpoints.yaml`**: endpoint definitions per cluster
   (Solana entrypoints, RPC official, Jito BAM/block-engine, Harmonic, etc.)
   used for reachability checks. Add new clusters here when expanding.
