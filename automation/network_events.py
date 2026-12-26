@@ -558,7 +558,7 @@ class NetworkEvents:
 
     def __init__(self, path, send, tell, firedancer=()):
         self.path, self.send, self.tell, self.firedancer, self.lock = str(path), send, tell, firedancer, threading.Lock()
-        self.saved, self.learned = 0, (None, None)
+        self.saved, self.learned, self.ill = 0, (None, None), {}
         try:
             with open(self.path, encoding="utf-8") as f:
                 self.memory = json.load(f)
@@ -575,6 +575,10 @@ class NetworkEvents:
             if texts or ts - self.saved >= SAVE_S:
                 self.save()
                 self.saved = ts
+            ill = [name for name, said in self.ill.items() if not said]
+            self.ill.update(dict.fromkeys(ill, True))
+        for name in ill:
+            self.tell(f"Messages of the public channel: the rule {name} fails, the others go on. The reason is in the log")
         for send, text in letters:
             if send:
                 send(text)
@@ -584,14 +588,24 @@ class NetworkEvents:
         memory, metrics = self.memory.setdefault(cluster, {}), snapshot.get("metrics") or {}
         own, chain, out = (lambda key: memory.setdefault(key, {})), metrics.get("chain") or {}, []
         validators = staked(snapshot)
-        out += halt(own("halt"), ts, cluster, chain)
+
+        def ask(name, work):                                      # a rule that fails does not silence the others, nor what they have just found
+            try:
+                out.extend(work())
+            except Exception as e:
+                if name not in self.ill:
+                    self.ill[name] = False
+                    logger.warning(f"network events, {cluster}: the rule {name} fails", exc_info=e)
+
+        ask("halt", lambda: halt(own("halt"), ts, cluster, chain))
         if validators and chain.get("status") in ("live", "degraded") and not chain.get("snapshot_rpc_stale"):
             if cluster == MAINNET:
-                out += places(own("places"), ts, {r["vote_account"]: (bool(r.get("delinquent")), home(r), r.get("stake_percentage") or 0, r.get("version")) for r in validators})
-                out += leaving(own("leaving"), ts, {r["identity_pubkey"]: (home(r)[0], r.get("stake_percentage") or 0) for r in validators if home(r) and r.get("identity_pubkey") and not r.get("delinquent")}, self.operators())
+                ask("places", lambda: places(own("places"), ts, {r["vote_account"]: (bool(r.get("delinquent")), home(r), r.get("stake_percentage") or 0, r.get("version")) for r in validators}))
+                ask("leaving", lambda: leaving(own("leaving"), ts, {r["identity_pubkey"]: (home(r)[0], r.get("stake_percentage") or 0)
+                                                                   for r in validators if home(r) and r.get("identity_pubkey") and not r.get("delinquent")}, self.operators()))
                 rate, done = (metrics.get("cluster_health") or {}).get("average_stake_weighted_skip_rate"), snapshot.get("epoch_completed_percent")
                 if rate is not None and done is not None:
-                    out += skipped(own("skipped"), ts, snapshot.get("epoch"), done, rate)
+                    ask("skipped", lambda: skipped(own("skipped"), ts, snapshot.get("epoch"), done, rate))
             known, who = own("known"), Counter()                  # a node that is off for a while is no longer in gossip, and has no place then
             for r in validators:
                 if home(r):
@@ -602,18 +616,18 @@ class NetworkEvents:
                     who[home(r)[0]] += r.get("stake_percentage") or 0
             share = (metrics.get("cluster_health") or {}).get("delinquent_stake_percent")
             if share is not None:
-                out += offline(own("offline"), ts, cluster, share, who.most_common(3), sum(bool(r.get("delinquent")) for r in validators))
+                ask("offline", lambda: offline(own("offline"), ts, cluster, share, who.most_common(3), sum(bool(r.get("delinquent")) for r in validators)))
             if metrics.get("upgrades") and snapshot.get("epoch") is not None:
                 slot, done = chain.get("slot_time_ms_typical"), snapshot.get("epoch_completed_percent")
                 hours = max(1, round((100 - done) / 100 * 432000 * slot / 3.6e6)) if slot and done is not None else None
-                out += gates(own("gates"), ts, cluster, metrics["upgrades"], snapshot["epoch"], hours)
+                ask("gate", lambda: gates(own("gates"), ts, cluster, metrics["upgrades"], snapshot["epoch"], hours))
             if metrics.get("sfdp"):
-                out += program(own("program"), ts, metrics["sfdp"])
+                ask("program", lambda: program(own("program"), ts, metrics["sfdp"]))
             if cluster == MAINNET and snapshot.get("epoch") is not None and (snapshot.get("epoch_completed_percent") or 0) >= EPOCH_PCT:
-                out += epoch_begins(own("epoch"), facts(snapshot, validators, self.firedancer))
+                ask("epoch", lambda: epoch_begins(own("epoch"), facts(snapshot, validators, self.firedancer)))
         rows = checks(snapshot)
         if rows:
-            out += endpoints(own("endpoints"), ts, cluster, rows)
+            ask("endpoint", lambda: endpoints(own("endpoints"), ts, cluster, rows))
         return out
 
     def operators(self):

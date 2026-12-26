@@ -984,10 +984,16 @@ def main():
     record, outages = cluster.record(up, chain), common_outages(cluster, up, seen)
     docs = {"trends.json": trends, "moves.json": moves, "record.json": record, "outages.json": outages,
             "halts.json": {"meta": cluster.meta(), **halts(args.cluster, paths["data_dir"])}}
-    if args.cluster == "mainnet-beta":
-        docs["halts.json"]["skipped"] = skipped_slots.explained(skipped_slots.of_database(conn, args.cluster), by_hand("halts_past.json")[args.cluster]["skipped"])
-        docs["departures.json"], together = in_a_hurry(conn, cluster, names, seen)
-        save(out / "operators.json", together)                    # who moves together: for our own counting only
+    if args.cluster == "mainnet-beta":                            # without these two everything else is still published
+        try:
+            docs["halts.json"]["skipped"] = skipped_slots.explained(skipped_slots.of_database(conn, args.cluster), by_hand("halts_past.json")[args.cluster]["skipped"])
+        except Exception as e:
+            logger.warning(f"{args.cluster}: nothing about skipped blocks: {type(e).__name__}: {e}")
+        try:
+            docs["departures.json"], together = in_a_hurry(conn, cluster, names, seen)
+            save(out / "operators.json", together)                # who moves together: for our own counting only
+        except Exception as e:
+            logger.warning(f"{args.cluster}: nothing about departures: {type(e).__name__}: {e}")
     for name, doc in docs.items():
         save(out / name, doc)
     logger.info(f"{args.cluster}: epochs {cluster.epochs[0]}..{cluster.epochs[-1]}, {len(moves['moves'])} moves, {len(outages['events'])} common outages, shared fate {trends['lines']['shared_fate'][-1]}%")

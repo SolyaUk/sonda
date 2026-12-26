@@ -53,3 +53,17 @@ def test_a_halt_has_a_beginning_and_an_end():
 def test_numbers_and_names_in_words():
     assert [network_events.span(s) for s in (20, 60, 600, 6000, 7200, 260000)] == ["1 minute", "1 minute", "10 minutes", "1 h 40 min", "2 hours", "3 days"]
     assert network_events.both(["A"]) == "A" and network_events.both("ABC") == "A, B and C" and network_events.both("ABCDEFG") == "A, B, C and 4 more"
+
+
+def test_a_rule_that_fails_does_not_silence_the_others(monkeypatch, tmp_path):
+    def broken(*_):
+        raise KeyError("x")
+    monkeypatch.setattr(network_events, "places", lambda *_: ["news"])
+    monkeypatch.setattr(network_events, "leaving", broken)
+    sent, told = [], []
+    events = network_events.NetworkEvents(tmp_path / "memory.json", send=sent.append, tell=told.append)
+    row = {"vote_account": "V", "identity_pubkey": "I", "role": "validator", "activated_stake_lamports": 10, "stake_percentage": 1.0}
+    snapshot = {"records": [row], "epoch": 1, "metrics": {"chain": {"status": "live"}, "cluster_health": {"delinquent_stake_percent": 25.0}}}
+    for minute in range(12):
+        events.cycle(network_events.MAINNET, snapshot, BEGIN + 60 * minute)
+    assert "news" in sent and len(told) == 1 and "the rule leaving fails" in told[0]      # said once, to the private bot
