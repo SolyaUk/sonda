@@ -50,7 +50,7 @@ SONDA is built for a specific question: how to make tactical decisions about Sol
 
 **Per-validator and per-datacenter history.** Validators move datacenters. Operators switch to backup nodes. ASNs grow and shrink. SONDA tracks all of this over time: every validator since May 2024, the stake by provider and country since May 2021.
 
-**Verified data foundation.** Every IP is checked against four independent geolocation providers (DB-IP, IPInfo, GeoJS, ip-api), with DoubleZero device locations used as protocol-verified ground truth. Databases are often wrong about rented servers, so SONDA also proves the location of validators: by ping from a public network of probes, and where ping does not reach by their neighbours, the routers before them and the lists of the providers themselves. Without this foundation, every map and metric on top of it would inherit the errors of whichever single source was chosen.
+**Verified data foundation.** Every IP is checked against four independent geolocation providers (DB-IP, IPInfo, GeoJS, ip-api), with DoubleZero device locations used as protocol-verified ground truth. Databases are often wrong about rented servers, so SONDA also proves the location of validators: by ping from a public network of probes, and where ping does not reach by their neighbours, the routers before them and the lists of the providers themselves. Without this foundation, every map and metric on top of it would inherit the errors of whichever single source was chosen. [What it was checked against](#what-it-was-checked-against).
 
 **Multi-cluster coverage.** Mainnet, testnet, devnet, and `alpenglow-community`, the community cluster where protocol changes run before the public networks. It started with the Alpenglow consensus, which mainnet has been running since epoch 1064, and has been testing post-quantum transaction signatures since December 2026. Each cluster looks very different. SONDA covers all four with the same pipeline.
 
@@ -413,6 +413,22 @@ An outside source can stop without an error: it keeps answering, with the figure
 | `max_epochs`, `max_days` | The age that is still accepted |
 | `stale` | Older than that |
 | `hidden` | Fields of the validators that are not published until the source is back |
+
+### What it was checked against
+
+A figure that is counted from outside should be the same as the one of those who know. Where such a figure exists, we put ours next to it:
+
+| What SONDA says | Compared with | Result |
+|---|---|---|
+| How many votes of a validator have arrived, epoch 1124 | The count that the Solana Foundation makes for its delegation program | 330 validators: in the middle 0.01 points apart, 329 of them less than half a point. Both find one below 95% |
+| Where a server stands, epoch 1123 | The places that the Foundation uses for the same program | The same network for 334 of 335 validators (one was moving that day) and the same city for 328. Of the other six we have proven five by ping |
+| The city of a server that does not answer to ping, told by its neighbours | 446 servers whose city is proven by ping | 442 times the same city, 4 times a town 55 km away |
+| The scores of the Jito pool in epoch 1120, by its rules | The scores on the chain, 24 December 2026 | 627 of 627 the same, to the last bit |
+| Who has a place in that pool after a scoring, said four to six epochs before | The scoring | 248 of 250 |
+| Whose stake that pool takes back first | 92 decreases on the chain, 21 December 2026 | The queue stopped at the same validator |
+| Whose stake the Foundation takes back for an old release | What it did on 26 December 2026 | All 18 that SONDA had named lost it. One more did as well: it had updated too late for that epoch, and SONDA had taken it for ready. Now the accounts on the chain are watched too |
+| Which servers do not hear each other | [Vortex](https://vx.tools), which reads the signatures in every block | 53 of 53 pairs are in its list |
+| How many validators there were in 2022 and 2023 | Validator Health Reports of the Foundation | To within 1.5% |
 
 ---
 

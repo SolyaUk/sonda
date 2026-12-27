@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Solana Network Decentralization Analyzer v3.29
+Solana Network Decentralization Analyzer v3.31
 ==============================================
 Changes in v3.30.0 (2026-12-27):
 - metrics.sfdp.stake and record.sfdp.stake: where the stake of the delegation
