@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
 """
-Solana Network Decentralization Analyzer v3.31
+Solana Network Decentralization Analyzer v3.32
 ==============================================
+Changes in v3.32.0 (2026-12-28):
+- record.doublezero_pay and metrics.doublezero_pay, on mainnet: how many of its
+  blocks have arrived at DoubleZero, what it was paid for them month by month,
+  whether it has said where it wants to be paid, and in how many epochs nothing
+  has arrived although it is set up to send (automation/doublezero_pay.py).
+
 Changes in v3.31.0 (2026-12-27):
 - record.tip_account and metrics.tip_accounts, on mainnet: does a validator that
   takes tips have an account for them in this epoch, and how many blocks has it
@@ -605,7 +611,7 @@ DZ_LIST_TIMEOUT = 25
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.31.0"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.32.0"   # published in every snapshot; raise it with every change of the data
 
 # v3.29: the price of a SOL in US dollars, an account that Pyth keeps on mainnet (https://docs.pyth.network/price-feeds)
 PRICE_ACCOUNT = "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE"
@@ -933,6 +939,7 @@ class NodeInfo:
     earnings: Optional[Dict] = None                  # v3.27: does it pay for itself (earnings.py), mainnet only
     bam_subsidy: Optional[Dict] = None               # v3.30: the subsidy of Jito for BAM, and what of it has not been claimed (income.py)
     tip_account: Optional[Dict] = None               # v3.31: is there an account for the tips of this epoch (tip_watch.py)
+    doublezero_pay: Optional[Dict] = None            # v3.32: do its blocks arrive at DoubleZero, and does the money reach it (doublezero_pay.py)
     checks: Optional[Dict] = None                    # v3.16: see CHECK_LIMITS
     testnet_pubkey: Optional[str] = None
     icon_url: Optional[str] = None
@@ -1334,6 +1341,7 @@ WATCH_MAX_AGE_S = 1800                   # older than this: the watch is not run
 TICKETS_LOW = 2                          # v3.19: so many tickets left, or fewer, and nobody adds money: running out
 REWARDS_MAX_EPOCHS = 4                   # v3.23: rewards.json that ends longer ago than this says nothing about now
 SUBSIDY_OLD_S = 2 * 86400         # v3.30: who has claimed what of the subsidy for BAM
+DOUBLEZERO_OLD_S = 2 * 86400      # v3.32: who can be paid by DoubleZero
 PROGRAM_STAKE_OLD_S = 7200        # v3.30: metrics.sfdp.stake, seconds without an answer
 PROGRAM_MAX_EPOCHS = 5                   # v3.29: the same for what the Foundation has said about the epochs of its program
 TOP_UP = 50_000_000                      # lamports; smaller sums that come to a vote account are not a top-up
@@ -1690,6 +1698,16 @@ def tip_account_of(vote, doc):
         return None
     return {"epoch": doc["epoch"], "open": True if vote in doc["has"] else False if gone else None, "blocks": gone[0] if gone else None,
             "since": datetime.fromtimestamp(gone[1], timezone.utc).isoformat(timespec="minutes") if gone else None, "last_epoch_blocks": before}
+
+
+def doublezero_of(row, epoch, set_up):
+    """record.doublezero_pay (v3.32) from a row of doublezero/now.json (doublezero_pay.py). epoch: the last one of the export, set_up: is it seen as set up
+    to send its blocks right now? None for a validator that never sent anything there."""
+    silent = row["silent"] if set_up else None
+    if not row["months"] and not row["last"] and not silent:
+        return None
+    return {"epoch": epoch, "slots": row["slots"], "led": row["led"], "last_epoch": row["last"], "silent_epochs": silent, "address": row["address"], "months": row["months"],
+            "waits": row["waits"], "waits_usdc": round(sum(x for _, x in row["waits"]), 2)}
 
 
 def ticket_of(vote, doc):
@@ -2412,6 +2430,7 @@ class SolanaNetworkAnalyzer:
         self.earnings = None                     # v3.27: metrics.earnings, mainnet
         self.bam_subsidy = None                  # v3.30: metrics.bam_subsidy, mainnet
         self.tip_accounts = None                 # v3.31: metrics.tip_accounts, mainnet
+        self.doublezero_pay = None               # v3.32: metrics.doublezero_pay, mainnet
         self.jito_check = None                   # v3.20: the rules of the Jito steward applied by us (mainnet)
         self.records: List[NodeInfo] = []
         self.all_ips: Set[str] = set()
@@ -2513,6 +2532,7 @@ class SolanaNetworkAnalyzer:
         self._judge_validators()     # v3.16
         self._attach_stake_sources()  # v3.26, needs the places; non-critical
         self._attach_subsidy()       # v3.30: income/waiting.json, non-critical
+        self._attach_doublezero_pay()  # v3.32: doublezero/now.json, non-critical
         self._attach_program()       # v3.28: the delegation program of the Foundation, needs the places too; non-critical
         self._attach_since()         # v3.26: epochs/<cluster>/since.json, non-critical
         self._attach_commission_ahead()  # v3.27: epochs/<cluster>/rates.json, non-critical
@@ -3972,6 +3992,30 @@ class SolanaNetworkAnalyzer:
             return None
         slots = ((100 - done) / 100 + epoch - self.current_epoch - 1) * 432000
         return datetime.fromtimestamp(round((time.time() + slots * pace / 1000) / 300) * 300, timezone.utc).isoformat(timespec="minutes")
+
+    def _attach_doublezero_pay(self):
+        """v3.32: record.doublezero_pay and metrics.doublezero_pay from doublezero/now.json, which source_watch.py writes with doublezero_pay.py."""
+        self.doublezero_pay = None
+        if self.cluster != "mainnet-beta" or not self.data_dir:
+            return
+        try:
+            with open(os.path.join(self.data_dir, "doublezero", "now.json")) as f:
+                doc = json.load(f)
+            if time.time() - doc["at"] > DOUBLEZERO_OLD_S:
+                return
+            rows = []
+            for r in self.records:
+                row = doc["rows"].get(r.identity_pubkey) if r.is_validator and r.vote_account else None
+                r.doublezero_pay = doublezero_of(row, doc["epoch"], bool(r.dz_multicast_publisher)) if row else None
+                if r.doublezero_pay:
+                    rows.append(r.doublezero_pay)
+            without, silent = [x for x in rows if not x["address"] and x["waits"]], [x for x in rows if x["silent_epochs"]]
+            self.doublezero_pay = {"epoch": doc["epoch"], "slots_pct": doc["all"]["slots_pct"], "validators": doc["all"]["validators"], "no_address": len(without),
+                                   "waits_usdc": round(sum(x["waits_usdc"] for x in without)), "silent": len(silent), "months": doc["all"]["months"]}
+        except FileNotFoundError:
+            pass
+        except Exception as e:                    # the snapshot does not wait for it
+            logger.warning(f"⚠️  DoubleZero: {type(e).__name__}: {e}")
 
     def _attach_subsidy(self):
         """v3.30: record.bam_subsidy and metrics.bam_subsidy from income/waiting.json, which source_watch.py writes with income.py."""
@@ -5791,6 +5835,7 @@ class SolanaNetworkAnalyzer:
             "earnings": self.earnings,             # v3.27 (mainnet, null elsewhere)
             "bam_subsidy": self.bam_subsidy,       # v3.30 (mainnet, null elsewhere)
             "tip_accounts": self.tip_accounts,     # v3.31 (mainnet, null elsewhere and while tip_watch.py is not running)
+            "doublezero_pay": self.doublezero_pay,  # v3.32 (mainnet, null elsewhere)
             "upgrades": self.upgrades,             # v3.21 (every cluster; null while upgrades.py has not run)
             "sfdp": self.sfdp,                     # v3.28 (mainnet, null elsewhere)
             "post_quantum": self._pq_metrics(),    # v3.13 step 7 (null without version 2 transactions)
@@ -6332,6 +6377,7 @@ class SolanaNetworkAnalyzer:
                 "earnings": rec.earnings,                                # v3.27 (mainnet)
                 "bam_subsidy": rec.bam_subsidy,                          # v3.30 (mainnet)
                 "tip_account": rec.tip_account,                          # v3.31 (mainnet)
+                "doublezero_pay": rec.doublezero_pay,                    # v3.32 (mainnet)
                 "upgrades": rec.upgrades,                                # v3.21
                 "checks": rec.checks,                                    # v3.16
                 "mev_commission": rec.mev_commission,

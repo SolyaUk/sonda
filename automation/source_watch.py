@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-source_watch.py - how much of the stake of mainnet the Foundation and the pools gave, epoch by epoch (v1.2, 2026-12-27)
+source_watch.py - how much of the stake of mainnet the Foundation and the pools gave, epoch by epoch (v1.3, 2026-12-28)
 
 Trillium keeps for every finished epoch since May 2024 how much of the stake of each validator came from the Solana
 Foundation and from the stake pools (see analyzer/stake_sources.py for how this is read). One file per epoch is kept in
@@ -17,6 +17,7 @@ first; then it has nothing more to ask. Whenever a file has come it writes and p
   epochs/mainnet-beta/earnings.json           does a validator pay for itself, see earnings.py
   epochs/mainnet-beta/income/<vote>.json      what every epoch has brought to a validator, source by source, and income.json for all
                                               of them together; the subsidy of Jito is asked for here as well, see income.py
+  epochs/mainnet-beta/doublezero.json         what DoubleZero pays for the blocks that it gets, and whom it cannot pay, see doublezero_pay.py
   epochs/mainnet-beta/closed_accounts.json    vote accounts that had stake once and that nobody lists any more, with the first and
                                               the last epoch in which they were seen: past_from_chain.py can ask for their history
 
@@ -41,6 +42,7 @@ import yaml
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "analyzer"))
 import block_income                                                       # noqa: E402
+import doublezero_pay                                                     # noqa: E402
 import earnings                                                           # noqa: E402
 import income                                                             # noqa: E402
 import stake_sources                                                      # noqa: E402
@@ -65,6 +67,7 @@ class SourceWatch(threading.Thread):
         self.data, self.folder = Path(data_dir), Path(data_dir) / "stake_sources"
         self.stop, self.publish, self.poll_s = stop, publish, poll_s
         self.subsidy, self.send = income.Subsidy(data_dir), send            # send: series_upload.send() without the config
+        self.doublezero, self.shares = doublezero_pay.Payments(data_dir), {}  # shares: {identity: what DoubleZero pays it}
         self.refused, self.published, self.sent = {}, 0, None
 
     def have(self):
@@ -191,15 +194,36 @@ class SourceWatch(threading.Thread):
         docs, every = income.build(income.blocks(self.folder, [e for e in have if e in days]), earned, self.gifts(), days, prices={int(e): x for e, x in prices.items()})
         if not every:
             return True
+        for vote, spans in self.identities().items():
+            if vote in docs and spans:
+                docs[vote]["doublezero"] = doublezero_pay.of_one(self.shares.get(spans[-1][2]))
         sent, failed = self.send(docs, f"epochs/{CLUSTER}/income/", folder / "uploaded.json")
         _, more = self.send({"income": every}, f"epochs/{CLUSTER}/", folder / "uploaded_all.json")
         logger.info(f"income: {sent} of {len(docs)} files, epochs {every['meta']['from_epoch']}..{every['meta']['to_epoch']}" + (f", {len(failed + more)} not uploaded ({(failed + more)[0]})" if failed or more else ""))
         return not failed and not more
 
+    def identities(self):
+        """{vote: [[first epoch, last epoch, identity], ...]}, written by epochs.py"""
+        try:
+            return json.loads((self.data / "epochs" / CLUSTER / "software.json").read_text()).get("identities") or {}
+        except (OSError, ValueError):
+            return {}
+
+    def paid_by_doublezero(self, have):
+        """What DoubleZero pays, see doublezero_pay.py: doublezero.json, or None while something is missing"""
+        led = {e: {vote: row[1] for vote, row in rows.items() if row[1]} for e, rows in income.blocks(self.folder, [e for e in have if e >= doublezero_pay.FROM])}
+        every, self.shares = self.doublezero.count(self.days(), doublezero_pay.by_epoch(led, self.identities()))
+        return {"meta": {"cluster": CLUSTER, "sources": ["DoubleZero Foundation", "Solana", "Trillium"], "updated": datetime.now(timezone.utc).isoformat(timespec="seconds")}, **every} if every else None
+
     def tell(self, have):
         docs = self.build(have)
         if not docs:
             return False
+        try:
+            paid = self.paid_by_doublezero(have)
+            docs.update({"doublezero": paid} if paid else {})
+        except Exception as e:                                             # the others do not depend on it
+            logger.warning(f"DoubleZero: {type(e).__name__}: {e}")
         done = True
         for name, doc in docs.items():
             path = self.data / "epochs" / CLUSTER / f"{name}.json"
@@ -240,7 +264,13 @@ class SourceWatch(threading.Thread):
                 waits = bool(self.subsidy.due(have[-1], time.time()))
             except Exception as e:                                         # Jito is not there: everything else goes on without it
                 logger.warning(f"subsidy of Jito: {type(e).__name__}")
-        others = [p.stat().st_mtime_ns for p in (self.data / "epochs" / CLUSTER / "software.json", self.data / "series" / "paid.json", *sorted(self.subsidy.folder.glob("bam_*.gz"))) if p.exists()]
+            try:
+                if self.doublezero.step(have[-1]):
+                    self.paid_by_doublezero(have)                          # now.json for the analyzer, at once
+            except Exception as e:                                         # nor for DoubleZero
+                logger.warning(f"DoubleZero: {type(e).__name__}")
+        others = [p.stat().st_mtime_ns for p in (self.data / "epochs" / CLUSTER / "software.json", self.data / "series" / "paid.json", *sorted(self.subsidy.folder.glob("bam_*.gz")),
+                                              self.doublezero.folder / "pay.json", *sorted(self.doublezero.folder.glob("slots_*.gz"))) if p.exists()]
         files = [(e, (self.folder / f"{e}.json.gz").stat().st_mtime_ns) for e in have] + others
         if have and files != self.sent and (not todo and not waits or time.time() - self.published >= PUBLISH_S):
             if self.tell(have):

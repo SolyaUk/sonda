@@ -193,7 +193,18 @@ In the ten epochs until 23 December 2026 nine of ten validators earned more than
 
 Per validator `earnings`, for the network `metrics.earnings`, and all of it in `epochs/mainnet-beta/earnings.json`. The method: [`automation/earnings.py`](automation/earnings.py).
 
-An average hides when something has changed. So every validator has a file with a row per epoch, `epochs/mainnet-beta/income/{vote account}.json`: each source by itself, the slots that it led and skipped, the ticket and what is left. It has every epoch since November 2026 and every fourth one since May 2024; before Alpenglow only the blocks and the tips, because the chain did not write down the rest. The subsidy has to be claimed within twenty epochs, and one JitoSOL of six never is: `bam_subsidy` of a validator says what waits and until when, and five epochs before the end its operator reads it in `todo.json` and in the feed. `income.json` has the sums of the network by source, and the validator in the middle among those with as much stake. What DoubleZero pays to its publishers is not in it. The method: [`automation/income.py`](automation/income.py).
+An average hides when something has changed. So every validator has a file with a row per epoch, `epochs/mainnet-beta/income/{vote account}.json`: each source by itself, the slots that it led and skipped, the ticket and what is left. It has every epoch since November 2026 and every fourth one since May 2024; before Alpenglow only the blocks and the tips, because the chain did not write down the rest. The subsidy has to be claimed within twenty epochs, and one JitoSOL of six never is: `bam_subsidy` of a validator says what waits and until when, and five epochs before the end its operator reads it in `todo.json` and in the feed. `income.json` has the sums of the network by source, and the validator in the middle among those with as much stake. What DoubleZero pays comes once a month and stands beside it. The method: [`automation/income.py`](automation/income.py).
+
+### What DoubleZero pays
+
+DoubleZero sells a feed of fresh blocks. A validator that sends its blocks there gets a part of what the customers pay, by the number of its leader slots that arrive, and since August 2026 a program on Solana pays that once a month. For November it was 28,796 USDC for 386 validators, 22 USDC for the one in the middle. SONDA reads the program and the public export of the DoubleZero Foundation, which has the slots of every epoch. The two agree to the slot: for each of the four months the slots of the export are the weights on the chain.
+
+Two things that an operator does not hear from anybody else:
+
+- **No address.** The program cannot pay a validator that has not said where to. On 27 December 2026 there were 20,965 USDC waiting for 158 validators, a fifth of every month. One command is enough, `doublezero-solana feeds publisher-rewards configure`: a validator that ran it on 15 December had the money of four months three minutes later. By its code DoubleZero keeps what it cannot pay for three months.
+- **Silence.** Of the 356 validators that are set up to send their blocks, not one block had arrived from 35 in five epochs. Their tunnel is up, so everything looks well. Whoever has just been set up is not counted.
+
+`doublezero_pay` of a validator says how many of its blocks have arrived, what it got month by month, what waits, and for how many epochs it has been silent. In `todo.json` and in the feed its operator reads both. For the network `metrics.doublezero_pay`, and since August 2026 epoch by epoch `epochs/mainnet-beta/doublezero.json`: in August 56% of all leader slots of mainnet arrived at DoubleZero, now it is 41%. The method: [`automation/doublezero_pay.py`](automation/doublezero_pay.py).
 
 ### What an update costs
 
@@ -295,7 +306,7 @@ And the stake? For everything of that kind that validators did on mainnet from M
 
 | Source | Data |
 |---|---|
-| **DoubleZero** | Device locations, validator connections, multicast groups |
+| **DoubleZero** | Device locations, validator connections, multicast groups; the leader slots that have arrived there, from the public export of the DoubleZero Foundation, and what they are paid, from its program on Solana |
 | **BAM** | Node topology, validator mapping, stake %; IBRL: how long every validator holds its leader slots |
 | **Rakurai** | MEV-optimized validator detection, geo distribution |
 | **Trillium** | Client types, vote latency, slot duration, SFDP status, stake accounts sorted by who delegates them |
@@ -507,6 +518,7 @@ sonda/
 │   ├── block_income.py             What a leader slot brings, by place and by software
 │   ├── earnings.py                 Does a validator pay for its admission ticket, and out of what
 │   ├── income.py                   The same epoch by epoch, source by source, with the subsidy of Jito
+│   ├── doublezero_pay.py           What DoubleZero pays for the blocks of a validator, and whose money waits for an address
 │   ├── survival.py                 Who is still there after 90, 180 and 365 days, by stake and by place
 │   ├── what_followed.py            What became of the stake after a move, a new commission or an outage
 │   ├── update_cost.py              How long validators are offline when they update, with a spare server and without

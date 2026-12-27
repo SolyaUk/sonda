@@ -72,6 +72,7 @@ data.sonda.network/
 │   │   ├── earnings.json            ~65 KB, mainnet only: what an epoch brings to every validator, next to the price of its ticket
 │   │   ├── income.json              ~40 KB, mainnet only: what the epochs since May 2024 have brought to all validators, by source and by stake
 │   │   ├── income/{vote}.json       ~10 KB, mainnet only: the same for one validator, a row per epoch
+│   │   ├── doublezero.json          ~5 KB, mainnet only: how many of the blocks arrive at DoubleZero, and what it pays for them month by month
 │   │   ├── after_move.json          ~15 KB, mainnet only: what validators earned before and after they moved, and those who stayed
 │   │   ├── after_move_cases.json    ~340 KB, mainnet only: every single move since May 2024
 │   │   ├── what_followed.json       ~10 KB, mainnet only: the stake 30, 90 and 180 days after a move, a change of commission or an outage
@@ -234,7 +235,7 @@ What the operator of a validator should know today is in `current/<cluster>/todo
 }
 ```
 
-`kind` is one of `offline` (it does not vote right now, and since when), `tips` (it makes blocks without an account for tips), `ticket` (the SOL for the admission tickets runs out), `upgrade` (a rule opens with the next epoch that the software does not know, or it does not find BAM after 1 February 2027), `provider` (a trouble there on which its customers have to act), `program` (the delegation program of the Foundation), `votes` (servers that do not hear each other), `pool` (a place in the Jito pool), `maintenance` (work announced for its city).
+`kind` is one of `offline` (it does not vote right now, and since when), `tips` (it makes blocks without an account for tips), `ticket` (the SOL for the admission tickets runs out), `subsidy` (money that waits for its operator, from Jito for BAM or from DoubleZero), `upgrade` (a rule opens with the next epoch that the software does not know, or it does not find BAM after 1 February 2027), `provider` (a trouble there on which its customers have to act), `program` (the delegation program of the Foundation), `votes` (servers that do not hear each other), `doublezero` (it is set up to send its blocks to DoubleZero, and none arrive), `pool` (a place in the Jito pool), `maintenance` (work announced for its city).
 
 What reaches the people who stake is in `rewards` of every validator and in `metrics.rewards` (mainnet):
 
@@ -266,7 +267,8 @@ What an epoch brings to the operator is in `earnings` of the validator (averages
 { "vote": "...", "format": 1,
   "fields": ["epoch", "stake_sol", "slots", "skipped", "commission_sol", "fees_sol", "tips_sol", "gravity_sol", "rakurai_sol", "landx_sol", "preconf_sol", "bam_sol", "cost_sol", "net_sol"],
   "rows": [[613, 80000, 84, 1, null, 4.1, 0.5, 0, 0, 0, 0, 0, null, null], [1125, 130000, 155, 0, 0.0, 1.8, 0.0, 0.04, 0, 0.02, 0, 0.25, 0.8, 1.31]],
-  "bam": { "unclaimed": [[1124, 0.32], [1125, 0.25]], "never_claimed_sol": 0 } }
+  "bam": { "unclaimed": [[1124, 0.32], [1125, 0.25]], "never_claimed_sol": 0 },
+  "doublezero": { "fields": ["month", "slots", "usdc"], "months": [["2026-10", 3704, 22.08], ["2026-11", 1680, 9.28]], "address": true, "waits_usdc": 0 } }
 ```
 
 The rows are the epochs since 1080 and every fourth one from 613 (May 2024) to there. `fees_sol` is what the operator keeps of the fees in its blocks, `gravity`, `rakurai`, `landx` and `preconf` are paid next to the block. null = not known: before Alpenglow (epoch 1064) the commission on inflation and the cost of voting, and in an epoch without votes whether a ticket was paid. `net_sol` is all of it less `cost_sol`, the ticket. `bam` is null for a validator that never got the subsidy; `unclaimed` is what still waits, [epoch, SOL], for `claim_epochs` epochs of `income.json`.
@@ -281,6 +283,15 @@ What of the subsidy waits for its operator is in `bam_subsidy` of the validator,
 `epoch`, `jitosol` and `claimed` are of the last epoch that Jito has counted, `unclaimed` what still can be claimed: [epoch, JitoSOL, the last epoch in which it can be]. That last epoch stands on the chain, in the account from which the subsidy of an epoch is paid; what nobody has claimed by its end goes back to Jito. `claim_until` is the end of the first of them. From five epochs before on it is a line in `todo.json` (kind `subsidy`) and in the feed. `metrics.bam_subsidy` has the sums, and in `next` what goes back first: how many validators, how much, when.
 
 `tip_account` says whether a validator that takes tips has opened an account for them in this epoch: `{ "epoch": 1126, "open": false, "blocks": 12, "since": "2026-12-27T14:00+00:00", "last_epoch_blocks": null }`. `open` is null as long as it has made fewer than eight blocks, `blocks` are those that it has made without the account, and `last_epoch_blocks` the same of the epoch before, when it had none until its end. Null for a validator that took no tips in the last epoch. `metrics.tip_accounts` has the sums.
+
+What DoubleZero pays for the blocks of a validator is in `doublezero` of its file in `income/`, in USDC and month by month, because it is paid once a month: it is in none of the rows and not in `net_sol`. Null for a validator that has never got anything there. Before August 2026 another program paid, and its accounts are gone. On the record, for every validator that has sent something or is set up to:
+
+```json
+"doublezero_pay": { "epoch": 1125, "slots": 184, "led": 192, "last_epoch": 1125, "silent_epochs": null, "address": false,
+                    "months": [["2026-10", 3718, 22.17], ["2026-11", 4224, 23.34]], "waits": [["2026-10", 22.17], ["2026-11", 23.34]], "waits_usdc": 45.51 }
+```
+
+`slots` of the `led` leader slots of `epoch` have arrived, `last_epoch` is the last one in which any did. `silent_epochs`: it is set up to send its blocks right now, and in so many epochs in a row it has led and none has arrived; null = nothing to say. `address`: it has said where it wants to be paid. What it cannot be paid is in `waits`, as long as DoubleZero keeps it, three months. `metrics.doublezero_pay` has the sums, and `epochs/mainnet-beta/doublezero.json` the whole time since August 2026: under `epochs` the slots that have arrived (`slots`, `slots_pct` of all leader slots of mainnet) and from how many `validators`, under `months` what the feeds have brought (`usdc`), what the validators get of it (`validators_usdc`, null until the month has been counted) and what waits for those without an address (`no_address`, `no_address_usdc`). An epoch belongs to the month in which it ends.
 
 The old addresses of BAM go away on 1 February 2027, and from then on a validator needs software that [reads the registry of Jito](https://bam.dev/validators/). `metrics.bam.registry` says how many have it (null from that day on), and in `todo.json` the others find a line of the kind `upgrade`:
 

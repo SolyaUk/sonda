@@ -344,6 +344,20 @@ def of_tips(t):
     return {}
 
 
+def of_doublezero(p):
+    """{key: text}: money of DoubleZero that waits for an address, and blocks that do not arrive there. p: record.doublezero_pay"""
+    out, name = {}, lambda m: f"{datetime.strptime(m, '%Y-%m'):%B}"
+    if not p["address"] and p["waits_usdc"] >= 1:
+        first, last = p["waits"][0][0], p["waits"][-1][0]
+        span = (f"{name(first)}{'' if first[:4] == last[:4] else ' ' + first[:4]} to " if first != last else "") + f"{name(last)} {last[:4]}"
+        out[f"doublezero {last}"] = (f"DoubleZero has {p['waits_usdc']:.2f} USDC for its blocks of {span} and cannot pay them out, because nobody has said where to. "
+                                     "One command does that: doublezero-solana feeds publisher-rewards configure. By its code DoubleZero keeps the money for three months")
+    if p["silent_epochs"]:
+        since = f"since epoch {p['last_epoch']}" if p["last_epoch"] else f"in the last {p['silent_epochs']} epochs"
+        out[f"silence {p['last_epoch'] or 0}"] = f"It is set up to send its blocks to DoubleZero, but none of them has arrived there {since}, so it is not paid for them"
+    return out
+
+
 def warnings(records, queue, scoring, notices=(), today=None, program=None):
     """{vote: {key: text}}. records: of validators.json, queue: metrics.upgrades, scoring: (epoch, places) of the next scoring of the Jito pool, notices: of notices.json, program: metrics.sfdp"""
     names = {r["vote_account"]: r["name"] for r in records if r.get("vote_account") and r.get("name")}
@@ -360,6 +374,8 @@ def warnings(records, queue, scoring, notices=(), today=None, program=None):
         for key, text in (of_subsidy(r["bam_subsidy"]) if (r.get("bam_subsidy") or {}).get("unclaimed") else {}).items():
             out[vote][key] = text
         for key, text in (of_tips(r["tip_account"]) if r.get("tip_account") else {}).items():
+            out[vote][key] = text
+        for key, text in (of_doublezero(r["doublezero_pay"]) if r.get("doublezero_pay") else {}).items():
             out[vote][key] = text
         for g in (r.get("upgrades") or {}).get("misses") or ():
             if g in waits:
@@ -409,7 +425,7 @@ def silent(records):
 
 
 # the first word of a key -> what it is about, the most urgent first
-ABOUT = {"offline": "offline", "tips": "tips", "ticket": "ticket", "bam": "subsidy", "gate": "upgrade", "notice": "provider", "program": "program", "reach": "upgrade", "unheard": "votes", "leaves": "votes", "jito": "pool", "work": "maintenance"}
+ABOUT = {"offline": "offline", "tips": "tips", "ticket": "ticket", "bam": "subsidy", "doublezero": "subsidy", "gate": "upgrade", "notice": "provider", "program": "program", "reach": "upgrade", "unheard": "votes", "leaves": "votes", "silence": "doublezero", "jito": "pool", "work": "maintenance"}
 
 
 def to_do(found):

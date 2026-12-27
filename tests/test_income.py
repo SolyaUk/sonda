@@ -216,3 +216,27 @@ def test_from_the_files_to_the_site(tmp_path, monkeypatch):
     assert json.loads((tmp_path / "income" / "prices.json").read_text()) == {"1066": earnings.PRICE}
     (home / "software.json").write_text(json.dumps({"names": [], "stays": {}}))                 # as epochs.py wrote it before
     assert w.incomes([1064, 1065, 1066]) and dict(zip(income.FIELDS, sent["epochs/mainnet-beta/income/small"]["rows"][-1]))["bam_sol"] is None       # not known, and not nothing
+
+
+def test_what_doublezero_pays_is_beside_it(tmp_path, monkeypatch):
+    """Once a month, in USDC: not in the rows of the epochs, and not in what is left."""
+    files(tmp_path / "stake_sources")
+    (tmp_path / "series").mkdir()
+    (tmp_path / "series" / "earned.json").write_text(json.dumps(income.entries(HISTORIES, 1067, FIRST)))
+    home, sent = tmp_path / "epochs" / "mainnet-beta", {}
+    home.mkdir(parents=True)
+    (home / "software.json").write_text(json.dumps({"names": [], "stays": {}, "identities": {"big": [[1057, 1066, "him"]], "small": [[1057, 1065, "old me"], [1066, 1066, "me"]]}}))
+    w = source_watch.SourceWatch(tmp_path, threading.Event(), send=lambda docs, prefix, memory: sent.update({prefix + name: doc for name, doc in docs.items()}) or (len(docs), []))
+    monkeypatch.setattr(w, "days", lambda: {**DAYS, 1067: "2026-11-01"})
+    have = [1057, LAST_OLD, 1064, 1065, 1066]
+    assert w.paid_by_doublezero(have) is None                                                        # nothing has been asked yet
+    for e, rows in {1064: {"him": 100, "old me": 4}, 1065: {"him": 50}, 1066: {"him": 40, "me": 2}}.items():
+        w.doublezero.folder.mkdir(exist_ok=True)
+        w.doublezero.path(e).write_bytes(gzip.compress(json.dumps(rows).encode()))
+    w.doublezero.keep("pay.json", {"at": 0, "addresses": ["him"], "months": {"2026-11": {"usdc": 100, "feeds": 1, "pays": 42.0, "weight": 420_000, "own": 273_000, "posted": 9e9}}})
+    doc = w.paid_by_doublezero(have)
+    assert doc["epochs"] == [1064, 1065, 1066] and doc["slots_pct"] == [100.0, 48.08, 40.38] and doc["months"][0]["no_address_usdc"] == 2
+    assert w.incomes(have)
+    assert sent["epochs/mainnet-beta/income/big"]["doublezero"] == {"fields": ["month", "slots", "usdc"], "months": [["2026-11", 40, 40.0]], "address": True, "waits_usdc": 0}
+    assert sent["epochs/mainnet-beta/income/small"]["doublezero"] == {"fields": ["month", "slots", "usdc"], "months": [["2026-11", 2, 2.0]], "address": False, "waits_usdc": 2.0}
+    assert sent["epochs/mainnet-beta/income/off"].get("doublezero") is None and sent["epochs/mainnet-beta/income"]["meta"]["not_counted"] == ["doublezero"]

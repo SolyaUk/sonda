@@ -15,7 +15,8 @@ back as there are figures, so that an operator sees what has changed and since w
   cost         the admission ticket, one for every epoch in which the validator was admitted and voted. Before Alpenglow every
                vote was a transaction and had its own fee, which we have not counted: then there is no cost and no net
 
-What DoubleZero pays to its publishers is not in it, nor a private agreement, nor what the server costs.
+What DoubleZero pays comes once a month and stands beside the epochs, see doublezero_pay.py. A private agreement is not in it, nor
+what the server costs.
 
 The blocks: files of source_watch.py, every epoch since 1080 and every fourth one from May 2024 to there. Inflation, stake and
 the commission on MEV: <data_dir>/series/earned.json, written by validator_series.py once an epoch with entries(). The subsidy:
