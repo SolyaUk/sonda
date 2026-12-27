@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-snapshot_watch.py - how to get into a cluster today, and who gives a snapshot (v1.1, 2026-12-25)
+snapshot_watch.py - how to get into a cluster today, and who gives a snapshot (v1.2, 2026-12-27)
 
 A node that starts does not replay the chain from its first block. It takes a snapshot of all accounts from
 another node and replays only what came after. For that its operator has to know three things, and all of
@@ -8,7 +8,9 @@ them change without notice:
 
   - the shred version, a number that is new after every restart of a cluster: nodes with another one are
     not heard. No document has it; here it is the one that most of the stake runs on, from gossip;
-  - entrypoints that answer (the analyzer checks them every cycle);
+  - entrypoints that answer (the analyzer checks them every cycle). Where the documentation names none, as for
+    the community cluster, the ones that people pass on in a chat go silent after a while. But any node in
+    gossip can be an entrypoint, so three that are in the cluster the longest and answer like one are listed;
   - whom to take the snapshot from. A starting node asks those that announce an open RPC port in gossip, and
     with --only-known-rpc only the ones that its operator has named with --known-validator. The documentation
     of Agave names a few for every cluster, but does not say whether they are still there.
@@ -62,6 +64,8 @@ KEEP_DAYS = 14                    # how long a node is remembered, and its answe
 SHARE_DAYS = 7                    # gave_pct is over so many days
 FRESH_S = 3600                    # "fresh": no more than an hour of blocks to replay
 AHEAD_SLOTS = 5000                # a snapshot from the future is not from this chain
+MORE = 3                          # so many nodes as entrypoints, where the documentation names none
+MORE_ASKED = 12                   # and so many are asked for it at most
 DOCS_URL = "https://raw.githubusercontent.com/anza-xyz/docs.anza.xyz/main/src/clusters/available.md"
 DOCS_PAGE = "https://docs.anza.xyz/clusters/available"
 DOCS_S = 6 * 3600
@@ -148,6 +152,25 @@ def reachable(address):
         return False
 
 
+def knock(address):
+    """The first thing a starting node asks an entrypoint, over TCP on its gossip port: what is my address, and which shred
+    version has the cluster (Agave: net-utils/src/ip_echo_server.rs). The answer to the second, None if there is none.
+    The eight ports that it could ask to be tried are all 0, so the other side does nothing more."""
+    try:
+        with socket.create_connection(split(address), timeout=ANSWER_S) as s:
+            s.sendall(bytes(20) + b"\n")
+            got = b""
+            while len(got) < 27:
+                part = s.recv(27 - len(got))
+                if not part:
+                    break
+                got += part
+    except OSError:
+        return None
+    at = 12 if got[4:8] == bytes(4) else 24                       # behind an address of 4 or of 16 bytes
+    return int.from_bytes(got[at + 1:at + 3], "little") if got[:4] == bytes(4) and got[at:at + 1] == b"\1" and len(got) >= at + 3 else None
+
+
 # ---------------------------------------------------------------------------
 # The documentation
 # ---------------------------------------------------------------------------
@@ -181,7 +204,7 @@ def days_between(a, b):
     return (datetime.fromisoformat(b) - datetime.fromisoformat(a)).days
 
 
-def report(cluster, now, tip, slot_ms, genesis, shred, versions, rows, nodes, records, entrypoints, docs, docs_ts, live, total):
+def report(cluster, now, tip, slot_ms, genesis, shred, versions, rows, nodes, records, entrypoints, docs, docs_ts, live, total, more=()):
     """The published file. rows: {address: what ask() said and when}, nodes: {address: identity} in gossip now, records: {identity: record of the analyzer}."""
     today = iso(now)[:10]
     giving = {a: r for a, r in rows.items() if r["kind"] == "gives" and a in nodes}
@@ -226,7 +249,7 @@ def report(cluster, now, tip, slot_ms, genesis, shred, versions, rows, nodes, re
     return {"meta": {"generated": iso(now), "cluster": cluster, "every_minutes": POLL_S // 60, "listed": "docs" if cluster in COUNTED_ONLY else "all"},
             "genesis_hash": genesis, "live": live, "slot": tip, "slot_ms": slot_ms,
             "shred_version": shred.get("version"), "shred_since": iso(shred["since"]) if shred.get("since") else None, "shred_versions": versions,
-            "entrypoints": [{"host": hosts.get(e["name"]), **e} for e in entrypoints],
+            "entrypoints": [{"host": hosts.get(e["name"]), **e} for e in entrypoints], "more_entrypoints": list(more),
             "docs": {"url": DOCS_PAGE, "read": iso(docs_ts), "same_genesis": docs["genesis"] == genesis,
                      "validators": [named(i, name) for i, name in docs["validators"]]} if docs else None,
             "counts": {"nodes": total, "rpc": len(nodes), "asked": len(asked), "give": len(giving), "fresh": len(fresh),
@@ -306,6 +329,21 @@ class SnapshotWatch(Watch):
                     self.tell(f"{self.cluster}: the shred version has changed from {old} to {order[0]}, the cluster was restarted.")
         return [{"version": v, "nodes": count[v], "stake_pct": round(100 * stake[v] / total, 2) if total else None} for v in order[:10]]
 
+    def more_entrypoints(self, records, entrypoints):
+        """Validators that answer like an entrypoint right now, those first that are in the cluster the longest. Nobody has to keep a list of them up to date."""
+        known, out = {e["address"] for e in entrypoints}, []
+        there = [r for r in records.values() if r.get("role") == "validator" and not r.get("delinquent") and r.get("ip_address") and r.get("gossip_port")]
+        there.sort(key=lambda r: (-(r.get("age_epochs") or 0), -int(r.get("activated_stake_lamports") or 0)))
+        for r in there[:MORE_ASKED]:
+            address, geo = f"{r['ip_address']}:{r['gossip_port']}", r.get("geolocation") or {}
+            if address in known or not reachable(address) or knock(address) != self.shred.get("version"):
+                continue
+            out.append({"address": address, "identity": r["identity_pubkey"], "name": r.get("name"), "provider": geo.get("provider"), "city": geo.get("metro") or geo.get("city"),
+                        "country_code": geo.get("country_code"), "age_epochs": r.get("age_epochs")})
+            if len(out) == MORE:
+                break
+        return out
+
     def step(self):
         now = time.time()
         records, entrypoints, summary = self.files()
@@ -320,7 +358,8 @@ class SnapshotWatch(Watch):
         self.rows = {a: r for a, r in self.rows.items() if a in at or now - r["asked"] < KEEP_DAYS * 86400}
         chain = (summary.get("metrics") or {}).get("chain") or {}
         doc = report(self.cluster, now, tip, chain.get("slot_time_ms_typical"), self.genesis or summary.get("genesis_hash"), self.shred, versions, self.rows, at, records,
-                     entrypoints, self.docs, self.docs_ts, chain.get("status") == "live", len(nodes))
+                     entrypoints, self.docs, self.docs_ts, chain.get("status") == "live", len(nodes),
+                     [] if self.docs or not self.docs_ts else self.more_entrypoints(records, entrypoints))
         self.save()
         if self.persist:
             path = os.path.join(self.home, "snapshots.json")
