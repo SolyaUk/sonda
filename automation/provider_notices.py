@@ -259,7 +259,7 @@ def document(seen, pages, places, by_hand, now):
             cities = [(c["country_code"], c["city"]) for c in n["cities"]]
             n["validators"] = places.validators(provider, cities or places.homes.get(provider) or ())
             n["note"], n["warning"] = (hand.get(k) if n["state"] == "now" else None for k in ("note", "warning"))
-            out.append({k: n.get(k) for k in ("id", "provider", "by", "kind", "state", "part", "title", "from", "to", "cities", "validators", "note", "warning", "url", "changed")})
+            out.append({k: n.get(k) for k in ("id", "provider", "by", "kind", "state", "part", "title", "from", "to", "cities", "validators", "note", "warning", "url", "first_seen", "changed")})
     order = {"now": 0, "ahead": 1, "over": 2}
     late = sorted((n for n in out if n["state"] != "ahead"), key=lambda n: n["from"], reverse=True)
     out = sorted([*late, *sorted((n for n in out if n["state"] == "ahead"), key=lambda n: n["from"])], key=lambda n: order[n["state"]])

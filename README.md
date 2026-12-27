@@ -13,6 +13,7 @@
 - **Public data:** [what the files are](docs/DATA.md), for example [the numbers of mainnet](https://data.sonda.network/current/mainnet-beta/network_summary.json)
 - **Events as they happen:** [SONDA Network Events](https://t.me/sonda_network_events) in Telegram, and the same as a feed for readers, Slack and Discord: [Atom](https://data.sonda.network/events.xml), [JSON Feed](https://data.sonda.network/events.json)
 - **Follow one validator:** a feed for each of them, `https://data.sonda.network/feeds/{vote account}.xml`: moves, commissions, outages, software, whether the Foundation delegates to it, and warnings for its operator. No account, no bot. What concerns each of them today is in one file: `current/mainnet-beta/todo.json`.
+- **Follow one hosting provider:** `https://data.sonda.network/feeds/host/{provider}.xml`, for example [TeraSwitch](https://data.sonda.network/feeds/host/teraswitch.xml): validators that come and go, outages that they share, announced work. In Slack: `/feed subscribe` and the address.
 - **What comes next, in your calendar:** [calendar.ics](https://data.sonda.network/calendar.ics) for Google Calendar, Apple Calendar or Outlook: when testnet, devnet and mainnet move to the next release, when its new rules begin to open, which rule opens with the next epoch, when the Jito pool counts its scores. One cluster only: `calendar/testnet.ics`, `calendar/devnet.ics`, `calendar/mainnet-beta.ics`; the next epochs of mainnet: `calendar/epochs.ics`; the work that a hosting provider has announced: `calendar/providers/teraswitch.ics` and [others](#what-the-providers-announce).
 - **The whole history as tables:** eleven CSV files for spreadsheets and notebooks: the network, its providers, countries, cities and clients epoch by epoch since 2021, where every validator stood, commissions, outages. [How to read them](docs/DATA.md#tables-for-spreadsheets-and-notebooks)
 - **What is new:** [CHANGELOG.md](CHANGELOG.md)
@@ -465,6 +466,7 @@ sonda/
 │   ├── provider_series.py          Every hosting provider, epoch by epoch
 │   ├── weeks.py                    What has changed on mainnet in a week
 │   ├── timeline.py                 What has happened to every validator, and a feed for each of them
+│   ├── host_feeds.py               What happens at every hosting provider, as a feed
 │   ├── release_history.py          How fast the stake moves to a new release, how ready it was for every feature
 │   ├── past_from_chain.py          Where validators stood from May 2024 to April 2026, rebuilt once from the chain
 │   ├── past_from_records.py        Where validators stood from May 2021 to May 2024, from public records of that time

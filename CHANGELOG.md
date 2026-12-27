@@ -2,6 +2,14 @@
 
 What has changed for those who use SONDA, the newest first. File names are paths below `https://data.sonda.network/`, and [docs/DATA.md](docs/DATA.md) says what is in them. The number in brackets is the version of the analyzer, `analyzer_version` in every snapshot. The site has a [history of its own](https://github.com/SolyaUk/sonda-network/commits/main).
 
+## 27 December 2026 (3.31.0)
+
+New:
+
+- **A feed for every hosting provider:** which validators came and from where, which left and where to, outages that they shared, hours in which many left at once, announced work. For feed readers, Slack and Discord. `feeds/host/{provider}.xml`
+- **What the figures were checked against,** in [one table](README.md#what-it-was-checked-against): the count of votes that the Solana Foundation makes itself, the scores of the Jito pool on the chain, places of servers, and more
+- `first_seen` in `notices.json`: when SONDA read an announcement for the first time
+
 ## 27 December 2026 (3.30.0)
 
 New:

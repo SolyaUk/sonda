@@ -106,6 +106,7 @@ import after_move
 import datasets
 import departures
 import endpoint_history
+import host_feeds
 import proven_places
 import provider_series
 import release_history
@@ -1132,6 +1133,19 @@ def main():
                 logger.info(f"{args.cluster}: timelines of {len(stories)} validators, {sent} files and {more} feeds" + (f", {len(failed + bad)} not uploaded ({(failed + bad)[0]})" if failed + bad else ""))
         except Exception as e:
             logger.warning(f"{args.cluster}: no timelines: {type(e).__name__}: {e}")
+        try:
+            said = series_upload.remembered(Path(paths["data_dir"]) / "notices" / "notices.json").get("notices") or ()
+            hosts = host_feeds.feeds(cluster, weeks.names(Path(paths["data_dir"]) / "current" / args.cluster / "cards.json"), outages["events"],
+                                     docs.get("departures.json", {}).get("events") or (), said, past("voted")["voted"])
+            if args.no_upload:
+                (out / "feeds" / "host").mkdir(parents=True, exist_ok=True)
+                for name, text in hosts.items():
+                    (out / "feeds" / "host" / f"{name}.xml").write_text(text, encoding="utf-8")
+            else:
+                sent, failed = series_upload.send(hosts, "feeds/host/", out / "host_feeds_uploaded.json", config, "xml")
+                logger.info(f"{args.cluster}: feeds of {len(hosts)} providers, {sent} files" + (f", {len(failed)} not uploaded ({failed[0]})" if failed else ""))
+        except Exception as e:
+            logger.warning(f"{args.cluster}: no feeds of providers: {type(e).__name__}: {e}")
         try:
             tables = datasets.documents(paths["data_dir"], past, spots, trends, moves, record, outages)
             if args.no_upload:

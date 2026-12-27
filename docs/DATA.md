@@ -10,6 +10,7 @@ Everything that SONDA counts is public at `https://data.sonda.network/`, without
 | The history in a spreadsheet or a notebook | [eleven tables](#tables-for-spreadsheets-and-notebooks) |
 | The history for a program | [`trends.json`, `past.json`, `past_2021.json`](#epochs-trends-moves-records-outages-endpoints-and-series) |
 | What the operator of each validator should know today | [`current/mainnet-beta/todo.json`](https://data.sonda.network/current/mainnet-beta/todo.json) |
+| What happens at one hosting provider | as a feed: `feeds/host/{slug}.xml`; epoch by epoch: `epochs/mainnet-beta/providers/{slug}.json` |
 | What has happened to one validator | `epochs/mainnet-beta/timeline/{vote account}.json`, as a feed `feeds/{vote account}.xml` |
 | What is happening to the network | [`events.json`](https://data.sonda.network/events.json), as a feed [`events.xml`](https://data.sonda.network/events.xml) |
 | What comes next | [`calendar.json`](https://data.sonda.network/calendar.json), for a calendar [`calendar.ics`](https://data.sonda.network/calendar.ics) |
@@ -92,6 +93,7 @@ data.sonda.network/
 │   └── alpenglow-community/
 ├── events.xml, events.json          The last 100 messages of the public channel, as Atom and as JSON Feed
 ├── feeds/{vote}.xml                 The last 30 events of a validator of mainnet as Atom
+├── feeds/host/{slug}.xml            The last 40 of a hosting provider: who came and left, common outages, announced work
 ├── datasets/*.csv                   The whole history as tables; index.json explains every column
 ├── notices.json                    What hosting providers say on their status pages: now, ahead, the last 60 days
 ├── calendar.ics, calendar.json      What comes next: releases, new rules, the scores of the Jito pool; also calendar/{cluster}.ics, calendar/epochs.ics, calendar/providers/{slug}.ics
