@@ -182,7 +182,7 @@ def test_what_the_operator_hears():
     assert "of December 2026 to January 2027 and" in timeline.of_doublezero(year)["doublezero 2027-01"]
     assert timeline.of_doublezero(of(row(address=False, last=1125, months=[["2026-11", 1, 0.4]], waits=[["2026-11", 0.4]]))) == {}         # less than a dollar
     stopped, never = of(row(silent=16, last=1078)), of(row(silent=5))
-    assert timeline.of_doublezero(stopped) == {"silence 1078": "It is set up to send its blocks to DoubleZero, but none of them has arrived there since epoch 1078, so it is not paid for them"}
+    assert timeline.of_doublezero(stopped) == {"silence 1078": "It is set up to send its blocks to DoubleZero, but none of them has arrived there since epoch 1078, so it is not paid for them. Every second time that begins with an update of the software"}
     assert "in the last 5 epochs" in timeline.of_doublezero(never)["silence 0"] and timeline.of_doublezero(of(row(silent=16, last=1078, months=[["2026-10", 1, 1]]), False)) == {}
     said = timeline.to_do(timeline.warnings([{"vote_account": "v", "doublezero_pay": {**owed, "silent_epochs": 2}}], None, None))
     assert [x["kind"] for x in said["v"]] == ["subsidy", "doublezero"]

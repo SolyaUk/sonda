@@ -408,6 +408,19 @@ class Cluster:
             before = state
         return line
 
+    def shared(self, calc):
+        """{vote: [(epoch, per cent of all stake that shares its provider or country, at its provider, in its country, place), ...]} for timeline.py"""
+        out = defaultdict(list)
+        for epoch, rows, homes in zip(self.epochs, self.rows, self.homes):
+            state = {v: (homes[v], r.stake) for v, r in rows.items() if v in homes and r.stake}
+            each, provider, country = calc.shared_fate([(s, p[0], p[1]) for p, s in state.values()])[0], Counter(), Counter()
+            for p, s in state.values():
+                provider[p[0]] += s; country[p[1]] += s
+            whole = sum(country.values())
+            for (vote, (p, _)), x in zip(state.items(), each):
+                out[vote].append((epoch, 100 * x, 100 * provider[p[0]] / whole, 100 * country[p[1]] / whole, p))
+        return out
+
     def record(self, up, chain):
         """Time offline and changes of commission of everybody in the current set."""
         validators = {}
@@ -950,7 +963,18 @@ def past(name):
         return json.load(f)
 
 
-def told(conn, cluster, trends, moves, record, outages, data_dir, out):
+def connections(conn, cluster, up):
+    """{identity: [(time, connected to DoubleZero), ...]} for timeline.py, from the first time that we looked to the last one"""
+    out = defaultdict(list)
+    changes = [(i, ts, (old, new)) for i, ts, old, new in conn.execute("SELECT identity, ts, old_value, new_value FROM node_changes WHERE cluster=? AND field='dz_connected' ORDER BY ts", (cluster.cluster,))]
+    for identity, ts, (old, new) in timeline.together_only(changes):
+        on = lambda x: str(x).lower() == "true"
+        out[identity] = out[identity] or [(up.first, on(old))]
+        out[identity].append((datetime.fromisoformat(ts).timestamp(), on(new)))
+    return {identity: rows + [(up.now, None)] for identity, rows in out.items()}
+
+
+def told(conn, cluster, trends, moves, record, outages, data_dir, out, analyzer, up):
     """({vote: document}, {vote: feed}): what has happened to every validator, see timeline.py."""
     before, current = past("stays"), Path(data_dir) / "current" / cluster.cluster
     dates = {**dict(zip(before["epochs"], before["dates"])), **dict(zip(trends["epochs"], trends["dates"]))}
@@ -970,7 +994,8 @@ def told(conn, cluster, trends, moves, record, outages, data_dir, out):
         save(out / "timeline_notes.json", notes)
     except (OSError, ValueError, KeyError) as e:
         logger.warning(f"{cluster.cluster}: no new warnings in the timeline: {type(e).__name__}")
-    events = timeline.build(cluster, dates, after_move.chains(before, moves), record, outages, past("outages"), states, given, notes)
+    events = timeline.build(cluster, dates, after_move.chains(before, moves), record, outages, past("outages"), states, given, notes,
+                            {code: name for code, (name, _) in analyzer.COUNTRY_INFO.items()}, cluster.shared(analyzer), connections(conn, cluster, up))
     docs = timeline.documents(events, weeks.names(current / "cards.json"))
     return docs, {vote: timeline.feed(doc, dates) for vote, doc in docs.items()}
 
@@ -1120,7 +1145,7 @@ def main():
         except Exception as e:
             logger.warning(f"{args.cluster}: no weeks: {type(e).__name__}: {e}")
         try:
-            stories, feeds = told(conn, cluster, trends, moves, record, outages, paths["data_dir"], out)
+            stories, feeds = told(conn, cluster, trends, moves, record, outages, paths["data_dir"], out, analyzer, up)
             if args.no_upload:
                 for name, doc in stories.items():
                     save(out / "timeline" / f"{name}.json", doc)

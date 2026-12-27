@@ -17,7 +17,8 @@ Two things that an operator does not hear from anybody:
                configure. The money waits, by the code of the program for three months. Who said it on 15 December 2026 had the
                money of four months three minutes later
   silence      a validator can be set up to send its blocks, with its tunnel up, and nothing arrives: on 27 December 2026 that
-               was so for 35 of 356
+               was so for 35 of 356. From August to December there were 122 times in which nothing arrived from a validator for
+               three epochs or longer although it led blocks. 62 of them began in the very epoch of an update, 13 would be chance
 
 Kept in <data_dir>/doublezero/: slots_<epoch>.json.gz, the export as it is; pay.json, the months and who has an address, asked
 every six hours; set_up.json, since which epoch a validator is seen as set up to send, and the last one in which it was: who has

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Solana Network Decentralization Analyzer v3.32
+Solana Network Decentralization Analyzer v3.33
 ==============================================
 Changes in v3.32.0 (2026-12-28):
 - record.doublezero_pay and metrics.doublezero_pay, on mainnet: how many of its
@@ -611,7 +611,7 @@ DZ_LIST_TIMEOUT = 25
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.32.0"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.33.0"   # published in every snapshot; raise it with every change of the data
 
 # v3.29: the price of a SOL in US dollars, an account that Pyth keeps on mainnet (https://docs.pyth.network/price-feeds)
 PRICE_ACCOUNT = "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE"

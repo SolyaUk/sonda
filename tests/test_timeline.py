@@ -23,7 +23,7 @@ def network(software=None, votes=("a",)):
     software = software or {}
     rows = [{v: Row(f"identity of {v}", "192.0.2.1", FRANKFURT, 50.0, software[v][i][0] if v in software else "Agave", False, 5, 0) for v in votes} for i in range(len(DATES))]
     snaps = [{"validator_locations": [{"vote": v, "id": f"identity of {v}", "version": software[v][i][1] if v in software else "4.5.0"} for v in votes]} for i in range(len(DATES))]
-    return SimpleNamespace(epochs=list(DATES), rows=rows, snaps=snaps)
+    return SimpleNamespace(epochs=list(DATES), rows=rows, snaps=snaps, dates=[f"{d}T00:00:00+00:00" for d in DATES.values()], homes=[{v: r.place for v, r in x.items()} for x in rows])
 
 
 def story(vote="a", cluster=None, stays=None, record=None, outages=(), **more):
