@@ -657,7 +657,9 @@ def fetch_jpool(prev, force, epoch):
     for ep in (epoch, epoch - 1):
         if prev and prev.get("source_epoch") == ep and not force and prev.get("ranked"):
             logger.info(f"jpool_perf: epoch {ep} already cached ({len(prev['ranked'])} ranked)")
-            return prev
+            for v in prev["ranked"].values():                          # kept by a version that took a 0 for a place
+                v["has_perf_stake"] = bool(v.get("perf_stake_sol"))
+            return {**prev, "places": sum(v["has_perf_stake"] for v in prev["ranked"].values())}
         r = requests.get(SVT_JPOOL.format(epoch=ep), timeout=HTTP_TIMEOUT, headers=UA)
         if r.status_code != 200:
             logger.info(f"jpool_perf: epoch {ep} -> http {r.status_code}")
@@ -673,10 +675,10 @@ def fetch_jpool(prev, force, epoch):
             if not vote or not pr:
                 continue
             details = v.get("actualStakeDetails") or {}
-            perf = details.get("performance")
+            perf = details.get("performance")                       # 0 for whom all of the stake has other reasons: that is no place
             ranked[vote] = {"rank": int(pr), "stake_details": details,
-                            "has_perf_stake": perf is not None,
-                            "perf_stake_sol": lamports_to_sol(perf) if perf is not None else 0}
+                            "has_perf_stake": bool(perf),
+                            "perf_stake_sol": lamports_to_sol(perf) if perf else 0}
         places = sum(1 for v in ranked.values() if v["has_perf_stake"])
         logger.info(f"jpool_perf: epoch {ep}, {len(ranked)} ranked of {len(rows)} rows, {places} with performance stake")
         return {"source": "svt.one jpool-scores", "source_epoch": ep, "updated": now_iso(),

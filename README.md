@@ -476,6 +476,7 @@ sonda/
 │   ├── pace_watch.py               How fast the chain runs, and what the way between its leaders costs
 │   ├── program_watch.py            How the Solana Foundation has judged the validators of its delegation program
 │   ├── pools_fetch.py              Stake pool ranks and on-chain pool stake
+│   ├── pool_files.py               The same as a small file for each of the pools with a public ranking
 │   ├── validator_series.py         Stake and performance of every validator, epoch by epoch, from the chain
 │   ├── after_move.py               What validators earned before and after every move since May 2024
 │   ├── block_income.py             What a leader slot brings, by place and by software

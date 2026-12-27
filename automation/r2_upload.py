@@ -46,7 +46,7 @@ CURRENT_FILES = [
 ]
 # Not on every cluster, or not at once. They change slowly, and every upload counts (a million in a month are free), so with a
 # cycle of a minute they go up only every fifth time.
-WHEN_THERE = ["jito.json", "jagpool.json", "sfdp.json", "unheard.json", "todo.json"]
+WHEN_THERE = ["jito.json", "jagpool.json", "sfdp.json", "unheard.json", "todo.json", "pools/xshin.json", "pools/sol-strategies.json", "pools/jpool.json"]
 SLOW = 280                 # seconds
 
 

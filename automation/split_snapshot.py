@@ -12,6 +12,7 @@ Output structure (mirrors R2 bucket):
     cards.json             - the same validators in a few fields, for link previews and widgets
     jito.json              - mainnet: who keeps a place in the pool of Jito and what the others can change
     jagpool.json           - mainnet: the validators of JagPool, where each of them stands and how we know that
+    pools/<name>.json      - mainnet: whom xSHIN, SOL Strategies and JPool rank, and where they stand, see pool_files.py
     sfdp.json              - mainnet: the validators in the delegation program of the Foundation and which of its rules they miss
     unheard.json           - which leaders do not get whose votes, see unheard.py
     todo.json              - what the operator of a validator should know today, see timeline.py
@@ -32,6 +33,8 @@ import sys
 from collections import Counter
 from pathlib import Path
 from datetime import datetime, timezone
+
+import pool_files
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
@@ -275,6 +278,13 @@ def split_snapshot(snapshot_path: str, data_dir: str) -> dict:
                 files["jagpool.json"] = jag
         except Exception as e:                  # the other files must not wait for it
             logger.warning(f"  jagpool.json was not made: {type(e).__name__}: {e}")
+    if cluster == "mainnet-beta":
+        try:
+            meta = {"cluster": cluster, "epoch": epoch, "timestamp": timestamp}
+            table = {r["vote"]: r for r in (dict(zip(CARD_FIELDS, row)) for row in files["cards.json"]["rows"])}
+            files.update(pool_files.tables(validators, ((snap.get("metrics") or {}).get("pools") or {}).get("pools") or {}, table, meta))
+        except Exception as e:
+            logger.warning(f"  the files of the pools were not made: {type(e).__name__}: {e}")
     if (snap.get("metrics") or {}).get("sfdp"):
         try:
             files["sfdp.json"] = sfdp(validators, snap["metrics"]["sfdp"], {"cluster": cluster, "epoch": epoch, "timestamp": timestamp})
@@ -289,6 +299,7 @@ def split_snapshot(snapshot_path: str, data_dir: str) -> dict:
     written = {}
     for filename, data in files.items():
         path = out_dir / filename
+        path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "w") as f:
             json.dump(data, f, separators=(",", ":"), ensure_ascii=False)
         size_kb = path.stat().st_size // 1024
