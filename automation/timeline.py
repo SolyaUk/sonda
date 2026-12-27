@@ -333,6 +333,16 @@ def of_subsidy(s):
                    + (f". {s['unclaimed_jitosol'] - sum(x[1] for x in soon):.2f} JitoSOL more, from {more} later epoch{'s' * (more != 1)}, can be claimed as well" if more else "")}
 
 
+def of_tips(t):
+    """{"tips <epoch>": text}: blocks made without an account for tips by a validator that had one in the epoch before. t: record.tip_account"""
+    if t["open"] is False:
+        return {f"tips {t['epoch']}": f"It has made {t['blocks']} blocks in epoch {t['epoch']} without an account for tips, which it had in epoch {t['epoch'] - 1}. So neither the validator nor its stakers get any. "
+                                      "Where this lasted for a whole epoch, the blocks of some validators brought no fees either. Look into the log of the node"}
+    if t["last_epoch_blocks"]:
+        return {f"tips {t['epoch'] - 1}": f"In all of epoch {t['epoch'] - 1} it had no account for tips, and made {t['last_epoch_blocks']} blocks without one"}
+    return {}
+
+
 def warnings(records, queue, scoring, notices=(), today=None, program=None):
     """{vote: {key: text}}. records: of validators.json, queue: metrics.upgrades, scoring: (epoch, places) of the next scoring of the Jito pool, notices: of notices.json, program: metrics.sfdp"""
     names = {r["vote_account"]: r["name"] for r in records if r.get("vote_account") and r.get("name")}
@@ -347,6 +357,8 @@ def warnings(records, queue, scoring, notices=(), today=None, program=None):
             left = f"pays the admission tickets of {t['epochs']} more epoch{'s' * (t['epochs'] != 1)}" if t["epochs"] else "cannot pay the admission ticket of the next epoch"
             out[vote]["ticket"] = f"The SOL in the vote account {left}, and nobody has topped it up in the last {t['of']}"
         for key, text in (of_subsidy(r["bam_subsidy"]) if (r.get("bam_subsidy") or {}).get("unclaimed") else {}).items():
+            out[vote][key] = text
+        for key, text in (of_tips(r["tip_account"]) if r.get("tip_account") else {}).items():
             out[vote][key] = text
         for g in (r.get("upgrades") or {}).get("misses") or ():
             if g in waits:
@@ -393,7 +405,7 @@ def silent(records):
 
 
 # the first word of a key -> what it is about, the most urgent first
-ABOUT = {"offline": "offline", "ticket": "ticket", "bam": "subsidy", "gate": "upgrade", "notice": "provider", "program": "program", "unheard": "votes", "leaves": "votes", "jito": "pool", "work": "maintenance"}
+ABOUT = {"offline": "offline", "tips": "tips", "ticket": "ticket", "bam": "subsidy", "gate": "upgrade", "notice": "provider", "program": "program", "unheard": "votes", "leaves": "votes", "jito": "pool", "work": "maintenance"}
 
 
 def to_do(found):

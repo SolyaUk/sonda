@@ -6,6 +6,7 @@ What has changed for those who use SONDA, the newest first. File names are paths
 
 New:
 
+- **Blocks without tips, while there is still time.** A validator that takes tips opens an account for them in every epoch. When that fails, no tips reach it and its stakers until the epoch is over: 44 times from 7 November to 23 December 2026, for 43,732 blocks, and in the worst of these epochs the blocks brought no fees either. SONDA looks every ten minutes and says it after eight blocks: `tip_account` of a validator, `metrics.tip_accounts`, a line of the kind `tips` in `todo.json` and in the feed. [How we know](README.md#what-a-block-brings)
 - **A feed for every hosting provider:** which validators came and from where, which left and where to, outages that they shared, hours in which many left at once, announced work. For feed readers, Slack and Discord. `feeds/host/{provider}.xml`
 - **What the figures were checked against,** in [one table](README.md#what-it-was-checked-against): the count of votes that the Solana Foundation makes itself, the scores of the Jito pool on the chain, places of servers, and more
 - `first_seen` in `notices.json`: when SONDA read an announcement for the first time

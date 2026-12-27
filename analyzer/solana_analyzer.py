@@ -2,6 +2,11 @@
 """
 Solana Network Decentralization Analyzer v3.31
 ==============================================
+Changes in v3.31.0 (2026-12-27):
+- record.tip_account and metrics.tip_accounts, on mainnet: does a validator that
+  takes tips have an account for them in this epoch, and how many blocks has it
+  made without one (automation/tip_watch.py).
+
 Changes in v3.30.0 (2026-12-27):
 - metrics.sfdp.stake and record.sfdp.stake: where the stake of the delegation
   program of the Solana Foundation is right now, from the chain, see
@@ -923,6 +928,7 @@ class NodeInfo:
     commission_ahead: Optional[Dict] = None          # v3.27: a change of the commission that does not count yet, mainnet only
     earnings: Optional[Dict] = None                  # v3.27: does it pay for itself (earnings.py), mainnet only
     bam_subsidy: Optional[Dict] = None               # v3.30: the subsidy of Jito for BAM, and what of it has not been claimed (income.py)
+    tip_account: Optional[Dict] = None               # v3.31: is there an account for the tips of this epoch (tip_watch.py)
     checks: Optional[Dict] = None                    # v3.16: see CHECK_LIMITS
     testnet_pubkey: Optional[str] = None
     icon_url: Optional[str] = None
@@ -1671,6 +1677,17 @@ def _dz_is_cli_format(items):
     return False
 
 
+def tip_account_of(vote, doc):
+    """record.tip_account (v3.31) from watch/mainnet-beta_tips.json (tip_watch.py): does a validator that takes tips have an account for them in
+    this epoch? open: None = it has not made enough blocks yet to say so. blocks: made in this epoch without one. last_epoch_blocks: the same in
+    the epoch before, when it had none until its end. None for whoever had no such account in the last epoch either."""
+    gone, before = doc["missing"].get(vote), ((doc.get("last") or {}).get("missing") or {}).get(vote)
+    if vote not in doc["had"] and not before:
+        return None
+    return {"epoch": doc["epoch"], "open": True if vote in doc["has"] else False if gone else None, "blocks": gone[0] if gone else None,
+            "since": datetime.fromtimestamp(gone[1], timezone.utc).isoformat(timespec="minutes") if gone else None, "last_epoch_blocks": before}
+
+
 def ticket_of(vote, doc):
     """record.ticket (v3.19): can this vote account pay for the next epochs? doc: watch/<cluster>_tickets.json, in lamports.
     The ticket is taken in the first block of an epoch, the commission on inflation comes right after it, and the rent
@@ -2385,6 +2402,7 @@ class SolanaNetworkAnalyzer:
         self.commission_ahead = None             # v3.27: metrics.commission_ahead, mainnet
         self.earnings = None                     # v3.27: metrics.earnings, mainnet
         self.bam_subsidy = None                  # v3.30: metrics.bam_subsidy, mainnet
+        self.tip_accounts = None                 # v3.31: metrics.tip_accounts, mainnet
         self.jito_check = None                   # v3.20: the rules of the Jito steward applied by us (mainnet)
         self.records: List[NodeInfo] = []
         self.all_ips: Set[str] = set()
@@ -2460,6 +2478,7 @@ class SolanaNetworkAnalyzer:
         self._attach_pool_ranks()    # v3.13 step 3: pools_cache.json, non-critical
         self._attach_votes()         # v3.13 step 7: watch/<cluster>_votes.json, non-critical
         self._attach_tickets()       # v3.19: watch/<cluster>_tickets.json, non-critical
+        self._attach_tips()          # v3.31: watch/mainnet-beta_tips.json, non-critical
         self._attach_rewards()       # v3.23: series/rewards.json, non-critical
         self._attach_earnings()      # v3.27: epochs/mainnet-beta/earnings.json, non-critical
         self._attach_record()        # v3.16: epochs/<cluster>/record.json, non-critical
@@ -3922,6 +3941,19 @@ class SolanaNetworkAnalyzer:
                 r.ticket = ticket_of(r.vote_account, doc)
                 n += r.ticket is not None
         logger.info(f"✅ Tickets: {n} validators, {doc['price'] / 1e9:g} SOL in epoch {max(map(int, doc['epochs']))}")
+
+    def _attach_tips(self):
+        """v3.31: record.tip_account and metrics.tip_accounts from watch/mainnet-beta_tips.json (tip_watch.py)."""
+        self.tip_accounts = None
+        doc = self._load_watch("tips") if self.cluster == "mainnet-beta" else None
+        if not doc or doc["epoch"] != self.current_epoch:
+            return
+        doc = {**doc, "had": set(doc["had"]), "has": set(doc["has"])}
+        for r in self.records:
+            if r.is_validator and r.vote_account:
+                r.tip_account = tip_account_of(r.vote_account, doc)
+        self.tip_accounts = {"epoch": doc["epoch"], "had_in_last_epoch": len(doc["had"]), "open": len(doc["has"]), "missing": len(doc["missing"]), "missing_blocks": sum(row[0] for row in doc["missing"].values())}
+        logger.info(f"✅ Accounts for tips: {len(doc['has'])} of {len(doc['had'])}, {len(doc['missing'])} validators make blocks without one")
 
     def _epoch_begins(self, epoch):
         """When an epoch begins, as text, by the pace of the last day; None when that is not known."""
@@ -5748,6 +5780,7 @@ class SolanaNetworkAnalyzer:
             "commission_ahead": self.commission_ahead,  # v3.27 (mainnet, null elsewhere)
             "earnings": self.earnings,             # v3.27 (mainnet, null elsewhere)
             "bam_subsidy": self.bam_subsidy,       # v3.30 (mainnet, null elsewhere)
+            "tip_accounts": self.tip_accounts,     # v3.31 (mainnet, null elsewhere and while tip_watch.py is not running)
             "upgrades": self.upgrades,             # v3.21 (every cluster; null while upgrades.py has not run)
             "sfdp": self.sfdp,                     # v3.28 (mainnet, null elsewhere)
             "post_quantum": self._pq_metrics(),    # v3.13 step 7 (null without version 2 transactions)
@@ -6287,6 +6320,7 @@ class SolanaNetworkAnalyzer:
                 "commission_ahead": rec.commission_ahead,                # v3.27 (mainnet)
                 "earnings": rec.earnings,                                # v3.27 (mainnet)
                 "bam_subsidy": rec.bam_subsidy,                          # v3.30 (mainnet)
+                "tip_account": rec.tip_account,                          # v3.31 (mainnet)
                 "upgrades": rec.upgrades,                                # v3.21
                 "checks": rec.checks,                                    # v3.16
                 "mev_commission": rec.mev_commission,

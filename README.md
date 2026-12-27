@@ -183,6 +183,8 @@ From 14 to 23 December 2026 a slot led from Asia brought 6% less (between 1 and 
 
 The result is `epochs/mainnet-beta/block_income.json`, by continent, country, city and software, together with what a slot has brought on average in every epoch. The figures of the blocks are those of [Trillium](https://trillium.so). The method: [`automation/block_income.py`](automation/block_income.py).
 
+**Blocks without tips.** A validator that takes tips opens an account for them in every epoch, with its first block. When that does not happen, no tips reach it and its stakers before the next epoch, and nothing says so. From 7 November to 23 December 2026 there were 44 such epochs of single validators, with 43,732 blocks. And in all four epochs in which the blocks of a validator, 68 to 192 of them, brought no fees at all, that account was missing as well. SONDA looks every ten minutes who has one and tells the operator after eight blocks: `tip_account` of the validator and a line of the kind `tips` in `todo.json`. The method: [`automation/tip_watch.py`](automation/tip_watch.py).
+
 ### Does a validator pay for itself
 
 Since Alpenglow every epoch costs a validator the admission ticket, 0.8 SOL in December 2026, however small its stake is. SONDA adds up what an epoch brings to the operator: the commission on inflation, as the chain has paid it, the fees of the blocks, what is paid beside the blocks, the commission on Jito tips, and the subsidy that Jito gives to those who run BAM until the middle of 2027.
@@ -487,6 +489,7 @@ sonda/
 │   ├── cities.json                 Where every city of moves.json is on the map
 │   ├── vote_watch.py               Missed votes and share in finalization, every 20 s
 │   ├── ticket_watch.py             Who can pay the admission ticket of the next epochs
+│   ├── tip_watch.py                Who makes blocks without an account for tips
 │   ├── pq_watch.py                 Post-quantum signatures in recent blocks
 │   ├── geo_watch.py                Locations of validators proven by ping
 │   ├── geo_route.py                Where ping does not reach: what the names of the last routers say
@@ -591,7 +594,7 @@ What does not belong into every cycle runs at its own pace, so that a slow answe
 | Every 20 seconds | Who votes, and whose votes do not reach which leader: `vote_watch.py` |
 | Every minute, every 5 minutes | Post-quantum signatures, the money for the admission tickets, whether the Foundation has moved the stake of its program: `pq_watch.py`, `ticket_watch.py`, `program_stake.py` |
 | All the time, slowly | Every address is measured again once a week: `geo_watch.py`, `geo_route.py` |
-| Every 10 minutes | Who gives a snapshot: `snapshot_watch.py` |
+| Every 10 minutes | Who gives a snapshot, who makes blocks without an account for tips: `snapshot_watch.py`, `tip_watch.py` |
 | Every hour | Pictures of links, what providers announce, the calendars, the lists of upgrades: `link_cards.py`, `provider_notices.py`, `calendar_feed.py`, `upgrades.py` |
 | Every 6 hours | The rules of the Jito pool and the series of every validator, from the chain: `steward_rules.py`, `validator_series.py` |
 | Every day, every week | Copies of the database, logos: `timeseries.py`, `validator_logos.py`, `dc_logos.py` |

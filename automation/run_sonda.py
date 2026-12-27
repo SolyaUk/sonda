@@ -890,6 +890,7 @@ def _start_watchers(config: dict, notifier, shutdown: threading.Event) -> list:
         from pq_watch import PqWatch, FEATURES
         from geo_watch import GeoWatch, Globalping
         from ticket_watch import TicketWatch
+        from tip_watch import TipWatch
         from pace_watch import CLUSTERS, PaceWatch, count_and_publish
         for cluster, c in clusters_cfg.items():
             urls = c.get("rpc_urls") or [c.get("rpc_url")]
@@ -903,6 +904,8 @@ def _start_watchers(config: dict, notifier, shutdown: threading.Event) -> list:
             out.append(TicketWatch(cluster, urls, paths["data_dir"], shutdown))
             if cluster in FEATURES:
                 out.append(PqWatch(cluster, urls, paths["data_dir"], shutdown))
+            if cluster == "mainnet-beta" and config.get("tip_watch", True):          # v6.22
+                out.append(TipWatch(cluster, urls, paths["data_dir"], shutdown))
             if cluster in CLUSTERS and config.get("pace_watch", True):
                 out.append(PaceWatch(cluster, urls, paths["data_dir"], shutdown, after=count_and_publish(config.get("_config_path"))))
         if watched and config.get("geo_watch", True):
