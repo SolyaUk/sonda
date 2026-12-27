@@ -39,7 +39,7 @@ def test_stays_leaves_and_comes():
 
 
 class Node:
-    """A node as program_stake.py asks it. slot: how far the epoch is"""
+    """A node as program_stake.py asks it. signed: the newest first, slot: how far the epoch is"""
 
     def __init__(self, accounts, signed=(), epoch=EPOCH, slot=240_000):
         self.accounts, self.signed, self.epoch, self.slot, self.asked = accounts, list(signed), epoch, slot, []
@@ -48,17 +48,18 @@ class Node:
         method, params = json["method"], json["params"]
         self.asked.append(method)
         result = {"getEpochInfo": lambda: {"epoch": self.epoch, "slotIndex": self.slot, "absoluteSlot": self.epoch * 432_000 + self.slot},
-                  "getSignaturesForAddress": lambda: self.newer(params[1].get("until")),
+                  "getSignaturesForAddress": lambda: self.page(**params[1]),
                   "getProgramAccounts": lambda: [{"account": {"data": [base64.b64encode(raw).decode(), "base64"]}} for raw in self.accounts]}[method]()
         return type("Answer", (), {"raise_for_status": lambda _: None, "json": lambda _: {"result": result}})()
 
-    def newer(self, until):
-        names = [x["signature"] for x in self.signed]
-        return self.signed[:names.index(until)] if until in names else self.signed
+    def page(self, limit, before=None):
+        start = [x["signature"] for x in self.signed].index(before) + 1 if before else 0
+        return self.signed[start:start + limit]
 
 
-def signature(name, ts, epoch=EPOCH, **more):
-    return {"signature": name, "blockTime": ts, "slot": epoch * 432_000 + 100, "err": None, **more}
+def run(epoch, ts, slots, n=60, every=4, name="run"):
+    """n signatures within a few minutes, the newest first"""
+    return [{"signature": f"{name} {epoch} {i}", "blockTime": ts + i * every, "slot": epoch * 432_000 + slots + i * 18, "err": None} for i in reversed(range(n))]
 
 
 @pytest.fixture
@@ -70,39 +71,53 @@ def watch(tmp_path, monkeypatch):
 
 
 def test_the_accounts_are_only_read_when_something_was_signed(watch, tmp_path):
-    node = Node([account("a", 70_000, 900), account("b", 80_000, 900)], [signature("old", ACTED - 90_000, EPOCH - 1)])
+    node = Node([account("a", 70_000, 900), account("b", 80_000, 900)], run(EPOCH - 1, ACTED - 85_000, 280_000))
     w = watch(node)
-    assert w.step(ACTED - 300) and w.state()["acted"] is None and w.state()["last"] == "old"
+    assert w.step(ACTED - 300) and w.state()["acted"] is None and w.state()["last"] == f"run {EPOCH - 1} 59"
     assert not w.step(ACTED - 60) and node.asked.count("getProgramAccounts") == 1
-    node.accounts, node.signed = [account("a", 70_000, 900), account("b", 80_000, 900, EPOCH)], [signature("second", ACTED + 60), signature("failed", ACTED - 5, err={"InstructionError": [0, "Custom"]}), signature("first", ACTED), *node.signed]
-    assert w.step(ACTED + 200) and w.state()["acted"] == "2026-12-26T15:16:52+00:00" and w.state()["votes"][key("b")] == [0, 80_000, 0]
-    node.signed.insert(0, signature("third", ACTED + 300))
-    assert w.step(ACTED + 400) and w.state()["acted"] == "2026-12-26T15:16:52+00:00"                  # when it began, not when it went on
+    alone = {"signature": "somebody at the keyboard", "blockTime": ACTED - 9000, "slot": EPOCH * 432_000 + 5000, "err": None}
+    node.accounts, node.signed = [account("a", 70_000, 900), account("b", 80_000, 900, EPOCH)], [*run(EPOCH, ACTED, 242_000), alone, *node.signed]
+    assert w.step(ACTED + 300) and w.state()["acted"] == "2026-12-26T15:16:52+00:00" and w.state()["votes"][key("b")] == [0, 80_000, 0]
+    node.signed = [*run(EPOCH, ACTED + 240, 243_100, 20, name="more"), *node.signed]
+    assert w.step(ACTED + 600) and w.state()["acted"] == "2026-12-26T15:16:52+00:00"                  # when it began, not when it went on
+    assert w.state()["runs"] == [[EPOCH - 1, "2026-12-25T15:40:12+00:00", 280_000], [EPOCH, "2026-12-26T15:16:52+00:00", 242_000]]
     node.epoch, node.slot, node.accounts = EPOCH + 1, 10, [account("a", 70_000, 900), account("b", 80_000, 900, EPOCH)]
     assert w.step(ACTED + 50_000) and w.state()["acted"] is None and list(w.state()["votes"]) == [key("a")]
     assert json.loads((tmp_path / "program" / "stake" / f"{EPOCH}.json").read_text())["votes"][key("b")] == [0, 80_000, 0]
 
 
+def test_when_it_went_through_its_program_in_the_past(watch, tmp_path):
+    """The first time several pages back. A page can begin in the middle of an epoch's signatures: that epoch is left out."""
+    past = [x for back in range(20) for x in run(EPOCH - back, ACTED - back * 93_500, 150_000 + back * 1000, 180, 2)]
+    w = watch(Node([account("a", 70_000, 900)], past))
+    w.step(ACTED + 600)
+    kept = json.loads((tmp_path / "program" / "runs.json").read_text())
+    assert len(past) == 3600 and sorted(map(int, kept)) == list(range(EPOCH - 18, EPOCH + 1)) and kept[str(EPOCH - 3)][1] == 153_000
+    assert [e for e, *_ in w.state()["runs"]] == list(range(EPOCH - 9, EPOCH + 1))
+
+
 def test_a_node_that_does_not_know_the_accounts_changes_nothing(watch):
-    w = watch(Node([account("a", 70_000, 900)], [signature("old", ACTED)]))
+    w = watch(Node([account("a", 70_000, 900)], run(EPOCH, ACTED, 242_000)))
     w.step(ACTED + 100)
     before = w.state()
-    w = watch(Node([], [signature("new", ACTED + 200), signature("old", ACTED)]))
+    w = watch(Node([], [*run(EPOCH, ACTED + 240, 243_100, 1, name="more"), *run(EPOCH, ACTED, 242_000)]))
     with pytest.raises(RuntimeError) as e:
         w.step(ACTED + 300)
     assert "secret" not in str(e.value) and w.state() == before
 
 
 STAKE = {"at": "2026-12-26T16:00:00+00:00", "epoch": EPOCH, "acted": "2026-12-26T15:16:52+00:00",
+         "runs": [[EPOCH - 1, "2026-12-25T15:29:40+00:00", 280_000], [EPOCH, "2026-12-26T15:16:52+00:00", 242_000]],
          "votes": {"old": [0, 79_000, 0], "late": [70_000, 0, 0], "fine": [50_000, 10_000, 0], "again": [0, 0, 60_000], "left over": [0.4, 0, 0], "nobody": [0, 1_500_000, 0]}}
 PEOPLE = [person("old", version="4.5.0"), person("late", version="4.5.1"), person("fine"), person("again"), person("empty", version="4.5.1")]
 OFFICIAL = {"mainnet-beta": program.together({1124: (about(), {"OLD": page("None", ["INELIGIBLE_VERSION"]), "LATE": page(), "FINE": page(), "AGAIN": page()})})}
 
 
 def test_what_the_program_has_where():
-    metrics, rows = report(PEOPLE, stake=STAKE, official=OFFICIAL)
+    metrics, rows = report(PEOPLE, stake=STAKE, official=OFFICIAL, slot_ms=216.0)
     assert {v: r["stake"] for v, r in rows.items()} == {"old": "leaves", "late": "stays", "fine": "stays", "again": "comes", "empty": "none"}
     assert metrics["stake"] == {"at": STAKE["at"], "epoch": EPOCH, "acted": STAKE["acted"], "sol": 1_709_000, "validators": 4, "next_sol": 180_000, "until": None,
+                                "runs": [{"epoch": EPOCH - 1, "at": "2026-12-25T15:29:40+00:00", "hours": 16.8}, {"epoch": EPOCH, "at": STAKE["acted"], "hours": 14.5}],
                                 "leaves": {"validators": 2, "sol": 1_579_000, "issues": [{"code": "INELIGIBLE_VERSION", "text": "its release was too old", "validators": 1}]},
                                 "comes": {"validators": 1, "sol": 60_000}}
 

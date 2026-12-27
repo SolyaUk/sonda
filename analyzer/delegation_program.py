@@ -282,7 +282,8 @@ def of_everybody(mainnet, testnet, pairs):
 def of_stake(stake, epoch, verdicts):
     """(metrics.sfdp.stake, {vote: "stays" | "leaves" | "comes"}). stake: the document of program_stake.py, None when it is not of this epoch.
     verdicts: {vote: issues} of the epoch before this one, None while the Foundation has not said it.
-    until, added by report(): when this epoch ends.
+    until, added by report(): when this epoch ends, runs: when the Foundation went through its program in the last epochs, and how many hours
+    after the beginning of the epoch.
     leaves: it took back all that it had given, and that counts until this epoch ends. comes: it had given nothing until now. Who has got a
     part more or less than before stays."""
     if not stake or stake.get("epoch") != epoch or not stake.get("votes"):
@@ -303,12 +304,12 @@ def of_stake(stake, epoch, verdicts):
 
 # ----- together with what we see ourselves -----
 
-def report(versions, epoch, people, today, begins=lambda epoch: None, testnet=None, places=(), official=None, stake=None):
+def report(versions, epoch, people, today, begins=lambda epoch: None, testnet=None, places=(), official=None, stake=None, slot_ms=None):
     """(metrics.sfdp, {vote: record.sfdp}) of the validators in the program.
     versions: read() of this cluster, people: [{"vote", "identity", "client", "version", "commission", "mev", "stake_sol", "stake_pct", "others_sol",
     "votes": (arrived() of the last epoch, of this one so far), "testnet", "place": (provider, country code, city) or None}], None: not known,
     today: ISO date, begins(epoch): when an epoch begins, as text, testnet: see on_testnet(), places: see shares(), of all validators,
-    official: {cluster: together()}, stake: the document of program_stake.py.
+    official: {cluster: together()}, stake: the document of program_stake.py, slot_ms: how long a slot lasts.
     fails: the rules that a validator misses: release, commissions, stake and place as they are now, votes in the last epoch, metrics and testnet in the
     last one that the Foundation has judged. will_fail: the same for rules that are announced and not yet in force. version_from_epoch: the first
     epoch for which its release is too old, version_needed: the release that is enough for all epochs known."""
@@ -324,6 +325,7 @@ def report(versions, epoch, people, today, begins=lambda epoch: None, testnet=No
     held_now, where = of_stake(stake, epoch, verdicts)
     if held_now:
         held_now["until"] = begins(epoch + 1)
+        held_now["runs"] = [{"epoch": e, "at": at, "hours": round(slots * slot_ms / 3.6e6, 1) if slot_ms else None} for e, at, slots in stake.get("runs") or ()]
     given = {vote: row[0] + row[2] for vote, row in stake["votes"].items()} if held_now else {}
     risk, risk_sol, soon_sol = Counter(), Counter(), Counter()
     for p in people:

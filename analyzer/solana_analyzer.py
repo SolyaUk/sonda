@@ -5168,7 +5168,7 @@ class SolanaNetworkAnalyzer:
                        "stake_sol": sol(r), "stake_pct": r.stake_percentage, "testnet": r.testnet_pubkey, "place": place(r)} for v, r in recs.items()]
             now, begins = datetime.now(timezone.utc), self._epoch_begins
             self.sfdp, mine = delegation_program.report(versions, self.current_epoch, people, now.date().isoformat(), begins, self._testnet_nodes(now),
-                                                             [(place(r), r.stake_percentage) for r in self.records if r.is_validator and r.stake_percentage], self._program_official(), self._program_stake())
+                                                             [(place(r), r.stake_percentage) for r in self.records if r.is_validator and r.stake_percentage], self._program_official(), self._program_stake(), self.chain.get("slot_time_ms_typical"))
             if self.sfdp:
                 self.sfdp["updated"] = self.upgrades_doc.get("generated")
             for vote, row in mine.items():
