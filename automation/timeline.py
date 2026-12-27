@@ -84,11 +84,11 @@ def commission(rows, kind):
 
 
 def software(seen):
-    """seen: [(epoch, client, version)], one for every epoch in which it is known"""
+    """seen: [(epoch, client, version)], one for every epoch in which the version is known; client None: never heard of"""
     steady = [x for i, x in enumerate(seen) if not (0 < i < len(seen) - 1 and seen[i - 1][1:] == seen[i + 1][1:] != x[1:])]     # one epoch on the spare server
     out = []
     for (_, client, version), (epoch, client2, version2) in zip(steady, steady[1:]):
-        if client != client2:
+        if client and client2 and client != client2:
             out.append((epoch, "software", f"Switched from {CLIENTS.get(client, client)} {version} to {CLIENTS.get(client2, client2)} {version2}"))
         elif version != version2:
             a, b = upgrades.release(version), upgrades.release(version2)
@@ -397,12 +397,14 @@ def build(cluster, dates, stays, record, outages, before=None, states=None, give
     given: stake_sources.of_foundation(), notes: noted()"""
     epochs = sorted(dates)
     at = lambda date: next((e for e in reversed(epochs) if dates[e] <= date), epochs[0])
-    common, seen = Outages(outages, before), defaultdict(list)
+    common, seen, known = Outages(outages, before), defaultdict(list), {}
     for epoch, snap, rows in zip(cluster.epochs, cluster.snaps, cluster.rows):
         for v in snap["validator_locations"]:
             row = rows.get(v["vote"])
-            if row and row.identity == v["id"] and v.get("version") and v["version"] != "unknown" and row.client != "Unknown":
-                seen[v["vote"]].append((epoch, row.client, v["version"]))
+            if row and row.identity == v["id"] and v.get("version") and v["version"] != "unknown":
+                if row.client != "Unknown":
+                    known[v["vote"]] = row.client
+                seen[v["vote"]].append((epoch, known.get(v["vote"]), v["version"]))      # a client that has no name for a while is the one from before
     out = {}
     for vote, row in cluster.rows[-1].items():
         r, found = record["validators"].get(vote) or {}, []

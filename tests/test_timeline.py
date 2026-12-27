@@ -68,6 +68,13 @@ def test_software():
         (1007, "software", "Switched from Agave 4.4.0 to Jito with BAM 4.5.1"), (1005, "software", "Went back from 4.5.0 to 4.4.0"), (1003, "software", "Updated from 4.4.0 to 4.5.0")]
 
 
+def test_a_client_without_a_name_is_updated_too():
+    """A node can announce a number that is in no list yet: its release is known all the same."""
+    assert story(cluster=network({"a": [("Unknown", "4.5.0")] * 3 + [("Unknown", "4.5.2")] * 7})) == [(1003, "software", "Updated from 4.5.0 to 4.5.2")]
+    versions = [("Agave", "4.5.0")] * 2 + [("Unknown", "4.5.0")] * 2 + [("Agave", "4.5.0")] * 2 + [("Unknown", "4.5.0")] * 2 + [("JitoBAM", "4.5.0")] * 2
+    assert story(cluster=network({"a": versions})) == [(1008, "software", "Switched from Agave 4.5.0 to Jito with BAM 4.5.0")]
+
+
 def test_one_epoch_on_a_spare_server_is_not_an_update():
     versions = [("Agave", "4.5.0")] * 4 + [("Frankendancer", "0.911.40500")] + [("Agave", "4.5.0")] * 5
     assert story(cluster=network({"a": versions})) == []
