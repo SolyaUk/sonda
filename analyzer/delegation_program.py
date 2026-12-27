@@ -267,12 +267,15 @@ def of_everybody(mainnet, testnet, pairs):
     here, nodes = [a for a, _ in pairs if a], [b for _, b in pairs if b]
     if not here:
         return None
-    codes, late, given = Counter(code for x in here for code in x["issues"]), [x for x in here if silent(x)], sum(x["given_sol"] for x in here)
+    codes, late = Counter(code for x in here for code in x["issues"]), [x for x in here if silent(x)]
+    # what the metrics can cost: a validator that got nothing for another reason has nothing left to lose, even if its stake went only with the next epoch
+    with_stake, given = [x for x in late if x["state"] != "None" and x["given_sol"]], sum(x["given_sol"] for x in here if x["state"] != "None")
     before = [(e, [(x["states"][i], x["misses"][i], x["votes"][i]) for x in here if x["states"][i]]) for i, e in enumerate(mainnet["epochs"])]
     return {"epoch": mainnet["epoch"], "begun": mainnet["begun"], "testnet_epoch": testnet["epoch"] if nodes else None, "validators": len(here), "states": dict(Counter(x["state"] for x in here).most_common()),
             "testnet_states": dict(Counter(x["state"] for x in nodes).most_common()), "issues": [{"code": code, "text": ISSUES.get(code), "validators": n} for code, n in codes.most_common()],
             "metrics": {"hours": mainnet["hours"], "too_few": len(late), "none": sum(not x["reported"] for x in late), "testnet_too_few": sum(silent(x) for x in nodes),
-                        "stake_sol": sum(x["given_sol"] for x in late), "stake_pct": round(100 * sum(x["given_sol"] for x in late) / given, 1) if given else None},
+                        "with_stake": len(with_stake), "stake_sol": sum(x["given_sol"] for x in with_stake),
+                        "stake_pct": round(100 * sum(x["given_sol"] for x in with_stake) / given, 1) if given else None},
             "epochs": [{"epoch": e, "validators": len(rows), "states": dict(Counter(state for state, _, _ in rows).most_common()), "too_few_metrics": sum((missed or 0) > METRICS_MISSED for _, missed, _ in rows),
                         "too_few_votes": sum(pct is not None and pct < LIMITS["votes_pct"] for _, _, pct in rows)} for e, rows in before], "url": PAGES_URL}
 

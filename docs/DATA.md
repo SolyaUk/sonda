@@ -344,7 +344,7 @@ In `metrics.sfdp`, `fail` and `will_fail` count the validators by rule, `rules` 
 ```json
 "official": { "epoch": 1123, "begun": "2026-12-23T20:43+00:00", "testnet_epoch": 1124, "validators": 331, "states": { "Bonus": 326, "None": 5 }, "testnet_states": { "Bonus": 322, "None": 7, "Baseline": 2 },
   "issues": [{ "code": "HIGH_THIRD_PARTY_STAKE", "text": "it had more stake from others than the program allows", "validators": 3 }],
-  "metrics": { "hours": 25, "too_few": 31, "none": 21, "testnet_too_few": 25, "stake_sol": 2058807, "stake_pct": 9.4 },
+  "metrics": { "hours": 25, "too_few": 31, "none": 21, "testnet_too_few": 25, "with_stake": 30, "stake_sol": 2058807, "stake_pct": 9.4 },
   "epochs": [{ "epoch": 1123, "validators": 331, "states": { "Bonus": 326, "None": 5 }, "too_few_metrics": 31, "too_few_votes": 0 }], "url": "https://solana.org/sfdp-validators/" }
 ```
 
@@ -359,7 +359,7 @@ Where the stake of the program is right now is in `metrics.sfdp.stake`, read fro
 
 `sol` counts in this epoch, `next_sol` from the next one on, `until` is when this one ends. `leaves`: validators from which the program took back all that it had given, `acted` when it began with that, null = not in this epoch; `issues` why, as soon as the Foundation has said it. `comes`: validators that had nothing and get stake. `runs`: when the Foundation went through its program in the last ten epochs, and how many hours after the beginning of the epoch. In `versions`, `at_risk` counts the validators that have stake of the program and still need a newer release for that epoch, and `will_fail_sol` says how much of it those have who would miss an announced rule.
 
-`epochs` has the same validators in the last ten epochs, one entry for each. `too_few` missed more than five of the `hours`, `none` all of them; `stake_sol` is what these validators have from the program together, `stake_pct` its share of all that the program gives. `url` and the identity of a validator lead to its page at the Foundation. The Foundation judges an epoch about a day after its end, so what only it knows is one or two epochs old.
+`epochs` has the same validators in the last ten epochs, one entry for each. `too_few` missed more than five of the `hours`, `none` all of them; `with_stake` are those of them that got stake in spite of it, `stake_sol` is what they have from the program together, and `stake_pct` its share of all that the program gives: the rule about metrics would take that. `url` and the identity of a validator lead to its page at the Foundation. The Foundation judges an epoch about a day after its end, so what only it knows is one or two epochs old.
 
 `pays` is the commission on the rewards of this epoch, of the next one and of the one after it, `from_epoch` the first epoch whose rewards pay `to_pct`: stake that is deactivated before it begins does not pay it.
 

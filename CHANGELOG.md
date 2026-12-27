@@ -12,6 +12,10 @@ New:
 - **Who finds BAM after 1 February 2027.** On that day its old addresses go away, and a validator needs jito-solana 4.5.1 or FireBAM 26.12 or later. How many have it is in `metrics.bam.registry`, the others find a line in `todo.json` and in their feed, and the day is in the calendar. SONDA itself takes the addresses of the BAM nodes from [the registry of Jito](https://bam.dev/validators/) now
 - `first_seen` in `notices.json`: when SONDA read an announcement for the first time
 
+Corrected:
+
+- **What missing metrics can cost.** The stake of the validators that report too few of them to the Foundation counted also those that have just lost it for another reason. `stake_sol` in `metrics.sfdp.official.metrics` leaves them out now, and `with_stake` says how many it is about
+
 ## 27 December 2026 (3.30.0)
 
 New:

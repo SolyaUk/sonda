@@ -131,13 +131,17 @@ def test_metrics_and_testnet_by_the_count_of_the_foundation():
     own = metrics["official"]
     assert (own["epoch"], own["testnet_epoch"], own["validators"], own["states"], own["testnet_states"]) == (1123, 900, 4, {"Bonus": 3, "None": 1}, {"Bonus": 2, "None": 2})
     assert own["issues"] == [{"code": "INELIGIBILE_TESTNET_HISTORY", "text": "its node on testnet had not passed often enough", "validators": 1}]
-    assert own["metrics"] == {"hours": 25, "too_few": 1, "none": 1, "testnet_too_few": 2, "stake_sol": 60_000, "stake_pct": 30.0}
+    assert own["metrics"] == {"hours": 25, "too_few": 1, "none": 1, "testnet_too_few": 2, "with_stake": 1, "stake_sol": 60_000, "stake_pct": 30.0}
     assert rows["mute"]["official"] == {"state": "Bonus", "issues": [], "metrics_missed": 25, "metrics_epochs": 1, "without": 0, "votes_pct": 100,
                                        "testnet": {"state": "Bonus", "issues": [], "metrics_missed": 25, "metrics_epochs": 1, "passed": 10}}
     assert rows["nobody"]["official"] is None and rows["lost"]["votes_of"] == 1
     later, rows = report(people, today="2027-01-04", official=official(mainnet=mainnet, testnet=testnet))
     assert rows["mute"]["fails"] == ["metrics"] and rows["late"]["fails"] == [] and not later["will_fail_any"] and later["rules"]["metrics_in_force"]
     assert report(people)[0]["not_checked"] == ["metrics", "testnet"] and report(people)[0]["official"] is None
+    # who got nothing for another reason still had the stake of the last epoch, but it is on its way out: silence costs it nothing more
+    mainnet["LOST"] = page("None", ["INELIGIBLE_VERSION"], missed=25, given=50_000)
+    own = report(people, official=official(mainnet=mainnet, testnet=testnet))[0]["official"]["metrics"]
+    assert (own["too_few"], own["none"], own["with_stake"], own["stake_sol"], own["stake_pct"]) == (2, 2, 1, 60_000, 30.0)
 
 
 def test_the_foundation_itself_says_whether_a_rule_is_in_force():
