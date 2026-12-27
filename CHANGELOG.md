@@ -9,6 +9,7 @@ New:
 - **Blocks without tips, while there is still time.** A validator that takes tips opens an account for them in every epoch. When that fails, no tips reach it and its stakers until the epoch is over: 44 times from 7 November to 23 December 2026, for 43,732 blocks, and in the worst of these epochs the blocks brought no fees either. SONDA looks every ten minutes and says it after eight blocks: `tip_account` of a validator, `metrics.tip_accounts`, a line of the kind `tips` in `todo.json` and in the feed. [How we know](README.md#what-a-block-brings)
 - **A feed for every hosting provider:** which validators came and from where, which left and where to, outages that they shared, hours in which many left at once, announced work. For feed readers, Slack and Discord. `feeds/host/{provider}.xml`
 - **What the figures were checked against,** in [one table](README.md#what-it-was-checked-against): the count of votes that the Solana Foundation makes itself, the scores of the Jito pool on the chain, places of servers, and more
+- **Who finds BAM after 1 February 2027.** On that day its old addresses go away, and a validator needs jito-solana 4.5.1 or FireBAM 26.12 or later. How many have it is in `metrics.bam.registry`, the others find a line in `todo.json` and in their feed, and the day is in the calendar. SONDA itself takes the addresses of the BAM nodes from [the registry of Jito](https://bam.dev/validators/) now
 - `first_seen` in `notices.json`: when SONDA read an announcement for the first time
 
 ## 27 December 2026 (3.30.0)

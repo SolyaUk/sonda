@@ -454,6 +454,7 @@ sonda/
 │   ├── stake_sources.py            On how few decisions the stake hangs: the Foundation, pools, all others
 │   ├── delegation_program.py       What the delegation program of the Foundation asks for, and who passes
 │   ├── unheard.py                  Which leaders do not get whose votes
+│   ├── bam_registry.py             Where the BAM nodes are, and which software finds them after 1 February 2027
 │   ├── shared_fate.py              How much of the stake would go dark together
 │   └── README.md                   Detailed usage and reference
 │

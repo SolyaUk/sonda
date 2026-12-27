@@ -40,6 +40,7 @@ import yaml
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "analyzer"))
+import bam_registry                                                       # noqa: E402
 import delegation_program                                                 # noqa: E402
 import provider_series                                                    # noqa: E402
 import series_upload                                                      # noqa: E402
@@ -153,6 +154,17 @@ def from_jito(doc):
              "text": f"{doc['places']} validators get a place until it counts again.{price} The time is an estimate."}]
 
 
+def from_bam(today, doc):
+    """The day on which BAM can no longer be reached by its old addresses. doc: metrics.bam.registry"""
+    if (today - date.fromisoformat(bam_registry.UNTIL)).days > KEEP_DAYS:
+        return []
+    late = f" {doc['not_ready']} of {doc['validators']} validators on BAM still run something older." if doc and doc["not_ready"] else ""
+    needs = " or ".join(f"{name} {version}" for name, version in bam_registry.NAMES.values())
+    return [{"id": "bam-addresses", "cluster": "mainnet-beta", "kind": "release", "start": bam_registry.UNTIL, "url": bam_registry.RULES_URL, "done": today.isoformat() >= bam_registry.UNTIL,
+             "title": "Mainnet: the old addresses of BAM go away",
+             "text": f"The names such as ams.mainnet.bam.jito.wtf and port 50055 are switched off, on testnet too. From then on a validator finds BAM through the registry of Jito, and that takes {needs} or later.{late}"}]
+
+
 def from_epochs(summary):
     """The next epochs of mainnet."""
     start = next_epoch(summary)
@@ -231,6 +243,7 @@ def build(data_dir, now, known):
     events += from_program((summaries["mainnet-beta"].get("metrics") or {}).get("sfdp"), now.date())
     for cluster, summary in summaries.items():
         events += from_rules(cluster, summary) if summary else []
+    events += from_bam(now.date(), ((summaries["mainnet-beta"].get("metrics") or {}).get("bam") or {}).get("registry")) if summaries["mainnet-beta"] else []
     events.sort(key=lambda e: (e["start"], e["id"]))
     epochs = from_epochs(summaries["mainnet-beta"]) if summaries["mainnet-beta"] else []
     stamp = now.isoformat(timespec="seconds")

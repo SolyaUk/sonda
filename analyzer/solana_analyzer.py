@@ -6,6 +6,9 @@ Changes in v3.31.0 (2026-12-27):
 - record.tip_account and metrics.tip_accounts, on mainnet: does a validator that
   takes tips have an account for them in this epoch, and how many blocks has it
   made without one (automation/tip_watch.py).
+- metrics.bam.registry: how many of those on BAM run software that finds it after
+  1 February 2027, when its old addresses go away; the nodes themselves come from
+  the registry of Jito (bam_registry.py).
 
 Changes in v3.30.0 (2026-12-27):
 - metrics.sfdp.stake and record.sfdp.stake: where the stake of the delegation
@@ -514,6 +517,7 @@ except ImportError:
     upgrades = None
 import delegation_program         # v3.28: the rules of the Foundation's program, analyzer/delegation_program.py
 import unheard                    # v3.28: which leader leaves out whose votes, analyzer/unheard.py
+import bam_registry               # v3.31: where the BAM nodes are and who finds them after 1 February 2027, analyzer/bam_registry.py
 import random
 import signal
 import logging
@@ -2300,7 +2304,8 @@ def generate_dz_overrides(dz_device_records):
 # ENDPOINT LOADER
 # ========================================================================
 
-def load_endpoints(config_path, cluster):
+def load_endpoints(config_path, cluster, registry=None):
+    """registry (v3.31): bam_registry.nodes(), for the entries that say with `registry` how the name of their node begins there."""
     if not os.path.exists(config_path):
         logger.warning(f"⚠️  Config not found: {config_path}"); return []
     if not HAS_YAML:
@@ -2316,15 +2321,19 @@ def load_endpoints(config_path, cluster):
             if not isinstance(locations, dict): continue
             for label, value in locations.items():
                 # Support both simple "ip:port" and dict {ip: ..., bam_id: ...}
-                bam_id = None; check = None
+                bam_id = None; check = None; listed = None
                 if isinstance(value, dict):
                     bam_id = value.get("bam_id")
                     check = value.get("check")  # v3.12: e.g. "tcp:50055" for BAM nodes without an API
+                    listed = bam_registry.at(registry or {}, value["registry"]) if value.get("registry") else None
                     value = str(value.get("ip", ""))
                 else:
                     value = str(value)
                 if not value: continue
-                if re.match(r'^\d+\.\d+\.\d+\.\d+', value):
+                if listed:
+                    eps.append({"provider": provider, "service": service, "label": label, "ip": listed[0], "port": None, "source": value, "resolved_via": "registry",
+                                "bam_id": bam_id, "check": f"tcp:{listed[1]}" if listed[1] else check})
+                elif re.match(r'^\d+\.\d+\.\d+\.\d+', value):
                     ip, port = parse_ip_port(value)
                     eps.append({"provider": provider, "service": service, "label": label,
                                 "ip": ip, "port": port, "source": value, "resolved_via": "direct",
@@ -3421,7 +3430,7 @@ class SolanaNetworkAnalyzer:
 
     def _fetch_endpoints_from_config(self):
         logger.info(f"🔗 Loading endpoints from {self.endpoints_config}...")
-        eps = load_endpoints(self.endpoints_config, self.cluster)
+        eps = load_endpoints(self.endpoints_config, self.cluster, bam_registry.nodes(self.cluster, self.api_cache) if self.cluster == "testnet" else None)
         if not eps: logger.info("  No endpoints"); return
         c = 0
         for ep in eps:
@@ -3458,7 +3467,7 @@ class SolanaNetworkAnalyzer:
             return
 
         logger.info(f"🎯 Creating BAM endpoints from API ({len(self.bam_nodes_api)} nodes)...")
-        created = 0
+        created, registry = 0, bam_registry.nodes(self.cluster, self.api_cache)
         for n in self.bam_nodes_api:
             bam_id = n.get("bam_node", "")
             region = n.get("region", "")
@@ -3473,7 +3482,8 @@ class SolanaNetworkAnalyzer:
             # DNS endpoint: {region_short}.mainnet.bam.jito.wtf
             region_short = bam_id.split("-mainnet-")[0] if "-mainnet-" in bam_id else (region or bam_id)
             dns_host = f"{region_short}.mainnet.bam.jito.wtf"
-            ips = resolve_dns(dns_host)
+            # v3.31: the registry knows the address; a node that it does not list (the test nodes of Jito) stands where its region does
+            ips = [registry[bam_id][0]] if bam_id in registry else resolve_dns(dns_host) or [w[0] for w in [bam_registry.at(registry, region_short)] if w]
             ip = ips[0] if ips else dns_host
 
             # Reachability: connected_validators > 0 → True, 0 → None (probe
@@ -5822,6 +5832,7 @@ class SolanaNetworkAnalyzer:
             "node_count": len(self.bam_nodes_api),
             "total_connected_validators": len(bam_connected),
             "nodes": nodes,
+            "registry": bam_registry.readiness([(r.client_type, r.version, r.stake_percentage) for r in bam_connected], datetime.now(timezone.utc).date().isoformat()),   # v3.31
         }
 
         # IBRL aggregates by country/asn/city

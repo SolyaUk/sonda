@@ -65,9 +65,9 @@ def test_the_file(tmp_path):
     files, doc, state = calendar_feed.build(tmp_path, NOW, {})
     assert set(files) == {"calendar", "calendar/epochs", "calendar/testnet", "calendar/devnet", "calendar/mainnet-beta"}
     lines = unfolded(files["calendar"])
-    assert lines.count("BEGIN:VEVENT") == lines.count("END:VEVENT") == len(doc["events"]) == 6 and "SUMMARY:Testnet is restarted\\, and downgraded and upgraded for practice" in lines
+    assert lines.count("BEGIN:VEVENT") == lines.count("END:VEVENT") == len(doc["events"]) == 7 and "SUMMARY:Testnet is restarted\\, and downgraded and upgraded for practice" in lines
     assert "DTSTART;VALUE=DATE:20270125" in lines and "DTEND;VALUE=DATE:20270126" in lines and "DTSTART:20261231T233000Z" in lines and "DTEND:20261231T234500Z" in lines
-    assert len({x for x in lines if x.startswith("UID:")}) == 6 and unfolded(files["calendar/devnet"]).count("BEGIN:VEVENT") == 0 and unfolded(files["calendar/testnet"]).count("BEGIN:VEVENT") == 2
+    assert len({x for x in lines if x.startswith("UID:")}) == 7 and unfolded(files["calendar/devnet"]).count("BEGIN:VEVENT") == 0 and unfolded(files["calendar/testnet"]).count("BEGIN:VEVENT") == 2
     # an hour later nothing has changed, so nothing is new; a date that moves makes its entry new
     later = NOW + timedelta(hours=1)
     assert calendar_feed.build(tmp_path, later, state)[0]["calendar/testnet"] == files["calendar/testnet"]

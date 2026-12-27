@@ -27,6 +27,7 @@ in timeline_notes.json. Each is given once, those of the tickets and of the subs
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 
+import bam_registry
 import delegation_program
 import events_feed
 import unheard
@@ -365,6 +366,9 @@ def warnings(records, queue, scoring, notices=(), today=None, program=None):
                 need = next((f": it needs {side.capitalize()} {v}" for side, v in (waits[g].get("min") or {}).items() if v and side == upgrades.software(r.get("client_type"), r.get("version"))[0]), "")
                 name = " and ".join(f"SIMD-{n}" for n in waits[g].get("simds") or ()) or waits[g]["title"]
                 out[vote][f"gate {g}"] = f"A new rule, {name}, opens with the next epoch, and the software of this validator does not know it{need}"
+        text = bam_registry.warning(r.get("client_type"), r.get("version"), today) if today and r.get("bam_node") else None
+        if text:                                                       # said once, and once more in the last week
+            out[vote]["reach bam again" if today >= bam_registry.LAST_WEEK else "reach bam"] = text
         for key, text in (of_program(r, program) if program and r.get("sfdp") else {}).items():
             out[vote][key] = text
         for key, text in of_the_way(r, names, homes, between).items():
@@ -405,7 +409,7 @@ def silent(records):
 
 
 # the first word of a key -> what it is about, the most urgent first
-ABOUT = {"offline": "offline", "tips": "tips", "ticket": "ticket", "bam": "subsidy", "gate": "upgrade", "notice": "provider", "program": "program", "unheard": "votes", "leaves": "votes", "jito": "pool", "work": "maintenance"}
+ABOUT = {"offline": "offline", "tips": "tips", "ticket": "ticket", "bam": "subsidy", "gate": "upgrade", "notice": "provider", "program": "program", "reach": "upgrade", "unheard": "votes", "leaves": "votes", "jito": "pool", "work": "maintenance"}
 
 
 def to_do(found):

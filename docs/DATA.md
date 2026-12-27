@@ -234,7 +234,7 @@ What the operator of a validator should know today is in `current/<cluster>/todo
 }
 ```
 
-`kind` is one of `offline` (it does not vote right now, and since when), `tips` (it makes blocks without an account for tips), `ticket` (the SOL for the admission tickets runs out), `upgrade` (a rule opens with the next epoch that the software does not know), `provider` (a trouble there on which its customers have to act), `program` (the delegation program of the Foundation), `votes` (servers that do not hear each other), `pool` (a place in the Jito pool), `maintenance` (work announced for its city).
+`kind` is one of `offline` (it does not vote right now, and since when), `tips` (it makes blocks without an account for tips), `ticket` (the SOL for the admission tickets runs out), `upgrade` (a rule opens with the next epoch that the software does not know, or it does not find BAM after 1 February 2027), `provider` (a trouble there on which its customers have to act), `program` (the delegation program of the Foundation), `votes` (servers that do not hear each other), `pool` (a place in the Jito pool), `maintenance` (work announced for its city).
 
 What reaches the people who stake is in `rewards` of every validator and in `metrics.rewards` (mainnet):
 
@@ -281,6 +281,15 @@ What of the subsidy waits for its operator is in `bam_subsidy` of the validator,
 `epoch`, `jitosol` and `claimed` are of the last epoch that Jito has counted, `unclaimed` what still can be claimed: [epoch, JitoSOL, the last epoch in which it can be]. That last epoch stands on the chain, in the account from which the subsidy of an epoch is paid; what nobody has claimed by its end goes back to Jito. `claim_until` is the end of the first of them. From five epochs before on it is a line in `todo.json` (kind `subsidy`) and in the feed. `metrics.bam_subsidy` has the sums, and in `next` what goes back first: how many validators, how much, when.
 
 `tip_account` says whether a validator that takes tips has opened an account for them in this epoch: `{ "epoch": 1126, "open": false, "blocks": 12, "since": "2026-12-27T14:00+00:00", "last_epoch_blocks": null }`. `open` is null as long as it has made fewer than eight blocks, `blocks` are those that it has made without the account, and `last_epoch_blocks` the same of the epoch before, when it had none until its end. Null for a validator that took no tips in the last epoch. `metrics.tip_accounts` has the sums.
+
+The old addresses of BAM go away on 1 February 2027, and from then on a validator needs software that [reads the registry of Jito](https://bam.dev/validators/). `metrics.bam.registry` says how many have it (null from that day on), and in `todo.json` the others find a line of the kind `upgrade`:
+
+```json
+"registry": { "until": "2027-02-01", "needs": { "jito-solana": "4.5.1", "FireBAM": "26.12" }, "url": "https://bam.dev/validators/", "validators": 366, "ready": 306,
+              "not_ready": 59, "not_ready_stake_pct": 4.35, "not_ready_by_software": { "jito-solana": 36, "FireBAM": 23 } }
+```
+
+`ready` and `not_ready` do not always add up to `validators`: some builds do not tell their release.
 
 `epochs/mainnet-beta/income.json` has the sums of all validators by source (`all`, one number for each of `epochs`) and for every group of stake how many validators voted, their income and what was left for the one in the middle (`by_stake`).
 
