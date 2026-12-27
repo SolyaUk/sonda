@@ -1,5 +1,5 @@
 """
-income.py - what every epoch has brought to every validator, source by source (v1.0, 2026-12-27)
+income.py - what every epoch has brought to every validator, source by source (v1.1, 2026-12-27)
 
 earnings.py says whether a validator pays for itself, with one average over ten epochs. This keeps the epochs apart, as far
 back as there are figures, so that an operator sees what has changed and since when:
@@ -19,18 +19,22 @@ What DoubleZero pays to its publishers is not in it, nor a private agreement, no
 
 The blocks: files of source_watch.py, every epoch since 1080 and every fourth one from May 2024 to there. Inflation, stake and
 the commission on MEV: <data_dir>/series/earned.json, written by validator_series.py once an epoch with entries(). The subsidy:
-the open API of Jito, one question per epoch, kept in <data_dir>/income/. Published by source_watch.py:
+the open API of Jito, one question per epoch, kept in <data_dir>/income/. A validator has to claim it, and what is not claimed after
+twenty epochs goes back: the last epoch for that stands on the chain, in the account of every epoch (last_claim). Who still has something
+to claim is in <data_dir>/income/waiting.json for the analyzer. Published by source_watch.py:
 
   epochs/mainnet-beta/income/<vote>.json   one validator, a row per epoch
   epochs/mainnet-beta/income.json          all of them together by source, and the validator in the middle among those with as
                                            much stake
 """
 
+import base64
 import gzip
 import json
 import logging
 import os
 import statistics
+import struct
 import time
 from collections import defaultdict
 from pathlib import Path
@@ -47,6 +51,10 @@ AGENT = "SONDA (https://sonda.network)"
 SUBSIDY_FROM = 912                         # the first epoch of the subsidy, January 2026
 CLAIM_EPOCHS = 20                          # so long it can be claimed, and so long we ask again who has
 AT_ONCE, PAUSE_S, AGAIN_S = 30, 1.5, 20 * 3600
+SOON, SOON_S = 5, 2 * 3600                 # who has so many epochs left is reminded, so we ask more often whether it has claimed
+BOOST = "BoostxbPp2ENYHGcTLYt1obpcY13HE4NojdqNWdzqSSb"             # the program that pays the subsidy out, one account per epoch
+CLAIM_AT = 105                             # in this account: the epoch, and the last one in which it can be claimed
+NODES = ("https://api.mainnet-beta.solana.com", "https://solana-rpc.publicnode.com")
 PAST_FROM, PAST_EVERY = 613, 4             # which epochs before Alpenglow source_watch.py has
 BESIDE = {"gravity": "gravity_payments", "rakurai": "total_rakurai_tips", "landx": "landx_fees", "preconf": "bam_preconf_fees"}
 SOURCES = ("commission", "fees", "tips", *BESIDE, "bam")
@@ -90,22 +98,49 @@ class Subsidy:
         part.write_bytes(gzip.compress(json.dumps(doc, separators=(",", ":"), sort_keys=True).encode(), 9, mtime=0))
         os.replace(part, path)
 
+    def claims(self):
+        """{epoch: the last epoch in which its subsidy can be claimed}"""
+        try:
+            return {int(e): until for e, until in json.loads((self.folder / "claims.json").read_text()).items()}
+        except (OSError, ValueError):
+            return {}
+
+    def last_claim(self, epoch, identity):
+        """The same from the chain, None when nobody answers. identity: any validator that gets the subsidy of this epoch"""
+        r = requests.get(URL + f"claim/mainnet/{epoch}/{identity}", timeout=30, headers={"User-Agent": AGENT})
+        r.raise_for_status()
+        account = r.json()["distributor_address"]
+        for url in NODES:
+            try:
+                r = requests.post(url, timeout=30, headers={"User-Agent": AGENT},
+                                  json={"jsonrpc": "2.0", "id": 1, "method": "getAccountInfo", "params": [account, {"encoding": "base64"}]})
+                r.raise_for_status()
+                found = r.json()["result"]["value"]
+                own, until = struct.unpack_from("<QQ", base64.b64decode(found["data"][0]), CLAIM_AT)
+                if found["owner"] == BOOST and own == epoch and epoch <= until <= epoch + 100:
+                    return until
+            except (requests.RequestException, ValueError, KeyError, TypeError, struct.error):
+                continue
+        return None
+
     def due(self, last, now):
-        """The epochs to ask for, the latest first: those that we do not have, and once a day those that can still be claimed."""
-        out = []
+        """The epochs to ask for, the latest first: those that we do not have, once a day those that can still be claimed, and more often those
+        for which there is not much time left."""
+        out, claims = [], self.claims()
         for e in range(last, SUBSIDY_FROM - 1, -1):
             try:
                 old = self.path(e).stat().st_mtime
             except OSError:
                 old = 0
-            if (not old or e > last - CLAIM_EPOCHS and now - old > AGAIN_S) and now - self.tried.get(e, 0) > 3600:
+            again = SOON_S if 0 < claims.get(e, 0) - last <= SOON else AGAIN_S
+            if (not old or e > last - CLAIM_EPOCHS and now - old > again) and now - self.tried.get(e, 0) > 3600:
                 out.append(e)
         return out
 
     def step(self, last, now=None):
         """A few questions. True when something is new."""
         now = now or time.time()
-        new, todo = False, self.due(last, now)[:AT_ONCE]
+        new, todo, claims = False, self.due(last, now)[:AT_ONCE], self.claims()
         for i, e in enumerate(todo):
             self.tried[e] = now
             if i:
@@ -116,6 +151,11 @@ class Subsidy:
             if rows and all(x["epoch"] == e for x in rows):                   # none: Jito has not counted this epoch yet
                 self.write(self.path(e), {x["identity_account"]: [x["amount"], int(bool(x["claimed"]))] for x in rows})
                 new = True
+                if e > last - CLAIM_EPOCHS and e not in claims:
+                    until = self.last_claim(e, rows[0]["identity_account"])
+                    if until:
+                        claims[e] = until
+                        (self.folder / "claims.json").write_text(json.dumps(claims))
         if new:
             r = requests.post(URL + "jitosol_sol_ratio", timeout=30, headers={"User-Agent": AGENT},
                               json={"range_filter": {"start": "2026-01-01T00:00:00Z", "end": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))}})
@@ -141,6 +181,29 @@ class Subsidy:
                 rate = next((x for day, x in reversed(rates) if day <= days.get(e + 1, "9")[:10]), rates[0][1])        # when it was paid
                 out[e] = {i: (amount / 1e9 * rate, claimed) for i, (amount, claimed) in load(self.path(e)).items()}
         return out
+
+
+    def amounts(self, epochs):
+        """{epoch: {identity: (JitoSOL, claimed)}}"""
+        out = {}
+        for e in epochs:
+            if self.path(e).exists():
+                with gzip.open(self.path(e), "rt") as f:
+                    out[e] = {i: (amount / 1e9, claimed) for i, (amount, claimed) in json.load(f).items()}
+        return out
+
+
+def waiting(gifts, claims, now):
+    """For the analyzer: what every validator got last, and what it still can claim. gifts: by_vote() of amounts(), claims: {epoch: the last
+    epoch for it}, now: the epoch that runs. {vote: {"epoch", "jitosol", "claimed", "waits": [[epoch, JitoSOL, last epoch for it], ...]}}"""
+    out = {}
+    for e in sorted(gifts):
+        for vote, (amount, claimed) in gifts[e].items():
+            row = out.setdefault(vote, {"waits": []})
+            row.update(epoch=e, jitosol=round(amount, 4), claimed=bool(claimed))
+            if not claimed and claims.get(e, 0) >= now:
+                row["waits"].append([e, round(amount, 4), claims[e]])
+    return out
 
 
 # ---------------------------------------------------------------------------

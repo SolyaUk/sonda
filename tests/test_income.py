@@ -1,15 +1,20 @@
 """What every epoch has brought to a validator, source by source, on numbers that can be checked by hand."""
 
+import base64
 import gzip
 import json
+import struct
 import threading
 import time
+from datetime import datetime
 
 import earnings
 import income
 import pytest
+import solana_analyzer
 import source_watch
 import steward_rules as chain
+import timeline
 
 NONE = chain.NONE64
 LAST_OLD, FIRST = 1061, 1064                    # the last fourth epoch before Alpenglow, and the first one of it
@@ -114,11 +119,17 @@ class Jito:
         return type("Answer", (), {"json": lambda _: doc, "raise_for_status": lambda _: None})()
 
     def get(self, url, **more):
+        if "/claim/" in url:
+            return self.answer({"distributor_address": "account of " + url.split("/")[-2]})
         epoch = int(url.rpartition("=")[2])
         self.asked.append(epoch)
         return self.answer({"bam_boost_validators": self.have.get(epoch, [])})
 
-    def post(self, url, **more):
+    def post(self, url, json=None, **more):
+        if json.get("method") == "getAccountInfo":
+            epoch = int(json["params"][0].split()[-1])
+            raw = bytes(income.CLAIM_AT) + struct.pack("<QQQ", epoch, epoch + 19, epoch + 20)
+            return self.answer({"result": {"value": {"owner": income.BOOST if epoch != 1050 else "somebody else", "data": [base64.b64encode(raw).decode(), "base64"]}}})
         return self.answer({"ratios": [{"data": 1.3, "date": "2026-10-21T23:00:00Z"}, {"data": 1.31, "date": "2026-10-23T23:00:00Z"}]})
 
 
@@ -136,6 +147,54 @@ def test_the_subsidy_is_asked_for_once_and_again_while_it_can_be_claimed(tmp_pat
     assert subsidy.due(1066, now + 100_000) == list(range(1066, 1046, -1))                   # a day later: who has claimed since
     rows = subsidy.read({1064: "2026-10-21", 1065: "2026-10-22", 1066: "2026-10-23"})
     assert rows == {1064: {"x": (2.6, 0)}, 1065: {"x": (2.62, 0)}}
+
+
+def test_until_when_it_can_be_claimed_stands_on_the_chain(tmp_path, monkeypatch):
+    monkeypatch.setattr(income, "SUBSIDY_FROM", 1045)
+    monkeypatch.setattr(income, "PAUSE_S", 0)
+    jito = Jito({e: [{"identity_account": "x", "epoch": e, "amount": 2_000_000_000, "claimed": e < 1048}] for e in range(1045, 1066)})
+    monkeypatch.setattr(income, "requests", jito)
+    subsidy, now = income.Subsidy(tmp_path), time.time()
+    subsidy.step(1065, now)
+    assert subsidy.claims() == {e: e + 19 for e in range(1046, 1066) if e != 1050}                      # 1050: an account of another program says nothing
+    assert subsidy.due(1065, now + 3 * 3600) == [1051, 1049, 1048, 1047]                                # five epochs left or less: asked every two hours
+    gifts = income.by_vote(subsidy.amounts(range(1045, 1066)), {"a": [[1000, 1066, "x"]]})
+    row = income.waiting(gifts, subsidy.claims(), 1067)["a"]
+    assert (row["epoch"], row["jitosol"], row["claimed"], row["waits"][0], len(row["waits"])) == (1065, 2.0, False, [1048, 2.0, 1067], 17)
+
+
+def test_on_the_record_and_in_the_summary(tmp_path):
+    a = solana_analyzer.SolanaNetworkAnalyzer.__new__(solana_analyzer.SolanaNetworkAnalyzer)
+    a.cluster, a.data_dir, a.current_epoch, a.epoch_completed_percent, a.chain = "mainnet-beta", str(tmp_path), 1126, 50.0, {"slot_time_ms_typical": 216.0}
+    record = lambda vote: type("R", (), {"is_validator": True, "vote_account": vote, "bam_subsidy": None})()
+    a.records = [record("a"), record("b"), record("c")]
+    (tmp_path / "income").mkdir()
+    votes = {"a": {"epoch": 1125, "jitosol": 0.2, "claimed": False, "waits": [[1106, 0.5, 1125], [1107, 0.3, 1126], [1125, 0.2, 1144]]}, "b": {"epoch": 1125, "jitosol": 0.4, "claimed": True, "waits": []}}
+    (tmp_path / "income" / "waiting.json").write_text(json.dumps({"at": time.time(), "epoch": 1126, "votes": votes}))
+    a._attach_subsidy()
+    own = a.records[0].bam_subsidy
+    assert (own["unclaimed"], own["unclaimed_jitosol"], own["claim_until_epoch"], own["epochs_left"]) == ([[1107, 0.3, 1126], [1125, 0.2, 1144]], 0.5, 1126, 0)            # 1106: too late
+    left = datetime.fromisoformat(own["claim_until"]).timestamp() - time.time()
+    assert abs(left - 216_000 * 0.216) < 400                                                         # half an epoch from now
+    assert a.records[1].bam_subsidy["claim_until"] is None and a.records[2].bam_subsidy is None
+    assert {k: v for k, v in a.bam_subsidy.items() if k != "next"} == {"epoch": 1125, "validators": 2, "jitosol": 0.6, "unclaimed_jitosol": 0.5, "unclaimed_validators": 1}
+    assert (a.bam_subsidy["next"]["until_epoch"], a.bam_subsidy["next"]["validators"], a.bam_subsidy["next"]["jitosol"]) == (1126, 1, 0.3)
+    (tmp_path / "income" / "waiting.json").write_text(json.dumps({"at": time.time() - 3 * 86400, "epoch": 1126, "votes": votes}))
+    a._attach_subsidy()
+    assert a.bam_subsidy is None                                                                      # nobody has looked for days
+
+
+def test_who_forgets_it_is_reminded():
+    s = {"epoch": 1125, "jitosol": 0.19, "claimed": False, "unclaimed": [[1107, 0.21, 1126], [1124, 0.25, 1143], [1125, 0.19, 1144]], "unclaimed_jitosol": 0.65, "claim_until_epoch": 1126,
+         "claim_until": "2026-12-28T02:35+00:00", "epochs_left": 0}
+    said = timeline.warnings([{"vote_account": "a", "bam_subsidy": s}], None, None)
+    assert said == {"a": {"bam": "0.21 JitoSOL of the subsidy for BAM, from epoch 1107, can be claimed until epoch 1126 ends, 28 December about 02:35 UTC. After that it goes back to Jito. "
+                                 "0.44 JitoSOL more, from 2 later epochs, can be claimed as well"}}
+    assert timeline.to_do(said)["a"][0]["kind"] == "subsidy"
+    assert timeline.warnings([{"vote_account": "a", "bam_subsidy": {**s, "epochs_left": 6}}], None, None) == {}
+    assert timeline.warnings([{"vote_account": "a", "bam_subsidy": {**s, "unclaimed": [], "epochs_left": None}}], None, None) == {}
+    notes = timeline.noted({}, "2026-12-28", 1126, said)
+    assert len(timeline.noted(notes, "2026-12-29", 1127, said)["a"]) == 1 and len(timeline.noted(notes, "2027-01-02", 1131, said)["a"]) == 2          # not every day, but again
 
 
 def test_from_the_files_to_the_site(tmp_path, monkeypatch):

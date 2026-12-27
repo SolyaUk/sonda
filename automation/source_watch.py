@@ -167,6 +167,18 @@ class SourceWatch(threading.Thread):
             return {}
         return income.by_vote(self.subsidy.read(self.days()), ran["identities"]) if ran.get("identities") else {}
 
+    def claims(self, have):
+        """income/waiting.json, who still has to claim something of the subsidy"""
+        try:
+            ran = json.loads((self.data / "epochs" / CLUSTER / "software.json").read_text())
+        except FileNotFoundError:
+            return
+        if ran.get("identities"):
+            gifts = income.by_vote(self.subsidy.amounts(range(have[-1] - income.CLAIM_EPOCHS, have[-1] + 1)), ran["identities"])
+            part = self.subsidy.folder / "waiting.part"
+            part.write_text(json.dumps({"at": time.time(), "epoch": have[-1] + 1, "votes": income.waiting(gifts, self.subsidy.claims(), have[-1] + 1)}, separators=(",", ":")))
+            part.replace(self.subsidy.folder / "waiting.json")
+
     def incomes(self, have):
         """A file for every validator and one for all, see income.py. earned.json is written by validator_series.py."""
         folder, days = self.subsidy.folder, self.days()
@@ -223,7 +235,8 @@ class SourceWatch(threading.Thread):
         waits = False
         if have:
             try:
-                self.subsidy.step(have[-1])
+                if self.subsidy.step(have[-1]) or not (self.subsidy.folder / "waiting.json").exists():
+                    self.claims(have)
                 waits = bool(self.subsidy.due(have[-1], time.time()))
             except Exception as e:                                         # Jito is not there: everything else goes on without it
                 logger.warning(f"subsidy of Jito: {type(e).__name__}")
