@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-pools_fetch.py - performance stake pool ranks and pool stake for SONDA (v1.6, 2026-12-25)
+pools_fetch.py - performance stake pool ranks and pool stake for SONDA (v1.7, 2026-12-27)
 
 Writes <paths.data_dir>/pools_cache.json, which the analyzer (v3.13 step 3)
 glues onto validator records as `pool_ranks` and into `metrics.pools`.
@@ -33,6 +33,11 @@ Sources (mainnet only):
 
 Every source is independent: on an error the previous cache entry of that
 source is kept (with an `error` field) and the rest is refreshed.
+
+v1.7:
+  check         also says when the stake of a validator without a place goes. The
+                accounts of the pool, its list and the stake that holders direct
+                are read for it (read_spread); without them the rest stays.
 
 v1.5:
   jagpool       api-v2.jagpool.xyz; rank by performance score inside a region.
@@ -123,6 +128,10 @@ SPL_STAKE_POOL_PROGRAM = "SPoo1Ku8WFXoNDMHPsrGSTSG1Y47rzgn41SLUNakuHy"
 STEWARD_CONFIG = "jitoVjT9jRUyeXHzvCwzPgHj7yWNRhLcUoXtes4wtjv"   # JitoSOL steward Config (stakenet README)
 STEWARD_STATE = "9BAmGVLGxzqct6bkgjWmKSv3BFB6iKYXNBQp8GWG1LDY"    # its StewardStateAccountV2
 STEWARD_PROGRAM = "Stewardf95sJbmtcZsyagb2dg4Mo8eVQho8gpECvLx8"
+STEWARD_DIRECTED = "FyH1b7MhsgLoLCsFeYGcCaSDaTDwmUWZ7TxNAfhcpw9p"  # its DirectedStakeMeta, the PDA of ("meta", Config)
+STEWARD_DIRECTED_SIZE = 560088
+POOL_TOTAL_AT = 258                           # total_lamports in the account of an SPL stake pool
+STAKE_ACCOUNT_BASE = 10**9 + 2282880          # what a pool leaves in every stake account: the minimum delegation and the rent
 CLUSTER_HISTORY = "2FC547gLsf91DH83Ajs8xU32V18gNz5NEvdkSSptZ7t7"  # ClusterHistory of the validator history program
 STEWARD_STATE_SIZE = 182616
 STEWARD_MAX = 5000                            # MAX_VALIDATORS, the length of every array in the state
@@ -480,6 +489,26 @@ def fetch_jito(prev, force, rpc):
             "listed_later": [v for v in cycle["listed"] if v not in ranked], "ranked": ranked, "check": prev.get("check")}
 
 
+def read_spread(rpc):
+    """v1.7: the stake that the steward of the Jito pool spreads itself, for steward_rules.queue(): {"stake": {vote: lamports},
+    "spread": all of it, "taken": what it has taken back for the score since the last scoring}. The rest, stake that holders of
+    the token direct to a validator of their choice, is not touched by the scoring."""
+    (state, owner), (vlist, _), (pool, _), (directed, theirs) = rpc.accounts_raw(
+        [STEWARD_STATE, POOLS["jito"][1], POOLS["jito"][0], STEWARD_DIRECTED])
+    if not (state and vlist and pool and directed) or not owner == theirs == STEWARD_PROGRAM:
+        raise RuntimeError("an account of the pool or its steward is missing")
+    if (len(state), len(directed)) != (STEWARD_STATE_SIZE, STEWARD_DIRECTED_SIZE):
+        raise RuntimeError(f"steward accounts of {len(state)} and {len(directed)} bytes, the layout has changed")
+    entries = parse_validator_list(vlist)["entries"]
+    chosen = struct.unpack_from(f"<{STEWARD_MAX}Q", directed, 88 + 96 * STEWARD_MAX)                     # by index in the list
+    applied = sum(struct.unpack_from("<Q", directed, 88 + 96 * i + 40)[0] for i in range(STEWARD_MAX))   # total_staked_lamports
+    stake = {v: max(0, e["active"] - STAKE_ACCOUNT_BASE - chosen[i]) for i, (v, e) in enumerate(entries.items())}
+    spread = struct.unpack_from("<Q", pool, POOL_TOTAL_AT)[0] - applied - STAKE_ACCOUNT_BASE * len(entries)
+    if not 0.8 * sum(stake.values()) <= spread <= 1.5 * sum(stake.values()) + 10**15:
+        raise RuntimeError(f"the pool spreads {spread / 1e9:.0f} SOL, its validators have {sum(stake.values()) / 1e9:.0f}")
+    return {"stake": stake, "spread": spread, "taken": struct.unpack_from("<Q", state, 142576)[0]}
+
+
 def read_histories(votes, urls, raws):
     """{vote: steward_rules.read_history()}, ten accounts of 65 KB per request, nodes without an API key first.
     raws is filled with the accounts themselves.
@@ -521,10 +550,18 @@ def fetch_check(jito, force, rpc, epoch, others, kept):
     cycle = {"epoch": jito["source_epoch"], "next_cycle_epoch": jito["next_cycle_epoch"], "listed": listed,
              "validators": {v: (e["score"], e["raw_score"], e["in_set"]) for v, e in jito["ranked"].items()}}
     rules = steward_rules.read_rules(config)
-    out = steward_rules.check(histories, steward_rules.read_cluster(cluster), rules, cycle, epoch)
+    try:
+        spread = read_spread(rpc)
+    except Exception as e:                    # the forecast itself does not need it
+        spread = None
+        logger.warning(f"check: when the stake leaves: {clean(e)}")
+    out = steward_rules.check(histories, steward_rules.read_cluster(cluster), rules, cycle, epoch, spread)
     out["at"] = int(time.time())
     if out["next"]:
-        out["next"]["scoring_at"] = moment(validator_series.epoch_starts(cluster), epoch, cycle["next_cycle_epoch"] + rules["scoring_progress"])
+        starts = validator_series.epoch_starts(cluster)
+        out["next"]["scoring_at"] = moment(starts, epoch, cycle["next_cycle_epoch"] + rules["scoring_progress"])
+        for c in (out["next"]["at_scoring"]["leaving"] or {}).get("cycles") or []:       # the stake counts until its epoch ends
+            c["gone_epoch"], c["gone_at"] = c["scoring_epoch"] + 1, moment(starts, epoch, c["scoring_epoch"] + 1)
     logger.info(f"check: {len(histories)} accounts, {out['match_pct']}% of {out['compared']} scores of epoch {out['cycle']} came out the same"
                 + (f"; today {out['next']['eligible']} would pass for {out['next']['places']} places, a forecast like this one was right about "
                    f"{out['next']['at_scoring']['tried']['right']} of {out['next']['at_scoring']['tried']['of']} last time" if out["next"] else ", no outlook"))

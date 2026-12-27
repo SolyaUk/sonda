@@ -11,6 +11,9 @@ Changes in v3.30.0 (2026-12-27):
 - record.bam_subsidy and metrics.bam_subsidy: what a validator got of the subsidy
   of Jito for BAM in the last epoch, what it has not claimed yet, and until when
   it can.
+- jito.json: leaving and, in every row, leaves: after which scorings the program
+  of the Jito pool takes back the stake of those without a place. The same in
+  pool_ranks.jito.next.at_scoring.leaves.
 
 Changes in v3.29.0 (2026-12-27):
 - record.votes.unheard and leaves_out say since which epoch two servers do not hear
@@ -1311,7 +1314,7 @@ POOLS_CACHE_MAX_AGE_S = 4 * 3600         # older than this = reported as stale i
 POOL_KEYS = ("jito", "shinobi", "solstrategies", "jpool_perf", "jagpool")
 # v3.20: one row of jito.json, see _jito_pool()
 JITO_FIELDS = ("vote", "name", "logo_v", "stake_sol", "pool_sol", "has_share", "commission_pct", "mev_commission_pct", "rank_today", "place_today",
-               "rank", "place", "failed", "commission_max", "mev_commission_avg", "age", "bam_epochs", "way")
+               "rank", "place", "failed", "commission_max", "mev_commission_avg", "age", "bam_epochs", "way", "leaves")
 POOL_STAKE_KEY = {"jito": "jito", "shinobi": "shinobi", "solstrategies": "solstrategies", "jpool_perf": "jpool"}   # jagpool says it itself
 POOL_DUST_SOL = 1.5                      # v3.13 step 6: up to this much a pool only keeps the stake account open
 
@@ -4376,7 +4379,7 @@ class SolanaNetworkAnalyzer:
                 if then:                                                # v3.20: all of the forecast is in jito.json
                     d["next"] = {k: v for k, v in then.items() if k not in ("at_scoring", "way")}
                     if then.get("at_scoring"):
-                        d["next"]["at_scoring"] = {k: then["at_scoring"][k] for k in ("rank", "place", "failed")}
+                        d["next"]["at_scoring"] = {k: then["at_scoring"][k] for k in ("rank", "place", "failed", "leaves") if k in then["at_scoring"]}
                 if pool == "shinobi" and e:
                     d["in_pool"] = e.get("in_pool"); d["pool_rank"] = e.get("pool_rank")
                     d["noneligibility"] = e.get("noneligibility") or []
@@ -6365,7 +6368,7 @@ class SolanaNetworkAnalyzer:
             rows.append((r.vote_account, r.name, (r.logo or "").partition("?v=")[2] or None, round((r.activated_stake_lamports or 0) / 1e9),
                          round(mine.get("stake_sol") or 0), bool(mine.get("in_set")), r.commission, None if mev is None else mev / 100,
                          x["rank"], x["place"], then["rank"], then["place"], then["failed"], then["commission_max"],
-                         then["mev_commission_avg"], then["age"], then["bam_epochs"], x.get("way")))
+                         then["mev_commission_avg"], then["age"], then["bam_epochs"], x.get("way"), then.get("leaves")))
         rows.sort(key=lambda row: (row[10] is None, row[10], -row[3]))
         share, place = JITO_FIELDS.index("has_share"), JITO_FIELDS.index("place")
         count = lambda a, b: sum(row[share] == a and row[place] == b for row in rows)
@@ -6379,6 +6382,7 @@ class SolanaNetworkAnalyzer:
                 "today": {k: outlook.get(k) for k in ("eligible", "last_place")} if rows else None,
                 "forecast": {**{k: ahead[k] for k in ("eligible", "last_place", "later")}, "keep": count(True, True), "lose": count(True, False),
                              "come": count(False, True)} if rows else None,
+                "leaving": ahead.get("leaving"),                         # v3.30: when the stake of those without a place goes
                 "history": ahead.get("history"), "tried": ahead.get("tried"),
                 "proof": {"scoring_epoch": check.get("cycle"), "compared": check.get("compared"), "match_pct": check.get("match_pct")},
                 "fields": JITO_FIELDS, "rows": rows}

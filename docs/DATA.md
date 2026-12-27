@@ -36,7 +36,7 @@ data.sonda.network/
 │   │   ├── infrastructure.json      ~160 KB (DZ, BAM, Jito, Harmonic)
 │   │   ├── cards.json               ~180 KB, a few fields of every validator, for previews and widgets
 │   │   ├── snapshots.json           ~5 to 40 KB, every ten minutes: how to join the cluster, who gives a snapshot
-│   │   ├── jito.json                ~115 KB, mainnet only: who keeps a place in the Jito pool, and the way in
+│   │   ├── jito.json                ~140 KB, mainnet only: who keeps a place in the Jito pool, the way in, and when the stake of the others goes
 │   │   ├── todo.json                ~60 KB, what the operator of a validator should know today
 │   │   ├── unheard.json             ~20 KB, which leaders do not get whose votes
 │   │   ├── jagpool.json             ~25 KB, mainnet only: the validators of JagPool, where each stands and how that is known

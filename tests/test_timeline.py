@@ -114,6 +114,14 @@ def test_what_an_operator_wants_to_know_in_time():
     assert not timeline.warnings([{**late, "ticket": {**late["ticket"], "topped_up": 1}}], None, None)                        # somebody looks after it
 
 
+def test_when_the_stake_of_a_lost_place_goes():
+    def told(**more):
+        r = {"vote_account": "late", "pool_ranks": {"jito": {"in_set": True, "next": {"at_scoring": {"place": False, "rank": 260, **more}}}}}
+        return timeline.warnings([r], None, (1010, 250))["late"]["jito 1010"].partition("250 places")[2]
+    assert told() == "" and told(leaves=[1010, 1020]) == ". Its stake would go right after it"
+    assert told(leaves=[1030, 1030]) == ". Its stake would follow after the scoring of epoch 1030, because every time only the lowest scores give theirs back"
+
+
 def test_what_the_provider_has_announced():
     at = lambda vote, city, country="NL", provider="TeraSwitch", **more: {"vote_account": vote, "geolocation": {"provider": provider, "country_code": country, "city": city, "metro": None}, **more}
     here = [at("a", "Amsterdam"), at("b", "Amsterdam", provider="OVHcloud"), at("c", "Tokyo", "JP"), at("dark", "Amsterdam", delinquent=True)]

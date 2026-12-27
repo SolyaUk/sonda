@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-steward_rules.py - the rules by which the steward of the Jito pool scores validators (v1.1, 2026-12-25)
+steward_rules.py - the rules by which the steward of the Jito pool scores validators (v1.2, 2026-12-27)
 
 Once in ten epochs the steward scores the validators of the pool, zeroes everybody who fails one of
 its rules and gives a share of the pool to the best of the rest. The scores stay on chain, the reasons
@@ -10,10 +10,15 @@ Config, the ValidatorHistory of every validator, the ClusterHistory. So SONDA ca
   - which rules the validator failed at the last scoring,
   - what the scoring would say if it ran today: the rules, the rank, a place or not,
   - what the next scoring will say if everybody goes on as now (v1.1),
-  - the smallest change that gives a place, and in which epoch (v1.1).
+  - the smallest change that gives a place, and in which epoch (v1.1),
+  - when the stake of those without a place goes (v1.2). A lost place is not a lost stake: after every
+    scoring the program takes back at most unstake_cap_bps of what it spreads itself, from the lowest
+    raw score up (decrease_stake_calculation() in delegation.rs), see queue().
 
 It proves itself. The last scoring is repeated as well and compared with the scores on chain; on
-2026-12-24 all 627 came out the same, to the last bit. A reason is given only to a validator whose
+2026-12-24 all 627 came out the same, to the last bit. The queue was compared with what the program did
+on 21 December 2026, at the end of epoch 1120: of the 92 decreases that were read back from the chain
+every one down to place 135 by raw score was for the score, that one only in part, and none above it. A reason is given only to a validator whose
 score came out the same, and the outlook only while at least MATCH_MIN_PCT of them do. When the program
 changes its rules, the figures disappear until this file has caught up.
 
@@ -28,6 +33,9 @@ ALPENGLOW_MIGRATION_EPOCH = 1064  # used when the parameter is 0
 SLOTS = 432000
 RATIO_MAX = 10_000_000            # VOTE_CREDITS_RATIO_MAX
 MATCH_MIN_PCT = 98.0
+TABLES = 4                        # scorings ahead that are always worked out
+QUEUE_CYCLES = 12                 # and so many while there is stake waiting to be taken back
+DUST = 10**9                      # the program does not move less than the minimum delegation, 1 SOL
 LINE_EPOCHS = 14                  # so far back goes the history of the last place
 AUTHORITY_OK = (2, 3, 255)        # OldJitoLabs, TipRouter, unset
 
@@ -36,7 +44,7 @@ CONFIG_BLACKLIST_LEN = 313 * 8
 PARAMETERS = {                    # offset inside Parameters (repr(C)), struct format
     "mev_range": (0, "<H"), "credits_range": (2, "<H"), "commission_range": (4, "<H"), "mev_max_bps": (6, "<H"),
     "votes_ratio_min": (8, "<d"), "commission_max": (24, "<B"), "historical_commission_max": (25, "<B"),
-    "places": (32, "<I"), "scoring_every": (72, "<Q"), "stake_min": (80, "<Q"), "bam_epochs_min": (98, "<B"),
+    "places": (32, "<I"), "unstake_cap_bps": (36, "<I"), "scoring_every": (72, "<Q"), "stake_min": (80, "<Q"), "bam_epochs_min": (98, "<B"),
     "bam_window": (99, "<B"), "migration_epoch": (100, "<H"), "scoring_progress": (328, "<d"),
 }
 HISTORY_AT, HISTORY_LEN, ROW = 320, 512, 128
@@ -230,13 +238,52 @@ def way_in(history, cluster, rules, epoch, scorings):
     return None
 
 
-def forecast(histories, cluster, rules, cycle, epoch):
+def queue(pool, rules, scorings):
+    """When the stake of those without a place goes. pool: {"stake": {vote: lamports the program has spread itself}, "spread":
+    what it spreads altogether}. scorings: (epoch, standings()) of the next ones, one after the other. A scoring makes the
+    targets, an equal part for every place and nothing for the others, and allows as much to be taken back until the next one
+    as unstake_cap_bps says. The lowest raw score gives first, whoever has a place gives what is above its part. That happens
+    in the last tenth of the epoch of the scoring, so the stake is gone with the epoch after it. What was taken goes to those
+    whose part is not full, the highest score first.
+    Returns ({vote: [first, last] scoring after which its stake is taken}, [{"scoring_epoch", "validators", "sol"}])."""
+    left, who, cycles = dict(pool["stake"]), {}, []
+    free = max(0, pool["spread"] - sum(left.values()))
+    for n, (epoch, t) in enumerate(scorings):
+        if n >= TABLES and not any(left[v] > DUST for v in left if v in t["judged"] and v not in t["in"]):
+            break
+        room, part, taken, count = pool["spread"] * rules["unstake_cap_bps"] // 10**4, pool["spread"] // max(1, len(t["in"])), 0, 0
+        order = sorted((v for v in left if v in t["judged"]), key=lambda v: (t["judged"][v]["raw"], v))
+        for v in order:
+            above = left[v] - (part if v in t["in"] else 0)
+            take = min(above, room)
+            if above <= DUST or take <= 0:
+                continue
+            left[v], room, free = left[v] - take, room - take, free + take
+            if v not in t["in"]:
+                taken, count = taken + take, count + 1
+                who.setdefault(v, [epoch, epoch])[1] = epoch
+        for v in reversed(order):
+            give = min(part - left[v], free) if v in t["in"] else 0
+            if give > DUST:
+                left[v], free = left[v] + give, free - give
+        if count:
+            cycles.append({"scoring_epoch": epoch, "validators": count, "sol": taken // 10**9})
+    return who, cycles
+
+
+def forecast(histories, cluster, rules, cycle, epoch, pool=None):
     """What the next scoring will say if everybody goes on as now, and how good such a forecast was last time."""
     listed = [v for v in cycle["listed"] if v in histories]
     first, ahead = cycle["next_cycle_epoch"], max(1, cycle["next_cycle_epoch"] - epoch)
-    tables = []
-    for to in range(first, first + 3 * rules["scoring_every"] + 1, rules["scoring_every"]):
-        tables.append((to, standings({v: later(h, epoch, to) for v, h in histories.items()}, cluster, rules, listed, to)))
+    known = {}
+
+    def scoring(n):
+        to = first + n * rules["scoring_every"]
+        if to not in known:
+            known[to] = standings({v: later(h, epoch, to) for v, h in histories.items()}, cluster, rules, listed, to)
+        return to, known[to]
+
+    tables = [scoring(n) for n in range(TABLES)]
     then = tables[0][1]
     scorings = [(to, t["last"]) for to, t in tables]
     people = {}
@@ -255,11 +302,15 @@ def forecast(histories, cluster, rules, cycle, epoch):
                     way["stake_sol_min"] = rules["stake_min"] // 10**9
             people[v]["way"] = way
 
+    who, cycles = queue(pool, rules, (scoring(n) for n in range(QUEUE_CYCLES))) if pool else ({}, None)
+    for v, epochs in who.items():
+        people[v]["at_scoring"]["leaves"] = epochs
+
     # the same forecast, made as many epochs before the last scoring, against what the rules said then
-    was, known = cycle["epoch"], cycle["epoch"] - ahead
-    old = {v: back_to(h, known, epoch) for v, h in histories.items()}
-    old_cluster = {e: x if e < known else (x[0], NONE64) for e, x in cluster.items() if e <= known}
-    guessed = standings({v: later(h, known, was) for v, h in old.items()}, old_cluster, rules, listed, was)["in"]
+    was, seen = cycle["epoch"], cycle["epoch"] - ahead
+    old = {v: back_to(h, seen, epoch) for v, h in histories.items()}
+    old_cluster = {e: x if e < seen else (x[0], NONE64) for e, x in cluster.items() if e <= seen}
+    guessed = standings({v: later(h, seen, was) for v, h in old.items()}, old_cluster, rules, listed, was)["in"]
     real = standings({v: back_to(h, was, epoch) for v, h in histories.items()}, cluster, rules, listed, was)["in"]
 
     # the last place over time, as if every one of these epochs had been a scoring with the places of the next one
@@ -271,13 +322,14 @@ def forecast(histories, cluster, rules, cycle, epoch):
         history.append({"epoch": e, "eligible": t["eligible"], "last_place": line(t["last"]), "mev_cuts": cuts})
     return {"eligible": then["eligible"], "last_place": line(then["last"]), "validators": people,
             "later": [{"epoch": to, "eligible": t["eligible"], "last_place": line(t["last"])} for to, t in tables[1:]],
-            "history": history, "tried": {"scoring_epoch": was, "epochs_ahead": ahead, "right": len(guessed & real), "of": len(real)}}
+            "history": history, "tried": {"scoring_epoch": was, "epochs_ahead": ahead, "right": len(guessed & real), "of": len(real)},
+            "leaving": {"cap_sol": pool["spread"] * rules["unstake_cap_bps"] // 10**13, "taken_sol": pool["taken"] // 10**9, "cycles": cycles} if pool else None}
 
 
-
-def check(histories, cluster, rules, cycle, epoch):
+def check(histories, cluster, rules, cycle, epoch, pool=None):
     """The last scoring repeated and compared, and the outlook. cycle: parse_steward_state() of pools_fetch.py.
-    histories: {vote: read_history()}, of the pool and of anybody else."""
+    histories: {vote: read_history()}, of the pool and of anybody else. pool: what queue() wants, with "taken", the stake
+    that the program has taken back for the score since the last scoring; without it nothing is said about the stake."""
     failed, same = {}, 0
     compared = [v for v in cycle["validators"] if v in histories]
     for vote in compared:
@@ -292,14 +344,14 @@ def check(histories, cluster, rules, cycle, epoch):
     if match < MATCH_MIN_PCT:
         return out
     today = standings(histories, cluster, rules, cycle["listed"], epoch)
-    ahead = forecast(histories, cluster, rules, cycle, epoch)
+    ahead = forecast(histories, cluster, rules, cycle, epoch, pool)
     people = ahead.pop("validators")
     out["next"] = {
         "scoring_epoch": cycle["next_cycle_epoch"], "places": rules["places"], "eligible": today["eligible"], "last_place": line(today["last"]),
         "rules": {"commission_max": rules["commission_max"], "mev_commission_max": rules["mev_max_bps"] / 100,
                   "historical_commission_max": rules["historical_commission_max"], "window_epochs": rules["commission_range"],
                   "bam_epochs_min": rules["bam_epochs_min"], "bam_window": rules["bam_window"],
-                  "votes_ratio_min_pct": round(100 * rules["votes_ratio_min"], 2),
+                  "votes_ratio_min_pct": round(100 * rules["votes_ratio_min"], 2), "unstake_cap_pct": rules["unstake_cap_bps"] / 100,
                   "stake_sol_min": rules["stake_min"] // 10**9, "scoring_progress": rules["scoring_progress"]},
         "at_scoring": ahead,
         "validators": {v: {"rank": today["rank"].get(v), "place": v in today["in"], **{k: x for k, x in j.items() if k != "raw"}, **people[v]}

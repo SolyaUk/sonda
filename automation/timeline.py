@@ -360,7 +360,10 @@ def warnings(records, queue, scoring, notices=(), today=None, program=None):
         then = (jito.get("next") or {}).get("at_scoring") or {}
         if scoring and jito.get("in_set") and then.get("place") is False:
             why = f"it would be number {then['rank']}, and there are {scoring[1]} places" if then.get("rank") and scoring[1] else ""
-            out[vote][f"jito {scoring[0]}"] = f"By the figures of today it would lose its place in the Jito stake pool at the scoring of epoch {scoring[0]}" + (f": {why}" if why else "")
+            goes = (then.get("leaves") or [None])[0]
+            stake = "" if not goes else ". Its stake would go right after it" if goes == scoring[0] else \
+                f". Its stake would follow after the scoring of epoch {goes}, because every time only the lowest scores give theirs back"
+            out[vote][f"jito {scoring[0]}"] = f"By the figures of today it would lose its place in the Jito stake pool at the scoring of epoch {scoring[0]}" + (f": {why}" if why else "") + stake
     for vote, texts in of_providers(records, notices, today).items() if notices else ():
         out[vote].update(texts)
     return out
