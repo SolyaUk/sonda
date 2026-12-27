@@ -118,7 +118,7 @@ def test_what_the_program_has_where():
     assert {v: r["stake"] for v, r in rows.items()} == {"old": "leaves", "late": "stays", "fine": "stays", "again": "comes", "empty": "none"}
     assert metrics["stake"] == {"at": STAKE["at"], "epoch": EPOCH, "acted": STAKE["acted"], "sol": 1_709_000, "validators": 4, "next_sol": 180_000, "until": None,
                                 "runs": [{"epoch": EPOCH - 1, "at": "2026-12-25T15:29:40+00:00", "hours": 16.8}, {"epoch": EPOCH, "at": STAKE["acted"], "hours": 14.5}],
-                                "leaves": {"validators": 2, "sol": 1_579_000, "issues": [{"code": "INELIGIBLE_VERSION", "text": "its release was too old", "validators": 1}]},
+                                "leaves": {"validators": 2, "sol": 1_579_000, "issues": [{"code": "INELIGIBLE_VERSION", "text": "its release was too old", "validators": 1}], "ours": [{"code": "INELIGIBLE_VERSION", "text": "its release was too old", "validators": 1}]},
                                 "comes": {"validators": 1, "sol": 60_000}}
 
 
@@ -155,6 +155,9 @@ def test_the_channel_does_not_wait_for_the_reasons_for_ever():
     metrics = told(ACTED)
     metrics["stake"]["leaves"]["issues"] = None
     assert network_events.taken({}, ACTED + 1900, metrics) == []
+    text, = network_events.taken({}, ACTED + 7300, metrics)
+    assert "Of these validators 1 ran a release that was too old." in text                            # by our own count
+    metrics["stake"]["leaves"]["ours"] = None
     text, = network_events.taken({}, ACTED + 7300, metrics)
     assert "Of these validators" not in text
 

@@ -157,7 +157,7 @@ SFDP_FIELDS = ("vote", "identity", "name", "logo_v", "stake_sol", "client", "ver
                "mev_commission_pct", "votes_pct", "votes_below", "votes_of", "votes_count", "country_code", "city", "provider", "delinquent",
                "testnet_client", "testnet_version", "testnet_version_from_epoch", "testnet_version_needed", "testnet_delinquent",
                "provider_pct", "site_pct", "place_over", "will_fail", "votes_now_pct", "others_sol", "state", "issues", "metrics_missed", "metrics_epochs", "without",
-               "testnet_state", "testnet_issues", "testnet_metrics_missed", "testnet_passed")
+               "testnet_state", "testnet_issues", "testnet_metrics_missed", "testnet_passed", "testnet_too_few_after", "testnet_enough_after")
 
 
 def sfdp(validators, program, meta):
@@ -168,7 +168,8 @@ def sfdp(validators, program, meta):
     same of its node on testnet, null when it is not there; provider_pct and site_pct: of all stake, at its provider and in its data
     centre, place_over: "provider" or "site" when that is more than the program takes; will_fail: rules that are announced and that it
     would miss; state, issues, metrics_missed, without and the same with testnet_: as the Foundation has judged the last epoch, see
-    program.official, null when it has no page for this validator."""
+    program.official, null when it has no page for this validator; testnet_passed: in how many of the last ten epochs, testnet_too_few_after
+    and testnet_enough_after: see of_ten() of delegation_program.py."""
     table = {r["vote"]: r for r in (dict(zip(CARD_FIELDS, row)) for row in cards(validators, meta)["rows"])}
     rows = []
     for r in validators:
@@ -179,7 +180,7 @@ def sfdp(validators, program, meta):
         there, here, own = {f"testnet_{k}": v for k, v in (p.get("testnet") or {}).items()}, p.get("place") or {}, p.get("official") or {}
         there.update(provider_pct=here.get("provider_pct"), site_pct=here.get("site_pct"), place_over=here.get("over"),
                      **{k: own.get(k) for k in ("state", "issues", "metrics_missed", "metrics_epochs", "without")},
-                     **{f"testnet_{k}": v for k, v in (own.get("testnet") or {}).items() if k != "metrics_epochs"})
+                     **{f"testnet_{k}": v for k, v in {**(own.get("testnet") or {}), **((own.get("testnet") or {}).get("of_ten") or {})}.items() if k not in ("metrics_epochs", "of_ten")})
         rows.append([{**card, **p, **there, "client": r.get("client_type"), "version": r.get("version")}.get(field) for field in SFDP_FIELDS])
     rows.sort(key=lambda x: (-(x[4] or 0), x[0]))
     return {"meta": {**meta, "count": len(rows)}, "program": program, "fields": SFDP_FIELDS, "rows": rows} if rows else None

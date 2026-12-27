@@ -55,11 +55,22 @@ def test_the_last_epoch_first_then_testnet_then_what_was_before(watch):
     assert official["mainnet-beta"]["epoch"] == 1123 and list(official["mainnet-beta"]["validators"]) == ["A"] and official["testnet"]["epoch"] == 900
 
 
-def test_ten_epochs_of_mainnet_and_nothing_twice(watch):
+def test_what_the_nodes_ran_when_an_epoch_began(watch, tmp_path):
+    """The Foundation has judged testnet up to 900, and 902 is running: 901 and 902 are not judged yet."""
+    (tmp_path / "current" / "testnet" / "network_summary.json").write_text(json.dumps({"epoch": 902}))
+    for epoch, release, folder in ((900, "4.5.0", "Aold"), (900, "4.5.1", "Bnew"), (901, "4.5.2", "Bnew"), (899, "4.4.0", "Bnew")):
+        path = tmp_path / "epochs" / "testnet" / folder / f"epoch-{epoch}.json.gz"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(gzip.compress(json.dumps({"records": [{"identity_pubkey": "TA", "client_type": "Agave", "version": release}, {"identity_pubkey": "ELSE", "client_type": "Agave", "version": "1"}]}).encode()))
+    steps(watch, 40)
+    assert json.loads((watch.folder / "official.json").read_text())["testnet"]["ran"] == {"901": {"TA": ["Agave", "4.5.1"]}, "902": {"TA": ["Agave", "4.5.2"]}}
+
+
+def test_ten_epochs_of_both_and_nothing_twice(watch):
     steps(watch, 200)
-    assert watch.have("mainnet-beta") == list(range(1114, 1124)) and watch.have("testnet") == [900]
+    assert watch.have("mainnet-beta") == list(range(1114, 1124)) and watch.have("testnet") == list(range(891, 901))
     asked = [x for x in watch.get.asked if x[0] == "details"]
-    assert len(asked) == len(set(asked)) == 2 * 10 + 1
+    assert len(asked) == len(set(asked)) == 2 * 10 + 10
     assert json.loads((watch.folder / "official.json").read_text())["mainnet-beta"]["epochs"] == list(range(1114, 1124))
     before = len(watch.get.asked)
     steps(watch, 20)                                                                        # nothing is left, and what was not there is asked for again only after a while

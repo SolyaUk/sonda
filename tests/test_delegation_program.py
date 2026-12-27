@@ -60,7 +60,8 @@ def test_what_cannot_be_read_stays_as_it_was():
             raise OSError("no answer")
         return answer("4.5.1")
     out = program.read({"mainnet-beta": {"1124": NOW, "1128": THEN, "1129": THEN}, "testnet": {"900": NOW}}, {"mainnet-beta": 1125}, get, lambda cluster, e: errors.append(cluster))
-    assert out["mainnet-beta"] == {"1125": NOW, "1126": NOW, "1127": NOW, "1128": THEN, "1129": THEN} and out["testnet"] == {"900": NOW}
+    assert out["mainnet-beta"] == {"1124": NOW, "1125": NOW, "1126": NOW, "1127": NOW, "1128": THEN, "1129": THEN} and out["testnet"] == {"900": NOW}
+    assert "1124" not in program.read(out, {"mainnet-beta": 1128}, lambda url: answer("4.5.1"))["mainnet-beta"]          # the Foundation has judged it by then
     assert errors == ["mainnet-beta"] and len(seen) == 4                                     # after an error nobody else is asked
 
 
@@ -133,7 +134,7 @@ def test_metrics_and_testnet_by_the_count_of_the_foundation():
     assert own["issues"] == [{"code": "INELIGIBILE_TESTNET_HISTORY", "text": "its node on testnet had not passed often enough", "validators": 1}]
     assert own["metrics"] == {"hours": 25, "too_few": 1, "none": 1, "testnet_too_few": 2, "with_stake": 1, "stake_sol": 60_000, "stake_pct": 30.0}
     assert rows["mute"]["official"] == {"state": "Bonus", "issues": [], "metrics_missed": 25, "metrics_epochs": 1, "without": 0, "votes_pct": 100,
-                                       "testnet": {"state": "Bonus", "issues": [], "metrics_missed": 25, "metrics_epochs": 1, "passed": 10}}
+                                       "testnet": {"state": "Bonus", "issues": [], "metrics_missed": 25, "metrics_epochs": 1, "passed": 10, "of_ten": None}}
     assert rows["nobody"]["official"] is None and rows["lost"]["votes_of"] == 1
     later, rows = report(people, today="2027-01-04", official=official(mainnet=mainnet, testnet=testnet))
     assert rows["mute"]["fails"] == ["metrics"] and rows["late"]["fails"] == [] and not later["will_fail_any"] and later["rules"]["metrics_in_force"]
@@ -216,6 +217,68 @@ def test_the_node_on_testnet():
     assert (row["version"], row["testnet_version"], row["testnet_version_from_epoch"], row["testnet_delinquent"]) == ("4.5.2", "26.11.4", 900, True)
     without, rows = program.report(VERSIONS, 1125, people, "2026-12-26", BEGINS.get, {"epoch": 900, "versions": None, "nodes": nodes})
     assert without["testnet"] is None and rows["m2"]["testnet"] is None                             # the releases of testnet are not known
+
+
+GOOD, BAD = "Bonus", "None"
+
+
+def test_how_often_it_has_passed_and_what_comes_of_it():
+    """As it was in December 2026: Agave 4.5.0-rc.1 was too old from epoch 1120 of testnet on, and on 27 December the stake on mainnet went."""
+    old = lambda e: e < 1120
+    ten = lambda last, running, holds=old: program.of_ten([GOOD if e < 1120 else BAD for e in range(last - 9, last + 1)], list(range(last - 9, last + 1)), running, holds, 5)
+    assert ten(1119, 1121) == {"passed": 10, "too_few_after": 1125, "enough_after": None, "from_epoch": None}        # five days before
+    assert ten(1124, 1125) == {"passed": 5, "too_few_after": 1125, "enough_after": 1130, "from_epoch": 1126}         # epoch 1125 has begun with the old release: too late
+    assert ten(1125, 1127) == {"passed": 4, "too_few_after": 1125, "enough_after": 1132, "from_epoch": 1128}
+    assert ten(1125, 1128, lambda e: old(e) or e > 1127) == {"passed": 4, "too_few_after": 1125, "enough_after": 1132, "from_epoch": 1128}        # it has been updated
+    assert ten(1119, 1121, lambda e: True) == {"passed": 10, "too_few_after": None, "enough_after": None, "from_epoch": None}
+    assert program.of_ten([GOOD] * 9, list(range(1111, 1120)), 1121, old, 5) is None is program.of_ten([None] + [GOOD] * 9, list(range(1110, 1120)), 1121, old, 5)
+
+
+def ten_epochs(rows, ran=None):
+    """official for people whose nodes on testnet came out like this. rows: {identity: (states of 891..900, what stands on its page)}"""
+    pages = {e: {f"T-{k}": page(states[i], ["INELIGIBLE_VERSION"] if states[i] == BAD else ()) for k, (states, _) in rows.items()} for i, e in enumerate(range(891, 901))}
+    there = program.together({e: (about(), x) for e, x in pages.items()})
+    return {"mainnet-beta": program.together({1124: (about(), {k: page(passed=n) for k, (_, n) in rows.items()})}), "testnet": {**there, "ran": ran or {}}}
+
+
+def test_the_stake_that_goes_because_of_testnet():
+    needs = {"900": NOW, "901": NOW, "902": NOW, "904": THEN}
+    nodes = {"T-LOST": ("Agave", "4.5.0-rc.1", False), "T-SOON": ("Agave", "4.5.0", False), "T-FINE": ("Agave", "4.5.2", False), "T-LATE": ("Agave", "4.5.1", False), "T-BACK": ("Agave", "4.5.1", False)}
+    people = [person(v, testnet=f"T-{v.upper()}") for v in ("lost", "soon", "fine", "late", "back")]
+    rows = {"LOST": ([GOOD] * 4 + [BAD] * 6, 5), "SOON": ([GOOD] * 8 + [BAD] * 2, 9), "FINE": ([GOOD] * 10, 10), "LATE": ([GOOD] * 10, 10), "BACK": ([BAD] * 5 + [GOOD] * 5, 4)}
+    stake = {"at": "2026-12-26T16:00:00+00:00", "epoch": 1125, "acted": "2026-12-26T15:16:52+00:00", "runs": [], "votes": {"lost": [0, 67_000, 0], "soon": [70_000, 0, 0], "fine": [80_000, 0, 0]}}
+    metrics, found = report(people, official=ten_epochs(rows, {"902": {"T-LATE": ["Agave", "4.5.0"]}}), testnet={"epoch": 902, "versions": needs, "nodes": nodes}, stake=stake)
+    of = {v: r["official"]["testnet"]["of_ten"] for v, r in found.items()}
+    assert of["lost"] == {"passed": 4, "too_few_after": 900, "enough_after": 907, "from_epoch": 903}
+    assert of["soon"] == {"passed": 8, "too_few_after": 904, "enough_after": None, "from_epoch": None}
+    assert of["fine"]["too_few_after"] is None and of["late"]["too_few_after"] == 908            # 902 began with an old release, and from 904 on this one is too old as well
+    assert {v: r["fails"] for v, r in found.items()} == {"lost": ["testnet"], "soon": [], "fine": [], "late": [], "back": []}        # back has passed in five again, the page is older
+    assert metrics["testnet"]["too_few_after"] == [{"epoch": 900, "validators": 1, "with_stake": 1, "sol": 67_000}, {"epoch": 904, "validators": 1, "with_stake": 1, "sol": 70_000},
+                                                   {"epoch": 908, "validators": 1, "with_stake": 0, "sol": 0}, {"epoch": 909, "validators": 1, "with_stake": 0, "sol": 0}]
+    why = [{"code": "INELIGIBILE_TESTNET_HISTORY", "text": "its node on testnet had not passed often enough", "validators": 1}]
+    assert metrics["stake"]["leaves"] == {"validators": 1, "sol": 67_000, "issues": None, "ours": why}
+    said = timeline.warnings([{"vote_account": v, "client_type": "JitoBAM", "version": "4.5.2", "sfdp": r} for v, r in found.items()], None, None, program=metrics)
+    runs = "Its node on testnet runs Agave 4.5.0{}, and the delegation program of the Solana Foundation needs 4.5.2 there. "
+    assert said["lost"] == {
+        "program stake 1125": "The Solana Foundation has taken the stake of its delegation program back. It counts until epoch 1126 begins. The reason: its node on testnet had not passed often enough",
+        "program testnet lost": runs.format("-rc.1") + "It has passed in 4 of the last 10 epochs there. With fewer than 5 the delegation program of the Solana Foundation gives no stake on mainnet. "
+                                                       "It has 5 again after epoch 907 of testnet at the earliest, if it passes in every one from 903 on"}
+    assert said["soon"] == {"program testnet Agave 4.5.2": runs.format("") + "A node has to pass in 5 of the last 10 epochs of testnet, and this one has passed in 8. "
+                                                                            "With this release that is too few after epoch 904 there, and then the program gives no stake on mainnet"}
+    assert set(said) == {"lost", "soon", "late", "back"}
+    doc = split_snapshot.sfdp([{"vote_account": "lost", "identity_pubkey": "LOST", "client_type": "JitoBAM", "version": "4.5.2", "activated_stake_lamports": 1, "sfdp": found["lost"]}], metrics, {})
+    row = dict(zip(doc["fields"], doc["rows"][0]))
+    assert (row["testnet_passed"], row["testnet_too_few_after"], row["testnet_enough_after"]) == (4, 900, 907)
+    # ten epochs are not known yet: the page is all that there is
+    without = {**ten_epochs(rows), "testnet": program.together({900: (about(), {"T-LOST": page(BAD)})})}
+    metrics, found = report(people, official=without, testnet={"epoch": 902, "versions": needs, "nodes": nodes})
+    assert metrics["testnet"]["too_few_after"] is None and found["lost"]["fails"] == [] and found["back"]["fails"] == ["testnet"]
+
+
+def test_a_node_that_nobody_sees_is_not_judged_by_its_release():
+    rows = {"AWAY": ([GOOD] * 6 + [BAD] * 4, 6)}
+    _, found = report([person("away", testnet="T-AWAY")], official=ten_epochs(rows), testnet={"epoch": 902, "versions": {"902": NOW}, "nodes": {}})
+    assert found["away"]["official"]["testnet"]["of_ten"] == {"passed": 6, "too_few_after": None, "enough_after": None, "from_epoch": None}
 
 
 def test_where_too_much_stake_stands():

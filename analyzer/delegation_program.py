@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-delegation_program.py - what the delegation program of the Solana Foundation asks for, and who passes (v1.1, 2026-12-26)
+delegation_program.py - what the delegation program of the Solana Foundation asks for, and who passes (v1.2, 2026-12-28)
 
 Half of the validators of mainnet get stake from the Foundation, and for many of them it is more than half of all they have. The
 program takes this stake away from everybody who does not meet its rules, and gives it back an epoch or two after they are met.
@@ -21,7 +21,8 @@ https://solana.org/sfdp-validators/<identity>. program_watch.py in automation re
   metrics         a node has to report its metrics to the Foundation, and may miss five hours of an epoch. Asked for from 4 January
                   2027 on, for the node on testnet too
   testnet         everybody in the program runs a node on testnet as well, and it has to pass in five of the last ten epochs there.
-                  Its release and whether it votes we see ourselves
+                  Its release and whether it votes we see ourselves, so we know when it will have passed too seldom, see of_ten().
+                  On 27 December 2026 three validators lost 206,820 SOL for that alone: on mainnet they had done nothing wrong
   provider, site  less than 25% of all stake at its provider, and not more than 15% in its data centre. We count that ourselves, a data centre
                   being what a provider has in one city, and call it missed when the Foundation has said so too. On 26 December 2026
                   both counts were the same: 30.73% at the largest provider
@@ -34,7 +35,7 @@ upgrades.py reads the releases once an hour, see read(); the analyzer judges the
 
 import json
 import statistics
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 
 from upgrades import release, software
@@ -43,7 +44,7 @@ RULES_URL = "https://solana.org/delegation-criteria"
 PAGES_URL = "https://solana.org/sfdp-validators/"             # and the identity of a validator
 URL = "https://api.solana.org/api/epoch/required_versions?cluster={}&epoch={}"
 CLUSTERS = ("mainnet-beta", "testnet")
-AHEAD = 5                                            # so many epochs after the running one are read
+AHEAD, BEHIND = 5, 3                                 # so many epochs after the running one are read, and so many before it are kept
 VOTES_FROM, VOTES_SOL = "2027-01-04", 25000
 METRICS_FROM, METRICS_MISSED = "2027-01-04", 5         # so many hours of an epoch may be without metrics
 TESTNET_OF = 10                                        # the node on testnet has to pass in some of so many epochs
@@ -72,6 +73,10 @@ ISSUES = {                                             # the words of the Founda
 }
 
 
+OURS = {"version": "INELIGIBLE_VERSION", "commission": "INELIGIBLE_COMMISSION_HISTORY", "mev_commission": "INELIGIBLE_JITO_COMMISSION_HISTORY", "stake": "HIGH_THIRD_PARTY_STAKE", "votes": "LOW_VOTES_LANDED",
+        "metrics": "INELIGIBLE_METRIC_REPORTING", "testnet": "INELIGIBILE_TESTNET_HISTORY", "provider": "HIGH_COMPANY_CONCENTRATION", "site": "HIGH_DCC"}      # our rules in its words
+
+
 def number(text):
     """A release as text, or None: the program writes "client not allowed" where no release will do."""
     return text.strip().lstrip("v") if text and release(text) else None
@@ -90,10 +95,10 @@ def of_epoch(text):
 
 def read(old, epochs, get, failed=lambda cluster, e: None):
     """{cluster: {epoch as text: of_epoch()}} for the running epoch and the next ones. epochs: {cluster: running epoch}.
-    What cannot be read stays as it was, epochs that are over go."""
+    What cannot be read stays as it was, epochs that are over go as soon as the Foundation must have judged them."""
     out = dict(old or {})
     for cluster, now in epochs.items():
-        rows = out[cluster] = {k: v for k, v in (out.get(cluster) or {}).items() if int(k) >= now}
+        rows = out[cluster] = {k: v for k, v in (out.get(cluster) or {}).items() if int(k) >= now - BEHIND}
         try:
             for epoch in range(now, now + AHEAD + 1):
                 rows[str(epoch)] = of_epoch(get(URL.format(cluster, epoch)))
@@ -117,6 +122,12 @@ def takes(need, client, text):
         return False
     top = need.get(f"{side}_max")
     return r >= release(need[side]) and (not top or r <= release(top))
+
+
+def at(versions, epoch):
+    """What the program asks for in an epoch: a limit stays until there is another one. versions: {epoch as text: of_epoch()}"""
+    known = sorted(int(k) for k in versions)
+    return versions[str(max([e for e in known if e <= epoch], default=known[0]))]
 
 
 def steps(versions, epoch):
@@ -254,12 +265,33 @@ def in_force(announced, today, begun, asked):
     return bool(asked) or today >= announced and not (begun and begun[:10] >= announced)
 
 
-def record_of(own, node):
-    """record.sfdp.official: how the last epochs came out that the Foundation has judged, here and for its node on testnet"""
+def of_ten(states, epochs, running, holds, passes):
+    """How often a node on testnet has passed in the last ten epochs, and what comes of it, None while we do not know all ten.
+    states: how the epochs came out for it, epochs: which ones these are, the last one is the last that the Foundation has judged,
+    running: the epoch of testnet that runs now, holds(epoch): does the program take its release in that epoch, for the coming ones the one of now,
+    passes: so often it has to pass.
+    passed        of the last ten that have been judged
+    too_few_after with this release it has passed too seldom after this epoch, None: it has not
+    enough_after  it has too few already, or nothing can change that any more: the first epoch after which it has enough again, when it passes
+                  in every one from from_epoch on
+    When the Foundation goes through its program it writes down how the running epoch stands, and gives or takes the stake one time later."""
+    if len(epochs) < TESTNET_OF or not all(states[-TESTNET_OF:]):
+        return None
+    known, last = {e: s in GOT for e, s in zip(epochs, states)}, epochs[-1]
+    start = running if holds(running) else running + 1                 # what counts is the release at the beginning of an epoch
+    count = lambda end, else_: sum(known[e] if e in known else else_(e) for e in range(end - TESTNET_OF + 1, end + 1))
+    few = next((e for e in range(last, start + TESTNET_OF) if count(e, holds) < passes), None)
+    lost = few is not None and few < start
+    enough = next((e for e in range(few, start + passes) if count(e, lambda e: e >= start or holds(e)) >= passes), None) if lost else None
+    return {"passed": count(last, holds), "too_few_after": few, "enough_after": enough, "from_epoch": start if lost else None}
+
+
+def record_of(own, node, ten=None):
+    """record.sfdp.official: how the last epochs came out that the Foundation has judged, here and for its node on testnet. ten: of_ten()"""
     if not own:
         return None
     short = lambda x: {"state": x["state"], "issues": x["issues"], "metrics_missed": x["missed"], "metrics_epochs": x["silent"]}
-    return {**short(own), "without": own["without"], "votes_pct": own["votes_pct"], "testnet": {**short(node), "passed": own["passed"]} if node else None}
+    return {**short(own), "without": own["without"], "votes_pct": own["votes_pct"], "testnet": {**short(node), "passed": own["passed"], "of_ten": ten} if node else None}
 
 
 def of_everybody(mainnet, testnet, pairs):
@@ -282,11 +314,16 @@ def of_everybody(mainnet, testnet, pairs):
 
 # ----- where the stake of the program is right now -----
 
+def reasons(codes):
+    """[{"code", "text", "validators"}], the most frequent first. codes: the words of the Foundation, one for each validator and reason"""
+    return [{"code": code, "text": ISSUES.get(code), "validators": n} for code, n in Counter(codes).most_common()]
+
+
 def of_stake(stake, epoch, verdicts):
     """(metrics.sfdp.stake, {vote: "stays" | "leaves" | "comes"}). stake: the document of program_stake.py, None when it is not of this epoch.
     verdicts: {vote: issues} of the epoch before this one, None while the Foundation has not said it.
     until, added by report(): when this epoch ends, runs: when the Foundation went through its program in the last epochs, and how many hours
-    after the beginning of the epoch.
+    after the beginning of the epoch. leaves.ours: the rules that they miss by our own count, there before the Foundation has said it.
     leaves: it took back all that it had given, and that counts until this epoch ends. comes: it had given nothing until now. Who has got a
     part more or less than before stays."""
     if not stake or stake.get("epoch") != epoch or not stake.get("votes"):
@@ -301,7 +338,7 @@ def of_stake(stake, epoch, verdicts):
         sums.update({"now": now, "next": next_time, state: leaves if state == "leaves" else comes if state == "comes" else 0})
     gone = [verdicts[v] for v, state in out.items() if state == "leaves" and v in verdicts] if verdicts is not None else []
     return {"at": stake.get("at"), "epoch": epoch, "acted": stake.get("acted"), "sol": round(sums["now"]), "validators": count["stays"] + count["leaves"], "next_sol": round(sums["next"]),
-            "leaves": {"validators": count["leaves"], "sol": round(sums["leaves"]), "issues": [{"code": code, "text": ISSUES.get(code), "validators": n} for code, n in Counter(c for x in gone for c in x).most_common()] or None},
+            "leaves": {"validators": count["leaves"], "sol": round(sums["leaves"]), "issues": reasons(c for x in gone for c in x) or None, "ours": None},
             "comes": {"validators": count["comes"], "sol": round(sums["comes"])}}, out
 
 
@@ -320,6 +357,11 @@ def report(versions, epoch, people, today, begins=lambda epoch: None, testnet=No
     here, there = ({"validators": {}, "limits": {}, **((official or {}).get(c) or {})} for c in CLUSTERS)
     limits = {k: v if here["limits"].get(k) is None else here["limits"][k] for k, v in LIMITS.items()}
     votes_asked = in_force(VOTES_FROM, today, here.get("begun"), here["limits"].get("votes_pct"))
+    versions_there, ran = (testnet or {}).get("versions") or {}, {int(e): x for e, x in (there.get("ran") or {}).items()}
+
+    def release_in(e, key):
+        """(client, release) of a node on testnet when an epoch began, or the one of now as long as nobody knows better"""
+        return (ran.get(e) or {}).get(key) or (testnet["nodes"].get(key) or (None, None))[:2]
     metrics_asked, metrics_there = ({side: in_force(METRICS_FROM, today, x.get("begun"), (x["limits"].get("metrics") or {}).get(side)) for side in ("agave", "firedancer")} for x in (here, there))
     fails, soon, late = Counter(), Counter(), Counter()
     about_testnet, nodes = on_testnet(testnet, {p["testnet"] for p in people if p.get("testnet")}, limits["testnet_passes"])
@@ -329,8 +371,8 @@ def report(versions, epoch, people, today, begins=lambda epoch: None, testnet=No
     if held_now:
         held_now["until"] = begins(epoch + 1)
         held_now["runs"] = [{"epoch": e, "at": at, "hours": round(slots * slot_ms / 3.6e6, 1) if slot_ms else None} for e, at, slots in stake.get("runs") or ()]
-    given = {vote: row[0] + row[2] for vote, row in stake["votes"].items()} if held_now else {}
-    risk, risk_sol, soon_sol = Counter(), Counter(), Counter()
+    given, held = ({vote: row[0] + row[i] for vote, row in stake["votes"].items()} if held_now else {} for i in (2, 1))       # from the next epoch on, and now
+    risk, risk_sol, soon_sol, gone, seldom, tens = Counter(), Counter(), Counter(), Counter(), defaultdict(list), 0
     for p in people:
         own, node = here["validators"].get(p.get("identity")), there["validators"].get(p.get("testnet"))
         pairs.append((own, node))
@@ -340,15 +382,22 @@ def report(versions, epoch, people, today, begins=lambda epoch: None, testnet=No
         others = own["others_sol"] if p.get("others_sol") is None and own else p.get("others_sol")
         (last, now), place = p.get("votes") or (None, None), near(p.get("place"), provider, site, limits)
         few, over = counts and last is not None and last < limits["votes_pct"], place and place["over"]
+        ten = of_ten(node["states"], there["epochs"], testnet["epoch"], lambda e: takes(at(versions_there, e), *release_in(e, p["testnet"])) is not False, limits["testnet_passes"]) if node and versions_there else None
+        passed = ten["passed"] if ten else own["passed"] if own else None
+        tens += bool(ten)
         bad = {"version": first == epoch, "commission": (p.get("commission") or 0) > limits["commission_pct"], "mev_commission": (p.get("mev") or 0) > limits["mev_commission_pct"],
                "stake": (others or 0) > limits["others_sol"], "votes": few and votes_asked, "metrics": silent(own) and metrics_asked[side],
-               "testnet": bool(own) and own["passed"] is not None and own["passed"] < limits["testnet_passes"],
+               "testnet": passed is not None and passed < limits["testnet_passes"],
                "provider": over == "provider" and "HIGH_COMPANY_CONCENTRATION" in issues, "site": over == "site" and "HIGH_DCC" in issues}
         then = {"votes": few and not votes_asked, "metrics": silent(own) and not metrics_asked[side], "testnet_metrics": silent(node) and not any(metrics_there.values())}
         rows = [x for x in own["votes"] if x is not None] if own else []
         fails.update(k for k, x in bad.items() if x)
         soon.update(k for k, x in then.items() if x)
         mine = given.get(p["vote"], 0)
+        if ten and ten["too_few_after"] is not None:
+            seldom[ten["too_few_after"]].append(held.get(p["vote"], 0))
+        if where.get(p["vote"]) == "leaves":
+            gone.update(OURS[k] for k in RULES if bad[k])
         if mine >= 1:                                       # what it has to lose; whose release is too old today has lost it already or is about to
             soon_sol.update({k: mine for k, x in then.items() if x})
             if not bad["version"]:
@@ -356,10 +405,14 @@ def report(versions, epoch, people, today, begins=lambda epoch: None, testnet=No
                 risk_sol.update({e: mine for e, ok in taken if ok is False})
         out[p["vote"]] = {"fails": [k for k in RULES if bad[k]], "will_fail": [k for k in SOON if then[k]], "version_from_epoch": first, "version_needed": need,
                           "votes_pct": last, "votes_now_pct": now, "votes_below": sum(x < limits["votes_pct"] for x in rows) if rows else None, "votes_of": len(rows) or None, "votes_count": counts,
-                          "others_sol": None if others is None else round(others), "testnet": nodes.get(p.get("testnet")), "place": place, "official": record_of(own, node), "stake": where.get(p["vote"], "none") if held_now else None}
+                          "others_sol": None if others is None else round(others), "testnet": nodes.get(p.get("testnet")), "place": place, "official": record_of(own, node, ten), "stake": where.get(p["vote"], "none") if held_now else None}
     if not out:
         return None, {}
-    held = [r for r in out.values() if r["votes_pct"] is not None and r["votes_count"]]
+    if held_now:
+        held_now["leaves"]["ours"] = reasons(gone) or None
+    if about_testnet:                                       # with the stake that they have now, also those who lose it when this epoch ends
+        about_testnet["too_few_after"] = [{"epoch": e, "validators": len(x), "with_stake": sum(sol >= 1 for sol in x), "sol": round(sum(x))} for e, x in sorted(seldom.items())] if tens else None
+    judged_votes = [r for r in out.values() if r["votes_pct"] is not None and r["votes_count"]]
     return {"validators": len(out), "stake_pct": round(sum(p.get("stake_pct") or 0 for p in people), 2),
             "versions": [{"epoch": e, "begins": begins(e) if e > epoch else None, "agave": need["agave"], "firedancer": need["firedancer"], "not_ready": late[e],
                           "at_risk": {"validators": risk[e], "sol": round(risk_sol[e])} if held_now and e > epoch else None} for e, need in plan],
@@ -368,7 +421,7 @@ def report(versions, epoch, people, today, begins=lambda epoch: None, testnet=No
             "fail": {k: fails[k] for k in RULES}, "fail_any": sum(bool(r["fails"]) for r in out.values()),
             "will_fail": {k: soon[k] for k in SOON}, "will_fail_any": sum(bool(r["will_fail"]) for r in out.values()),
             "will_fail_sol": {k: round(soon_sol[k]) for k in SOON} if held_now else None, "stake": held_now,
-            "votes_epoch": epoch - 1 if held else None, "votes_below": sum(r["votes_pct"] < limits["votes_pct"] for r in held) if held else None,
+            "votes_epoch": epoch - 1 if judged_votes else None, "votes_below": sum(r["votes_pct"] < limits["votes_pct"] for r in judged_votes) if judged_votes else None,
             "testnet": about_testnet, "places": of_places(provider, site, people, limits) if site else None, "official": of_everybody(here, there, pairs),
             "not_checked": [] if any(own for own, _ in pairs) else ["metrics", "testnet"], "url": RULES_URL}, out
 

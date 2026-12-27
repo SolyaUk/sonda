@@ -8,6 +8,8 @@ New:
 
 - **What DoubleZero pays, and who does not get it.** A validator that sends its blocks to DoubleZero is paid for them once a month, 28,796 USDC for 386 validators in November. The program that pays needs an address from everybody, and on 27 December 20,965 USDC were waiting for 158 validators that had never given one. SONDA tells their operators how much it is and which command brings it, and shows the months of every validator: `doublezero_pay`, `metrics.doublezero_pay`, `doublezero` in the files of `income/`, a line of the kind `subsidy` in `todo.json`
 - **Blocks that never arrive.** 35 of the 356 validators that are set up to send their blocks to DoubleZero had not one block there in five epochs. A new kind in `todo.json`, `doublezero`, says so after two epochs. How much of mainnet arrives, epoch by epoch since August 2026: `epochs/mainnet-beta/doublezero.json`
+- **A node on testnet that will cost the stake on mainnet.** The delegation program of the Solana Foundation asks for a node on testnet that passes in five of the last ten epochs. On 27 December three validators lost 206,820 SOL for that alone. SONDA now reads all ten epochs, knows the release with which the next ones began, and says after which epoch there will be too few, and after which one there can be enough again: `sfdp.official.testnet.of_ten`, `metrics.sfdp.testnet.too_few_after`, `testnet_too_few_after` and `testnet_enough_after` in `sfdp.json`, and in the text of `todo.json`
+- `metrics.sfdp.stake.leaves.ours`: why the stake of the program goes, by the rules as SONDA sees them, a day before the Foundation has said it
 
 ## 27 December 2026 (3.31.0)
 

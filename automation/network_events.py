@@ -513,7 +513,7 @@ def taken(memory, ts, metrics):
         return []
     memory["taken"] = stake["epoch"]
     until = datetime.fromisoformat(stake["until"]) if stake.get("until") else None
-    why = [f"{x['validators']} {TAKEN_WHY[x['code']]}" for x in gone["issues"] or () if x["code"] in TAKEN_WHY]
+    why = [f"{x['validators']} {TAKEN_WHY[x['code']]}" for x in gone["issues"] or gone.get("ours") or () if x["code"] in TAKEN_WHY]
     much = f"{gone['sol'] / 1e6:.2f}M" if gone["sol"] >= 1e6 else f"{gone['sol']:,}"
     return [f"💸 *Mainnet: the Foundation took its stake back from {gone['validators']} validators*\n\n"
             f"On {acted:%-d %B} at {acted:%H:%M} UTC the Solana Foundation deactivated {much} SOL of its delegation program. It counts until epoch {stake['epoch'] + 1} begins"

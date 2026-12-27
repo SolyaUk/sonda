@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-program_watch.py - what the Solana Foundation has written down about every validator of its delegation program (v1.0, 2026-12-26)
+program_watch.py - what the Solana Foundation has written down about every validator of its delegation program (v1.1, 2026-12-28)
 
 The Foundation judges everybody in its program after every epoch, and there is a page for each of them,
 https://solana.org/sfdp-validators/<identity>. A part of what stands there nobody can see from outside: for how many hours
@@ -12,11 +12,13 @@ The pages take their figures from an interface that is open to everybody, and so
   validators/details?pk=..&epoch=..           one validator in one epoch, a node on testnet by its identity there
 
 One question every ASK_S seconds, so an epoch takes 25 minutes: the last one of mainnet first, then that of testnet, then those
-of mainnet before it, as many as the rules look back. What has been answered once is not asked again.
+before them, as many as the rules look back: ten of each. What has been answered once is not asked again.
 
   <data_dir>/program/<cluster>/<epoch>.jsonl    the answers as they come: the first line is about the epoch, then [identity, figures or null]
   <data_dir>/program/<cluster>/<epoch>.json.gz  the same when it is complete
-  <data_dir>/program/official.json              for the analyzer: {cluster: together() of delegation_program.py}
+  <data_dir>/program/official.json              for the analyzer: {cluster: together() of delegation_program.py}, and for testnet
+                                                "ran": which release every node had at the beginning of the epochs that have not been
+                                                judged yet, {epoch: {identity: [client, release]}}, from the snapshots of epochs.py
 
 Started by run_sonda.py. By hand: program_watch.py --config config.yaml, reads the last epoch of both clusters and says how it came out.
 """
@@ -57,7 +59,7 @@ class ProgramWatch(threading.Thread):
         super().__init__(name="delegation-program", daemon=True)
         self.data, self.folder = Path(data_dir), Path(data_dir) / "program"
         self.stop, self.ask_s, self.look_s = stop, ask_s, look_s
-        self.work, self.looked, self.failed = None, {}, Counter()
+        self.work, self.looked, self.failed, self.told = None, {}, Counter(), 0
 
     def get(self, path, **params):
         """The answer, None when the Foundation has none."""
@@ -80,9 +82,9 @@ class ProgramWatch(threading.Thread):
         for cluster in rules.CLUSTERS:
             last = self.running(cluster) - 1
             out += [(cluster, e) for e in range(last, max([last - BEHIND, *self.have(cluster)]), -1)]
-        cluster = rules.CLUSTERS[0]
-        have = self.have(cluster)
-        out += [(cluster, e) for e in range(have[-1] - 1, have[-1] - rules.IDLE_EPOCHS, -1) if e not in have] if have else []
+        for cluster, back in zip(rules.CLUSTERS, (rules.IDLE_EPOCHS, rules.TESTNET_OF)):
+            have = self.have(cluster)
+            out += [(cluster, e) for e in range(have[-1] - 1, have[-1] - back, -1) if e not in have] if have else []
         return [x for x in out if now - self.looked.get(x, 0) >= self.look_s]
 
     def path(self, cluster, epoch):
@@ -154,8 +156,21 @@ class ProgramWatch(threading.Thread):
                 epochs[e] = doc["stats"], doc["validators"]
             if epochs:
                 out[cluster] = rules.together(epochs)
+        if "testnet" in out:
+            out["testnet"]["ran"] = self.ran(out["testnet"]["epoch"], set(out["testnet"]["validators"]))
         if len(out) > 1:
             write(self.folder / "official.json", json.dumps(out, separators=(",", ":")).encode())
+        self.told = time.time()
+
+    def ran(self, judged, nodes):
+        """What the nodes ran when the epochs after the last judged one began, the running one too: the last snapshot of an epoch shows how the next one begins"""
+        out = {}
+        for epoch in range(judged + 1, self.running("testnet") + 1):
+            found = sorted((self.data / "epochs" / "testnet").glob(f"*/epoch-{epoch - 1}.json.gz"), key=lambda p: p.stat().st_mtime)
+            if found:
+                with gzip.open(found[-1], "rt") as f:
+                    out[epoch] = {r["identity_pubkey"]: [r.get("client_type"), r.get("version")] for r in json.load(f)["records"] if r["identity_pubkey"] in nodes}
+        return out
 
     def run(self):
         logger.info(f"delegation program watch started, a question every {self.ask_s} s")
@@ -166,6 +181,8 @@ class ProgramWatch(threading.Thread):
             logger.warning(f"official.json was not written: {type(e).__name__}: {e}")
         while not self.stop.is_set():
             try:
+                if time.time() - self.told > self.look_s:            # another epoch may have begun
+                    self.tell()
                 pause, failures = self.step(), 0
             except Exception as e:
                 failures += 1

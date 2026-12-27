@@ -201,7 +201,8 @@ def of_program(r, metrics):
             out[f"program {name} {need}"] = f"From epoch {p['version_from_epoch']}{day}, the delegation program of the Solana Foundation takes no {name} older than {need}, and this validator runs {r['version']}"
     there = metrics.get("stake") or {}
     if p.get("stake") == "leaves":
-        codes = (p.get("official") or {}).get("issues") or () if (metrics.get("official") or {}).get("epoch") == there["epoch"] - 1 else ()
+        judged = (metrics.get("official") or {}).get("epoch") == there["epoch"] - 1                      # until the Foundation says why we go by our own count
+        codes = judged and (p.get("official") or {}).get("issues") or [delegation_program.OURS[k] for k in p.get("fails") or ()]
         words = [delegation_program.ISSUES[c] for c in codes if c in delegation_program.ISSUES]
         day = f", {in_words(there['until'])} about {there['until'][11:16]} UTC" if there.get("until") else ""
         out[f"program stake {there['epoch']}"] = (f"The Solana Foundation has taken the stake of its delegation program back. It counts until epoch {there['epoch'] + 1} begins{day}"
@@ -222,11 +223,32 @@ def of_program(r, metrics):
         name, need = side(t["client"], t["version"]), t.get("version_needed")
         since = f" from epoch {t['version_from_epoch']} of testnet on" if t["version_from_epoch"] > there["epoch"] else ""
         asks = f"needs {need} there{since}" if need else f"takes no release of this software there{since}"
-        passed = ((p.get("official") or {}).get("testnet") or {}).get("passed")
-        out[f"program testnet {name} {need}"] = (f"Its node on testnet runs {name} {t['version']}, and the delegation program of the Solana Foundation {asks}. "
-                                                f"A node has to pass in {there['passes']} of the last {there['of']} epochs of testnet" + (f", and this one has passed in {passed}" if passed is not None else ""))
+        runs = f"Its node on testnet runs {name} {t['version']}, and the delegation program of the Solana Foundation {asks}. "
+        passed, ten = of_testnet((p.get("official") or {}).get("testnet") or {})
+        lost = too_seldom(passed, rules, ten)
         out.pop("program testnet epochs", None)                                        # that is what comes of it
+        if lost:
+            out["program testnet lost"] = f"{runs}It has {lost}"
+        else:
+            out[f"program testnet {name} {need}"] = (f"{runs}A node has to pass in {there['passes']} of the last {there['of']} epochs of testnet" + (f", and this one has passed in {passed}" if passed is not None else "")
+                                                    + (f". With this release that is too few after epoch {ten['too_few_after']} there, and then the program gives no stake on mainnet" if ten.get("too_few_after") else ""))
     return out
+
+
+def of_testnet(node):
+    """(in how many of the last ten epochs a node on testnet has passed or None, of_ten() of delegation_program.py or {}). node: record.sfdp.official.testnet"""
+    ten = node.get("of_ten") or {}
+    return ten.get("passed", node.get("passed")), ten
+
+
+def too_seldom(passed, rules, ten):
+    """What comes of it when a node on testnet has passed in too few epochs, None when it has not."""
+    need, again = rules["testnet_passes"], ten.get("enough_after")
+    if passed is None or passed >= need and not again:
+        return None
+    return (f"passed in {passed} of the last {rules['testnet_of']} epochs there" + ("" if passed < need else f", and in fewer than {need} after epoch {ten['too_few_after']}")
+            + f". With fewer than {need} the delegation program of the Solana Foundation gives no stake on mainnet"
+            + (f". It has {need} again after epoch {again} of testnet at the earliest, if it passes in every one from {ten['from_epoch']} on" if again else ""))
 
 
 def of_official(own, everybody, rules, missed, name, from_day):
@@ -248,13 +270,15 @@ def of_official(own, everybody, rules, missed, name, from_day):
         day = from_day("metrics")
         out[f"program testnet metrics {month}"] = (f"In {there} the Solana Foundation got no metrics from its node there{gone(node)}. {day[:1].upper()}{day[1:]}its delegation program does not count such an epoch, "
                                                    f"and a node has to pass in {rules['testnet_passes']} of the last {rules['testnet_of']}")
-    if node.get("passed") is not None:
-        passed, need, well = node["passed"], rules["testnet_passes"], node["state"] in delegation_program.GOT
-        said = ("Its node on testnet has" if well else f"Its node on testnet did not pass in {there}{why(node)}. It has") + f" passed in {passed} of the last {rules['testnet_of']} epochs there"
-        if passed < need:
-            out["program testnet lost"] = f"{said}. With fewer than {need} the delegation program of the Solana Foundation gives no stake on mainnet"
+    passed, ten = of_testnet(node)
+    if passed is not None:
+        need, well, lost = rules["testnet_passes"], node["state"] in delegation_program.GOT, too_seldom(passed, rules, ten)
+        said = "Its node on testnet has" if well else f"Its node on testnet did not pass in {there}{why(node)}. It has"
+        if lost:
+            out["program testnet lost"] = f"{said} {lost}"
         elif not well and passed - need < 2:
-            out["program testnet epochs"] = f"{said}. The delegation program of the Solana Foundation asks for {need}, so its stake on mainnet can be gone in {('one more epoch', 'two more epochs')[passed - need]}"
+            out["program testnet epochs"] = (f"{said} passed in {passed} of the last {rules['testnet_of']} epochs there. The delegation program of the Solana Foundation asks for {need}, "
+                                             f"so its stake on mainnet can be gone in {('one more epoch', 'two more epochs')[passed - need]}")
     if own.get("without", 0) >= IDLE_FROM and "HIGH_THIRD_PARTY_STAKE" not in own["issues"]:
         out[f"program idle {min(own['without'], rules['idle_epochs']) // IDLE_FROM}"] = (f"It has got no stake from the delegation program of the Solana Foundation for {own['without']} epochs in a row, "
                                                                                         f"the last time{why(own)[1:] or ' in epoch ' + str(everybody['epoch'])}. By its rules a validator is out of the program after {rules['idle_epochs']}")

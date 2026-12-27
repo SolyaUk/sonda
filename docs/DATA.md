@@ -344,11 +344,14 @@ Who is in the delegation program of the Solana Foundation has `sfdp`, everybody 
     "metrics_epochs": 3,             // in so many epochs in a row, up to this one, there were too few
     "without": 0,                    // epochs in a row without stake, 10 = ten or more: by the rules of the program that ends it
     "votes_pct": 99.92,              // votes_pct by the count of the Foundation, which it takes out of the rewards
-    "testnet": { "state": "Bonus", "issues": [], "metrics_missed": 0, "metrics_epochs": 0, "passed": 10 }
-  },                                 // its node on testnet in the epoch metrics.sfdp.official.testnet_epoch; passed: in how many of the last ten
+    "testnet": { "state": "None", "issues": ["INELIGIBLE_VERSION"], "metrics_missed": 0, "metrics_epochs": 0, "passed": 5,
+                 "of_ten": { "passed": 4, "too_few_after": 1125, "enough_after": 1132, "from_epoch": 1128 } }
+  },                                 // its node on testnet in the epoch metrics.sfdp.official.testnet_epoch; passed and of_ten: see below
   "stake": "stays"                   // the stake of the program right now, from the chain: stays, leaves (taken back in this epoch, it still counts until
 }                                    // the end), comes (given in this epoch, it counts from the next one on), none; null = nobody has looked for two hours
 ```
+
+The node on testnet has to pass in five of the last ten epochs there. `passed` is what the page of the Foundation says, with the epochs before the one that it judges. `of_ten` counts the last judged epoch of testnet as well: that number decides next. `too_few_after` is the epoch of testnet after which it will have passed too seldom if it keeps its release, null = none. For the epochs that have begun and are not judged yet the release at their beginning counts. `enough_after` is there when nothing can change that any more: the first epoch after which it has passed often enough again if it passes in every one from `from_epoch` on. The stake goes and comes with the second visit of the Foundation after that. `of_ten` is null as long as SONDA does not know all ten epochs. `metrics.sfdp.testnet.too_few_after` has the sums, one entry for each such epoch: `[{ "epoch": 1125, "validators": 5, "with_stake": 3, "sol": 206820 }]`.
 
 In `metrics.sfdp`, `fail` and `will_fail` count the validators by rule, `rules` has the limits as the Foundation applied them last, and `official` how the last epoch that it has judged came out:
 
@@ -363,12 +366,12 @@ Where the stake of the program is right now is in `metrics.sfdp.stake`, read fro
 
 ```json
 "stake": { "at": "2026-12-26T16:00:00+00:00", "epoch": 1125, "acted": "2026-12-26T15:16:52+00:00", "until": "2026-12-27T02:40+00:00", "sol": 21155376, "validators": 326, "next_sol": 19934898,
-  "leaves": { "validators": 19, "sol": 1169681, "issues": [{ "code": "INELIGIBLE_VERSION", "text": "its release was too old", "validators": 19 }] },
+  "leaves": { "validators": 19, "sol": 1169681, "issues": [{ "code": "INELIGIBLE_VERSION", "text": "its release was too old", "validators": 19 }], "ours": null },
   "comes": { "validators": 0, "sol": 0 },
   "runs": [{ "epoch": 1124, "at": "2026-12-25T15:29:40+00:00", "hours": 16.8 }, { "epoch": 1125, "at": "2026-12-26T15:16:52+00:00", "hours": 14.6 }] }
 ```
 
-`sol` counts in this epoch, `next_sol` from the next one on, `until` is when this one ends. `leaves`: validators from which the program took back all that it had given, `acted` when it began with that, null = not in this epoch; `issues` why, as soon as the Foundation has said it. `comes`: validators that had nothing and get stake. `runs`: when the Foundation went through its program in the last ten epochs, and how many hours after the beginning of the epoch. In `versions`, `at_risk` counts the validators that have stake of the program and still need a newer release for that epoch, and `will_fail_sol` says how much of it those have who would miss an announced rule.
+`sol` counts in this epoch, `next_sol` from the next one on, `until` is when this one ends. `leaves`: validators from which the program took back all that it had given, `acted` when it began with that, null = not in this epoch; `issues` why, as soon as the Foundation has said it, `ours` the rules that they miss right now by our own count, in the same form and before that. `comes`: validators that had nothing and get stake. `runs`: when the Foundation went through its program in the last ten epochs, and how many hours after the beginning of the epoch. In `versions`, `at_risk` counts the validators that have stake of the program and still need a newer release for that epoch, and `will_fail_sol` says how much of it those have who would miss an announced rule.
 
 `epochs` has the same validators in the last ten epochs, one entry for each. `too_few` missed more than five of the `hours`, `none` all of them; `with_stake` are those of them that got stake in spite of it, `stake_sol` is what they have from the program together, and `stake_pct` its share of all that the program gives: the rule about metrics would take that. `url` and the identity of a validator lead to its page at the Foundation. The Foundation judges an epoch about a day after its end, so what only it knows is one or two epochs old.
 
