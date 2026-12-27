@@ -10,13 +10,13 @@ Used by epochs.py at the beginning of every epoch. Results, only what has change
   first            the first epoch in which it was there, if that was after the record began
   moved            moves.json and past_stays.json; visits to a spare server are left out. Whether it was the only validator in the country
                    then, and, since April 2026, what the move did to its shared risk
-  risk             others have changed its shared risk by RISK_STEP points or more, while it stayed where it was: the stake that shares its
-                   provider or its country, since April 2026
+  risk             others have changed its shared risk by RISK_STEP points or more, while it stayed where it was, and that has lasted for
+                   RISK_LASTS epochs: the stake that shares its provider or its country, since April 2026. Or the last other validator has
+                   left its country
   commission, mev_commission   record.json, back to May 2024
   dark             did not vote for DARK_MIN minutes or longer, since 25 May 2026
   outage           the same together with others at the provider; from vote credits since December 2024
-  near             others at its provider in its city went dark together, and it did not; the same two sources. Or the last other
-                   validator has left its country
+  near             others at its provider in its city went dark together, and it did not; the same two sources
   steady           so many days without an interruption of DARK_MIN minutes, by our own record since 25 May 2026
   network          connected to DoubleZero or left it, for two days or longer, since 25 May 2026
   software         another release or client, since April 2026
@@ -52,12 +52,12 @@ UNHEARD_PCT = 0.1                        # of all votes: fewer that are missing 
 MOSTLY = 0.6                       # so many of the servers that do not hear it stand at one provider: look at that provider
 WORK_DAYS = 14                           # work of a provider is told this long before it at the earliest
 IDLE_FROM = 5                            # epochs in a row without stake of the program, half of what it takes to be thrown out
-LATER = ("moved", "risk", "stake", "commission", "mev_commission")      # we know of it when the next epoch begins, so the feed tells it then
 DELAYED = 990                            # SIMD-0249: from here on a new commission counts for the rewards of the epoch after the next
 KINDS = ("warning", "outage", "dark", "near", "moved", "risk", "commission", "mev_commission", "stake", "program", "network", "software", "steady", "first")      # of one day in this order
-RISK_STEP = 5                            # points of all stake: less than that is the coming and going of every week
+RISK_STEP, RISK_LASTS = 5, 5             # points of all stake, and epochs: less than that is the coming and going of every week
+LATER = {"moved": 1, "stake": 1, "commission": 1, "mev_commission": 1, "risk": RISK_LASTS - 1}      # we know of it so many epochs later, so the feed tells it then
 NEAR_MIN = 3                             # so many went dark in its city: fewer say nothing about the place
-ALONE = 5                                # epochs without another validator in the country
+ALONE = RISK_LASTS                       # epochs without another validator in the country
 HELD_S = 2 * 86400                       # a connection to DoubleZero counts when it has lasted so long, and so does the time without
 AT_ONCE = 100                            # so many that change in the same second: the list was not there, not they
 STEADY = (100, 200, 365, 730)            # days
@@ -128,30 +128,53 @@ class Countries:
         return lambda epoch, country: named(self.names[country]) if country in self.names and not self.others(vote, epoch, country) else None
 
     def left(self, vote, chain):
-        """[(epoch, "near", text)]: the others have left the country while it stayed, and nobody has come for ALONE epochs"""
+        """[(epoch, "risk", text)]: the others have left the country while it stayed, and nobody has come for ALONE epochs"""
         out = []
         for first, last, (_, country, _) in chain:
             ends = sorted({b + 1 for a, b, v in self.there[country] if v != vote and first < b + 1 <= last - ALONE}) if country in self.names else ()
-            out += [(e, "near", f"The last other validator has left {named(self.names[country])}. This one is the only one there") for e in ends
+            out += [(e, "risk", f"The last other validator has left {named(self.names[country])}. This one is the only one there") for e in ends
                     if e != self.seam and self.others(vote, e - 1, country) and not any(a < e + ALONE and b >= e and v != vote for a, b, v in self.there[country])]
         return out
 
 
-def risk(rows, names):
+def risk(rows, names, largest=lambda *where: None):
     """What others have done to the shared risk of a validator that stayed where it was. rows: [(epoch, per cent of all stake that shares its
-    provider or country, at its provider, in its country, place), ...], the oldest first, names: {country code: name}. A change counts when it
-    is still there an epoch later."""
+    provider or country, at its provider, in its country, place), ...], the oldest first, names: {country code: name}, largest(epoch, later epoch,
+    0 for a provider and 1 for a country, which one): the stake of the largest validator that came there in between, below zero when it left.
+    A change counts when it has lasted RISK_LASTS epochs: the largest validators change their host for some days and come back."""
     out, ref = [], None
     for k, (epoch, pct, provider, country, place) in enumerate(rows):
-        after = rows[k + 1] if k + 1 < len(rows) else None
         if ref is None or ref[4][:2] != place[:2]:
             ref = rows[k]
-        elif after and after[4][:2] == place[:2] and abs(pct - ref[1]) >= RISK_STEP and (after[1] - ref[1]) * (pct - ref[1]) >= RISK_STEP * abs(pct - ref[1]):
-            by_country = abs(country - ref[3]) > abs((pct - country) - (ref[1] - ref[3]))
-            who, now, then = (named(names.get(place[1], place[1])), country, ref[3]) if by_country else (place[0], provider, ref[2])
-            out.append((epoch, "risk", f"Its shared risk {'rose' if pct > ref[1] else 'fell'} from {points(ref[1])} to {points(pct)} without a move of its own: {who} has {now:.1f}% of all stake, in epoch {ref[0]} it was {then:.1f}%"))
-            ref = rows[k]
+            continue
+        by, then = pct - ref[1], rows[k:k + RISK_LASTS]
+        if abs(by) < RISK_STEP or len(then) < RISK_LASTS or not all(x[4][:2] == place[:2] and (x[1] - ref[1]) * by >= RISK_STEP * abs(by) for x in then):
+            continue
+        land = abs(country - ref[3]) > abs((pct - country) - (ref[1] - ref[3]))
+        who, now, before = (named(names.get(place[1], place[1])), country, ref[3]) if land else (place[0], provider, ref[2])
+        one = largest(ref[0], epoch, int(land), place[int(land)])
+        whose = f". The largest part of it is one validator with {abs(one):.1f}% of all stake that {'came' if one > 0 else 'left'}" if one and one * (now - before) >= (now - before) ** 2 / 2 else ""
+        out.append((epoch, "risk", f"Its shared risk {'rose' if by > 0 else 'fell'} from {points(ref[1])} to {points(pct)} without a move of its own: {who} has {now:.1f}% of all stake, in epoch {ref[0]} it was {before:.1f}%{whose}"))
+        ref = rows[k]
     return out
+
+
+class Largest:
+    """The largest validator that came to a provider or to a country between two epochs, or left it. cluster: Cluster of epochs.py"""
+
+    def __init__(self, cluster):
+        self.index, self.known, self.cluster = {e: i for i, e in enumerate(cluster.epochs)}, {}, cluster
+
+    def __call__(self, before, after, part, name):
+        key = before, after, part, name
+        if key not in self.known:
+            (rows, homes), (rows2, homes2) = ((self.cluster.rows[i], self.cluster.homes[i]) for i in (self.index[before], self.index[after]))
+            there = lambda homes, v: v in homes and homes[v][part] == name
+            changes = [(rows2[v].stake if v in rows2 else 0) * there(homes2, v) - (rows[v].stake if v in rows else 0) * there(homes, v)
+                       for v in {*homes, *homes2} if there(homes, v) != there(homes2, v)]
+            total = sum(changes)
+            self.known[key] = max(changes, key=lambda x: x * (1 if total > 0 else -1), default=None)
+        return self.known[key]
 
 
 def network(states):
@@ -624,7 +647,7 @@ def build(cluster, dates, stays, record, outages, before=None, states=None, give
     common, seen, known = Outages(outages, before), defaultdict(list), {}
     common.around(outages["events"], before, *homes_of(cluster, stays))
     names, shared = countries or {}, shared or {}
-    map_of, until = Countries(stays, names, cluster.epochs[0]), datetime.fromisoformat(cluster.dates[-1]).timestamp()
+    map_of, largest, until = Countries(stays, names, cluster.epochs[0]), Largest(cluster), datetime.fromisoformat(cluster.dates[-1]).timestamp()
     for epoch, snap, rows in zip(cluster.epochs, cluster.snaps, cluster.rows):
         for v in snap["validator_locations"]:
             row = rows.get(v["vote"])
@@ -638,7 +661,7 @@ def build(cluster, dates, stays, record, outages, before=None, states=None, give
         own, uptime = r.get("outages") or [], r.get("uptime") or {}
         if stays.get(vote):
             found += moved(stays[vote], epochs[0], map_of.alone(vote), {row[0]: row[1] for row in shared.get(vote, ())}) + map_of.left(vote, stays[vote])
-        found += risk(shared.get(vote, ()), names) + common.stood(vote, own) + network((links or {}).get(row.identity) or [])
+        found += risk(shared.get(vote, ()), names, largest) + common.stood(vote, own) + network((links or {}).get(row.identity) or [])
         if uptime.get("since"):
             found += steady(own, datetime.fromisoformat(uptime["since"]).replace(tzinfo=timezone.utc).timestamp(), until)
         found += commission(r.get("commission") or (), "commission") + commission(r.get("mev_commission") or (), "mev_commission")
@@ -663,7 +686,7 @@ def feed(doc, dates):
     for date, epoch, kind, text in reversed(doc["events"]):                   # numbered from the oldest on: a number never changes its owner
         n = count[date, kind]
         count[date, kind] += 1
-        known = dates.get(epoch + 1, date) if kind in LATER else (datetime.fromisoformat(date) + timedelta(seconds=HELD_S)).date().isoformat() if kind == "network" else date
+        known = dates.get(epoch + LATER[kind], date) if kind in LATER else (datetime.fromisoformat(date) + timedelta(seconds=HELD_S)).date().isoformat() if kind == "network" else date
         items.append({"id": f"tag:sonda.network,2026:{vote}/{date}/{kind}/{n}", "url": url, "title": text, "content_text": f"{name}, {date}, epoch {epoch}.", "date_published": f"{known}T00:00:00+00:00", "tags": [kind]})
     items.sort(key=lambda i: i["date_published"])
     return events_feed.as_atom(items[::-1][:IN_FEED], "2026-12-25T00:00:00+00:00", title=f"{name}: what happened to this Solana validator", key=f"feeds/{vote}.xml", page=url,

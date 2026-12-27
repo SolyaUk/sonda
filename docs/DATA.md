@@ -543,8 +543,9 @@ The figures in these two examples are made up. "Together" are validators that di
              ["2026-09-28", 1045, "moved", "Moved from Edgevana in Singapore to Amarutu in Hong Kong"],
              ["2025-10-24", 869, "mev_commission", "Lowered the commission on MEV from 2% to 0%"]] }
 // kinds: first, moved, commission, mev_commission, dark, outage, software, program, stake, warning, and what happens around it:
-//   near     others at its provider in its city went dark together and it did not, or the last other validator has left its country
-//   risk     others have changed its shared risk by five points or more: "Its shared risk rose from 27% to 34% without a move of its own: Germany has 34.0% of all stake, in epoch 961 it was 27.2%"
+//   near     others at its provider in its city went dark together and it did not
+//   risk     others have changed its shared risk by five points or more, for five epochs or longer: "Its shared risk rose from 27% to 34% without a move of its own: Germany has 34.0% of all stake, in epoch 961 it was 27.2%",
+//            or the last other validator has left its country
 //   network  connected to DoubleZero or left it, for two days or longer
 //   steady   100, 200 or 365 days without an interruption of ten minutes, since 25 May 2026
 // since April 2026 a move says what it did to its shared risk, and whether it was the only validator in the country then

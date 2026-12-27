@@ -44,14 +44,34 @@ def rows(*shares, place=FRANKFURT):
 
 
 def test_others_change_its_shared_risk():
-    more = rows((20, 10, 15), (22, 12, 15), (26, 16, 15), (26, 16, 15), (25, 15, 15))
-    assert timeline.risk(more, NAMES) == [(1002, "risk", "Its shared risk rose from 20% to 26% without a move of its own: Host 1 has 16.0% of all stake, in epoch 1000 it was 10.0%")]
-    assert timeline.risk(more[:3], NAMES) == []                                                           # one epoch may be a slip
-    assert timeline.risk(rows((20, 10, 15), (26, 16, 15), (21, 11, 15)), NAMES) == []
-    fell = rows((30, 1, 29.5), (24.8, 1, 24.3), (24.5, 1, 24.0), place=("Host 1", "NL", "Amsterdam"))
+    more = rows((20, 10, 15), (22, 12, 15), *[(26, 16, 15)] * 4, (25, 15, 15))
+    line = "Its shared risk rose from 20% to 26% without a move of its own: Host 1 has 16.0% of all stake, in epoch 1000 it was 10.0%"
+    assert timeline.risk(more, NAMES) == [(1002, "risk", line)]
+    assert timeline.risk(more[:6], NAMES) == []                                                           # four epochs may be somebody who comes back
+    assert timeline.risk(rows((20, 10, 15), *[(26, 16, 15)] * 3, (21, 11, 15), *[(26, 16, 15)] * 2), NAMES) == []
+    fell = rows((30, 1, 29.5), *[(24.8, 1, 24.3)] * 5, place=("Host 1", "NL", "Amsterdam"))
     assert timeline.risk(fell, NAMES) == [(1001, "risk", "Its shared risk fell from 30% to 25% without a move of its own: the Netherlands has 24.3% of all stake, in epoch 1000 it was 29.5%")]
-    moved = rows((20, 10, 15)) + [(e, *x) for e, *x in ((1001, 40, 30, 25, WARSAW), (1002, 40, 30, 25, WARSAW), (1003, 41, 31, 25, WARSAW))]
+    moved = rows((20, 10, 15)) + [(e, 40, 30, 25, WARSAW) for e in range(1001, 1009)]
     assert timeline.risk(moved, NAMES) == []                                                              # that was its own doing
+    asked = []
+    assert timeline.risk(more, NAMES, lambda *x: asked.append(x) or 3.9) == [(1002, "risk", f"{line}. The largest part of it is one validator with 3.9% of all stake that came")]
+    assert asked == [(1000, 1002, 0, "Host 1")] and timeline.risk(more, NAMES, lambda *x: 2.9) == timeline.risk(more, NAMES, lambda *x: -3.9) == [(1002, "risk", line)]
+    assert timeline.risk(fell, NAMES, lambda *x: -4.0)[0][2].endswith("The largest part of it is one validator with 4.0% of all stake that left")
+
+
+def test_the_largest_validator_that_came_or_left():
+    cluster = network(votes=FIVE)
+    stake = {"a": 1, "b": 4, "c": 2, "d": 3, "e": 10}
+    for i, x in enumerate(cluster.rows):
+        for v, r in x.items():
+            x[v] = r._replace(stake=stake[v])
+    for i in range(5, 10):
+        cluster.homes[i].update(b=TOKYO, c=TOKYO)                                                         # b and c go from Frankfurt to Tokyo
+    of = timeline.Largest(cluster)
+    assert of(1000, 1009, 0, "Host 2") == 4 and of(1000, 1009, 0, "Host 1") == -4 == of(1000, 1009, 1, "DE") and of(1000, 1004, 0, "Host 1") is None
+    del cluster.rows[9]["b"]
+    del cluster.homes[9]["b"]
+    assert timeline.Largest(cluster)(1000, 1009, 0, "Host 2") == 2                                        # b has left the network altogether
 
 
 def test_what_a_move_does_to_its_shared_risk():
@@ -64,7 +84,7 @@ def test_what_a_move_does_to_its_shared_risk():
 
 def test_the_last_one_in_a_country():
     stays = {"a": [(1001, 1009, TOKYO)], "b": [(1000, 1002, TOKYO), (1003, 1009, FRANKFURT)]}
-    left = (1003, "near", "The last other validator has left Japan. This one is the only one there")
+    left = (1003, "risk", "The last other validator has left Japan. This one is the only one there")
     assert story(stays=stays, countries=NAMES)[0] == left
     assert left not in story(stays={**stays, "c": [(1005, 1009, TOKYO)]}, countries=NAMES)                 # somebody came soon after
     assert left not in story(stays={**stays, "c": [(1000, 1009, TOKYO)]}, countries=NAMES)
@@ -101,4 +121,4 @@ def test_the_shares_of_every_epoch():
 def test_the_feed_tells_a_connection_when_it_has_lasted():
     doc = {"vote": "a", "name": "A", "events": [[DATES[1004], 1004, "network", "Left DoubleZero"], [DATES[1003], 1003, "risk", "Its shared risk rose"]]}
     text = timeline.feed(doc, DATES)
-    assert f"{DATES[1006]}T00:00:00" in text and f"{DATES[1004]}T00:00:00" in text and f"{DATES[1003]}T" not in text
+    assert f"{DATES[1006]}T00:00:00" in text and f"{DATES[1007]}T00:00:00" in text and f"{DATES[1003]}T" not in text and f"{DATES[1004]}T" not in text
