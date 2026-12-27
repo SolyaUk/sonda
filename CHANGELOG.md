@@ -14,10 +14,14 @@ New:
 - **The notices of Vultr,** on whose network the servers of Edgevana stand: the sixth provider whose work and troubles SONDA reads every hour. `by` in `notices.json` says when the words are of another company
 - **Since when two servers do not hear each other,** and how many such pairs there are in every epoch. That tells an operator what to look for: what was changed in that epoch. And on which side to look: in nine pairs of ten one of the two has the same trouble with three servers or more. `since_epoch` and `partners` in `votes` of every validator, `epochs/<cluster>/unheard.json`, [what helps](README.md#what-helps-when-two-servers-do-not-hear-each-other)
 
+- **The price of a SOL,** as Pyth writes it on the chain: `metrics.sol_usd`, on mainnet
+- **Entrypoints that answer, for a cluster whose documentation names none:** three validators that are there the longest, asked every ten minutes. `more_entrypoints` in `current/alpenglow-community/snapshots.json`
+
 Corrected:
 
 - **The votes of a validator in the program of the Foundation are the votes that have arrived.** Since yesterday `votes_pct` in `sfdp` had come from the rewards, and half of these are for blocks and not for votes, so it showed only half of a loss: 95% was in truth 90%. Now it is counted from the votes themselves, and also for the epoch that runs. By the count of the Foundation, which SONDA now has as well, nobody was under 98.5% in epoch 1123
 - **DB-IP is asked and heard about every address again.** Its answer about a single address has another form than the one about several, and SONDA had thrown it away. So for about half of the addresses the place came from IPInfo alone. Places proven by ping were right all the time.
+- **The updates of a validator whose client has no name** are in its timeline and its feed now. They were left out because the client was unknown, while the release was not
 - **More places are proven by their routers.** Seven probes follow the route to a node that ping cannot prove, not five. The name of a leased line is no longer taken for the place where it ends, and a probe that is recorded in a wrong place no longer stands against three others.
 
 ## 26 December 2026 (3.28.0)

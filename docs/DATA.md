@@ -255,6 +255,12 @@ What an epoch brings to the operator is in `earnings` of the validator (averages
   "by_stake": [{ "from_sol": 0, "to_sol": 25000, "validators": 47, "covered": 11, "median_income_sol": 0.13, "median_net_sol": -0.67 }] }
 ```
 
+What that is in dollars: `metrics.sol_usd` (mainnet), the price of a SOL that Pyth writes to an account on the chain about once a minute, null when it is older than half an hour:
+
+```json
+"sol_usd": { "value": 59.91, "at": "2026-12-27T04:18:52+00:00", "source": "Pyth" }
+```
+
 A change of the commission that does not count yet is in `commission_ahead` of the validator and in `metrics.commission_ahead` (mainnet):
 
 ```json

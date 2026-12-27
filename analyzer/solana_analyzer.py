@@ -14,6 +14,8 @@ Changes in v3.29.0 (2026-12-27):
   the rewards, and half of these are for blocks, so it showed half of a loss.
 - An answer of DB-IP about one address alone is no longer thrown away. Addresses
   that are in the cache without DB-IP are asked again, 25 in a cycle.
+- metrics.sol_usd, on mainnet: the price of a SOL in US dollars, read from the
+  account that Pyth keeps on the chain itself, so no exchange has to be asked.
 
 Changes in v3.28.0 (2026-12-26):
 - record.votes.unheard and leaves_out, metrics.votes.now.on_the_way and the file
@@ -583,6 +585,12 @@ DZ_HEALTH_API_TIMEOUT = 10
 
 ANALYZER_VERSION = "3.29.0"   # published in every snapshot; raise it with every change of the data
 
+# v3.29: the price of a SOL in US dollars, an account that Pyth keeps on mainnet (https://docs.pyth.network/price-feeds)
+PRICE_ACCOUNT = "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE"
+PRICE_OWNER = "rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ"
+PRICE_FEED = "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d"      # SOL/USD
+PRICE_OLD_S = 1800                # an older price is not shown
+
 CLUSTER_URLS = {
     "mainnet-beta": "https://api.mainnet-beta.solana.com",
     "testnet": "https://api.testnet.solana.com",
@@ -1022,6 +1030,17 @@ def run_solana_cmd(args, timeout=RPC_TIMEOUT, retries=RPC_RETRIES, desc="", crit
 def no_key(text):
     """An RPC URL, or a message with one inside, without the API key: providers put it after the question mark."""
     return re.sub(r"\?[\w.-]+=[^\s\"')>]+", "", text)
+
+
+def price_of(data, now):
+    """v3.29: {value, at, source} from the account of a price of Pyth, None if it is another price or an old one.
+    The account: 8 bytes of a mark, 32 of who may write, 1 or 2 of how it was checked, 32 of the price's name,
+    then the price, how sure it is, the power of ten for both, and when it was made."""
+    at = 41 if data[40] == 1 else 42                               # 1: checked in full, else a second byte says by how many
+    price, _, power, made = struct.unpack_from("<qQiq", data, at + 32)
+    if data[at:at + 32].hex() != PRICE_FEED or price <= 0 or now - made > PRICE_OLD_S:
+        return None
+    return {"value": round(price * 10.0 ** power, 2), "at": datetime.fromtimestamp(made, timezone.utc).isoformat(), "source": "Pyth"}
 
 
 def resolve_dns(domain):
@@ -2328,6 +2347,7 @@ class SolanaNetworkAnalyzer:
         self.dc_overrides = load_dc_overrides(dc_overrides_path)  # v3.11
         self.asn_names = {}                      # v3.11: {"AS20326": "TeraSwitch"}
         self.chain = None                        # v3.11: metrics.chain
+        self.sol_usd = None                      # v3.29: metrics.sol_usd, mainnet
         self.client_unknown_codes = defaultdict(list)  # v3.11: {19785: [identity, ...]}
         self.vote_credits_max = None             # v3.13: best epoch_credits this cycle (ratio denominator)
         self.vote_credits_max_prev = None        # v3.13: best credits in the last completed epoch
@@ -2432,6 +2452,7 @@ class SolanaNetworkAnalyzer:
         self._fetch_features()
         self._attach_upgrades()      # v3.21: upgrades.json, non-critical
         self._fetch_chain_vitals()  # v3.11, non-critical
+        self._fetch_sol_usd()       # v3.29, non-critical
         # v3.10: BLS pubkeys on every cluster (VAT is active on mainnet and
         # testnet as well). Cached per vote account, see _fetch_bls_pubkeys.
         self._fetch_bls_pubkeys()
@@ -4420,6 +4441,18 @@ class SolanaNetworkAnalyzer:
             raise RuntimeError(f"{method}: {j['error']}")
         return j.get("result")
 
+    def _fetch_sol_usd(self):
+        """v3.29: metrics.sol_usd. Pyth writes the price to an account on mainnet about once a minute."""
+        self.sol_usd = None
+        if self.cluster != "mainnet-beta":
+            return
+        try:
+            account = (self._rpc_json("getAccountInfo", [PRICE_ACCOUNT, {"encoding": "base64", "commitment": "confirmed"}]) or {}).get("value") or {}
+            if account.get("owner") == PRICE_OWNER:
+                self.sol_usd = price_of(base64.b64decode(account["data"][0]), time.time())
+        except Exception as e:
+            logger.warning(f"⚠️  price of SOL: {e}")
+
     def _chain_status(self):
         """v3.12: cluster status from every configured RPC URL, not just the
         active one. Rules:
@@ -5663,6 +5696,7 @@ class SolanaNetworkAnalyzer:
             # v3.11
             "asn_names": self.asn_names,
             "chain": self.chain,
+            "sol_usd": self.sol_usd,               # v3.29 (mainnet, null elsewhere)
             "client_unknown_codes": {str(k): v for k, v in sorted(self.client_unknown_codes.items())},
             "providers": self._providers_map(),  # v3.12
         }

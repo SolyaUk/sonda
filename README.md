@@ -219,7 +219,7 @@ Half of the validators get stake from the Solana Foundation, and its [delegation
 
 | Rule | What SONDA compares |
 |---|---|
-| Release | The one that a validator runs with the lowest one of this epoch and of the next five, read from the Foundation once an hour. What counts is the beginning of an epoch |
+| Release | The one that a validator runs with the lowest one of this epoch and of the next five, read from the Foundation once an hour. What counts is the beginning of an epoch, give or take a few hours |
 | Commission | At most 5% on inflation rewards and 10% on MEV |
 | Stake from others | At most 1,000,000 SOL. Whoever has more has grown out of the program |
 | Votes, from 4 January 2027 | At least 95% of the validator in the middle, for everybody with 25,000 SOL or more. SONDA counts what has arrived in the last epoch and in this one so far |
@@ -228,6 +228,8 @@ Half of the validators get stake from the Solana Foundation, and its [delegation
 | Less than 25% of all stake at the provider, not more than 15% in the data centre | Its own count of both, a data centre being what a provider has in one city. On 26 December TeraSwitch had 30.73% of all stake, by the count of the Foundation too, and one of the 331, which gets nothing |
 
 On 26 December 2026 106 of the 331 validators in the program ran something older than what it takes from epoch 1129 on. In epoch 1123 the Foundation got too few metrics from 31 of them, from 21 none at all. That does not count yet; on 4 January it would cost 30 validators 2.1 million SOL together, almost a tenth of what the program gives. On Agave metrics are switched on with [`SOLANA_METRICS_CONFIG`](https://docs.anza.xyz/clusters/available), on Firedancer with `telemetry = true` in its configuration.
+
+It does what it says. Epoch 1124 was the first one that asked for Agave 4.5.1 or Firedancer 26.11.5, and at noon of 25 December 2026, twelve hours after its beginning, 19 of the 331 still ran something older. On 26 December from 15:17 to 15:24 UTC the Foundation took back all that it had given these 19, 1.17 million SOL, and with the beginning of epoch 1126 the stake was gone. Nobody else lost anything for that reason. One of the 19 had updated 18 hours after epoch 1124 had begun, and that was too late. Another validator had done it after nine hours and kept its stake. So whoever is late has a few hours, not a day.
 
 `sfdp` on every validator in the program, all of them in `current/mainnet-beta/sfdp.json`: `fails` are the rules that it misses, `will_fail` those that are announced. Who is concerned finds it in `todo.json`, in the feed (`feeds/{vote account}.xml`) and in the calendar. The method: [`analyzer/delegation_program.py`](analyzer/delegation_program.py), the reading: [`automation/program_watch.py`](automation/program_watch.py).
 
@@ -363,7 +365,7 @@ A node that starts takes a snapshot of all accounts from another node. What its 
 | **Validators from the documentation** | Agave recommends a few for `--known-validator`. Which of them are still online, and which give a snapshot now |
 | **Who gives a snapshot** | Every node that does, on all four clusters: how many slots one would have to replay after it, the size, how often it was there in the last seven days |
 | **The same file elsewhere** | Nobody can check a snapshot before using it, but all nodes make the full ones at the same slots. How many others have the same hash for that slot, and how many another one |
-| **Entrypoints** | Which of them answer |
+| **Entrypoints** | Which of them answer. Where the documentation names none, as for the community cluster, three validators that are there the longest and answer like an entrypoint, asked anew every ten minutes: `more_entrypoints` |
 
 The method: [`automation/snapshot_watch.py`](automation/snapshot_watch.py).
 
