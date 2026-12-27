@@ -21,6 +21,7 @@ RULES_URL = "https://bam.dev/validators/"
 UNTIL, LAST_WEEK = "2027-02-01", "2027-01-25"              # the last names go on the first of these days
 SINCE = {"agave": (4, 5, 1), "firedancer": (26, 12, 0)}    # the first release that reads the registry
 NAMES = {"agave": ("jito-solana", "4.5.1"), "firedancer": ("FireBAM", "26.12")}
+TESTNET_ONLY = {"FireBAM": "27 December 2026"}             # by RULES_URL on that day, to be taken out by hand when the release for mainnet is there
 TTL_S, TIMEOUT_S = 120, 10
 
 logger = logging.getLogger("solana_analyzer")
@@ -73,4 +74,5 @@ def warning(client, version, today):
         return None
     name, needs = NAMES[upgrades.software(client, version)[0]]
     then = " and the address of the registry in its configuration" if name == "FireBAM" else ""
+    then += f". On {TESTNET_ONLY[name]} that release was still for testnet only" if name in TESTNET_ONLY else ""
     return f"The old addresses of BAM go away on 1 February 2027, and {name} {version} finds it only by them. That takes {name} {needs} or later{then}. Without BAM there is no subsidy and no place in the Jito stake pool"

@@ -120,7 +120,7 @@ def test_the_operator_hears_it_and_once_more_in_the_last_week():
     assert set(first) == {"vote 1", "vote 2"} and set(first["vote 1"]) == {"reach bam"} and set(said("2027-01-25")["vote 1"]) == {"reach bam again"}
     assert first["vote 1"]["reach bam"] == ("The old addresses of BAM go away on 1 February 2027, and jito-solana 4.4.2 finds it only by them. That takes jito-solana 4.5.1 or later. "
                                             "Without BAM there is no subsidy and no place in the Jito stake pool")
-    assert "FireBAM 26.12 or later and the address of the registry in its configuration." in first["vote 2"]["reach bam"]
+    assert "FireBAM 26.12 or later and the address of the registry in its configuration. On 27 December 2026 that release was still for testnet only. Without BAM" in first["vote 2"]["reach bam"]
     assert said("2027-02-01") == {} and timeline.to_do(first)["vote 1"][0]["kind"] == "upgrade"
 
 

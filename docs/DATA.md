@@ -20,7 +20,7 @@ Good to know:
 - **null means "not known"**, never zero. A source that has stopped is not published as if it were alive, see [How old a figure may be](../README.md#how-old-a-figure-may-be).
 - Times are UTC. The end of a name says the unit: `_pct` percent, `_sol` SOL, `_lamports` lamports, `_min` minutes, `_ms` milliseconds.
 - `current/` is written every minute for mainnet and `alpenglow-community`, every five minutes for testnet and devnet, and `jito.json`, `jagpool.json`, `sfdp.json`, `unheard.json` and `todo.json` every five minutes everywhere; `epochs/` at the beginning of every epoch.
-- Python's own `urllib` (and `pandas.read_csv` with a bare address) gets the answer 403: give the request a `User-Agent` of your own. Everything else may come as it is.
+- No key and no account: `curl`, `pandas.read_csv(address)`, a spreadsheet, everything may ask.
 - Please name SONDA (https://sonda.network) as the source. The places of the servers contain data of [DB-IP](https://db-ip.com).
 
 ## Public data on Cloudflare R2
@@ -128,7 +128,7 @@ Written once an epoch, one row for one fact, UTF-8. [`datasets/index.json`](http
 ```python
 import pandas as pd
 url = "https://data.sonda.network/datasets/providers.csv"
-providers = pd.read_csv(url, storage_options={"User-Agent": "pandas"})      # without a name the server answers 403
+providers = pd.read_csv(url)
 providers.pivot(index="date", columns="provider", values="stake_pct")[["Amazon", "Hetzner", "TeraSwitch"]].plot()
 ```
 
