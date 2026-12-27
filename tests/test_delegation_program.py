@@ -268,7 +268,7 @@ def test_the_stake_that_goes_because_of_testnet():
     assert set(said) == {"lost", "soon", "late", "back"}
     doc = split_snapshot.sfdp([{"vote_account": "lost", "identity_pubkey": "LOST", "client_type": "JitoBAM", "version": "4.5.2", "activated_stake_lamports": 1, "sfdp": found["lost"]}], metrics, {})
     row = dict(zip(doc["fields"], doc["rows"][0]))
-    assert (row["testnet_passed"], row["testnet_too_few_after"], row["testnet_enough_after"]) == (4, 900, 907)
+    assert (row["testnet_passed"], row["testnet_too_few_after"], row["testnet_enough_after"], row["stake"]) == (4, 900, 907, "leaves")
     # ten epochs are not known yet: the page is all that there is
     without = {**ten_epochs(rows), "testnet": program.together({900: (about(), {"T-LOST": page(BAD)})})}
     metrics, found = report(people, official=without, testnet={"epoch": 902, "versions": needs, "nodes": nodes})

@@ -34,7 +34,7 @@ def test_the_fields_of_a_card_never_change_their_place():
     """Others read this file by position: a new field goes to the end."""
     assert " ".join(split_snapshot.CARD_FIELDS).startswith(
         "vote identity name logo_v city country_code provider stake_sol stake_rank stake_pct delinquent commission_pct mev_commission_pct shared_fate_pct online_90d_pct "
-        "missed_votes_pct checks_passed checks_failed ticket_epochs metro upgrades_missed kept_pct apy_pct commission_next_pct commission_from_epoch net_sol lat lon basis")
+        "missed_votes_pct checks_passed checks_failed ticket_epochs metro upgrades_missed kept_pct apy_pct commission_next_pct commission_from_epoch net_sol lat lon basis client version")
 
 
 def test_what_is_announced_and_what_is_earned():
@@ -45,9 +45,9 @@ def test_what_is_announced_and_what_is_earned():
 
 def test_where_it_stands():
     place = {"city": "Hong Kong", "country_code": "HK", "provider": "Latitude.sh", "latitude": 22.2783, "longitude": 114.175, "basis": "ping"}
-    table = split_snapshot.cards([record("a", 5, geolocation=place), record("b", 4)], {})
+    table = split_snapshot.cards([record("a", 5, geolocation=place, client_type="Agave", version="4.5.2"), record("b", 4)], {})
     a, b = (dict(zip(table["fields"], row)) for row in table["rows"])
-    assert (a["lat"], a["lon"], a["basis"]) == (22.2783, 114.175, "ping") and (b["lat"], b["lon"], b["basis"]) == (None, None, None)
+    assert (a["client"], a["version"]) == ("Agave", "4.5.2") and (a["lat"], a["lon"], a["basis"]) == (22.2783, 114.175, "ping") and (b["lat"], b["lon"], b["basis"]) == (None, None, None)
 
 
 def test_between_which_networks_servers_do_not_hear_each_other():

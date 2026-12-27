@@ -54,7 +54,7 @@ INFRASTRUCTURE_ROLES = {
 CARD_FIELDS = ("vote", "identity", "name", "logo_v", "city", "country_code", "provider", "stake_sol", "stake_rank",
                "stake_pct", "delinquent", "commission_pct", "mev_commission_pct", "shared_fate_pct", "online_90d_pct",
                "missed_votes_pct", "checks_passed", "checks_failed", "ticket_epochs", "metro", "upgrades_missed", "kept_pct", "apy_pct",
-               "commission_next_pct", "commission_from_epoch", "net_sol", "lat", "lon", "basis")
+               "commission_next_pct", "commission_from_epoch", "net_sol", "lat", "lon", "basis", "client", "version")
 
 
 def cards(validators, meta):
@@ -63,7 +63,7 @@ def cards(validators, meta):
     kept_pct: what of the possible inflation rewards reaches the stakers, apy_pct: what that gives them in a year.
     commission_next_pct, commission_from_epoch: a commission that has been announced and the first epoch whose rewards pay it.
     net_sol: what an epoch brings to the operator less the admission ticket. lat, lon: the middle of the city; basis: what
-    proves the place, as in geolocation."""
+    proves the place, as in geolocation. client, version: client_type and version of the validator."""
     rows = []
     for r in validators:
         if not r.get("vote_account"):
@@ -80,7 +80,7 @@ def cards(validators, meta):
             last.get("missed_own_pct"), checks.get("passed"), checks.get("failed"), (r.get("ticket") or {}).get("epochs"), geo.get("metro"),
             len(up["misses"]) if up else None, (r.get("rewards") or {}).get("kept_pct"), (r.get("rewards") or {}).get("apy_pct"),
             (r.get("commission_ahead") or {}).get("to_pct"), (r.get("commission_ahead") or {}).get("from_epoch"), (r.get("earnings") or {}).get("net_sol"),
-            geo.get("latitude"), geo.get("longitude"), geo.get("basis"),
+            geo.get("latitude"), geo.get("longitude"), geo.get("basis"), r.get("client_type"), r.get("version"),
         ])
     rows.sort(key=lambda x: (-x[7], x[0]))
     for i, row in enumerate(rows, 1):
@@ -157,7 +157,7 @@ SFDP_FIELDS = ("vote", "identity", "name", "logo_v", "stake_sol", "client", "ver
                "mev_commission_pct", "votes_pct", "votes_below", "votes_of", "votes_count", "country_code", "city", "provider", "delinquent",
                "testnet_client", "testnet_version", "testnet_version_from_epoch", "testnet_version_needed", "testnet_delinquent",
                "provider_pct", "site_pct", "place_over", "will_fail", "votes_now_pct", "others_sol", "state", "issues", "metrics_missed", "metrics_epochs", "without",
-               "testnet_state", "testnet_issues", "testnet_metrics_missed", "testnet_passed", "testnet_too_few_after", "testnet_enough_after")
+               "testnet_state", "testnet_issues", "testnet_metrics_missed", "testnet_passed", "testnet_too_few_after", "testnet_enough_after", "stake")
 
 
 def sfdp(validators, program, meta):
@@ -169,7 +169,8 @@ def sfdp(validators, program, meta):
     centre, place_over: "provider" or "site" when that is more than the program takes; will_fail: rules that are announced and that it
     would miss; state, issues, metrics_missed, without and the same with testnet_: as the Foundation has judged the last epoch, see
     program.official, null when it has no page for this validator; testnet_passed: in how many of the last ten epochs, testnet_too_few_after
-    and testnet_enough_after: see of_ten() of delegation_program.py."""
+    and testnet_enough_after: see of_ten() of delegation_program.py; stake: where the stake of the program is right now, stays, leaves, comes
+    or none."""
     table = {r["vote"]: r for r in (dict(zip(CARD_FIELDS, row)) for row in cards(validators, meta)["rows"])}
     rows = []
     for r in validators:
