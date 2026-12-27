@@ -40,6 +40,7 @@ data.sonda.network/
 │   │   ├── todo.json                ~60 KB, what the operator of a validator should know today
 │   │   ├── unheard.json             ~20 KB, which leaders do not get whose votes
 │   │   ├── jagpool.json             ~25 KB, mainnet only: the validators of JagPool, where each stands and how that is known
+│   │   ├── pools/{name}.json        ~50 to 180 KB, mainnet only: xshin, sol-strategies and jpool, whom the pool ranks where and what it has against somebody
 │   │   └── sfdp.json                ~120 KB, mainnet only: the validators in the delegation program of the Foundation, and which of its rules they miss
 │   ├── testnet/
 │   ├── devnet/
@@ -268,6 +269,15 @@ What an epoch brings to the operator is in `earnings` of the validator (averages
 
 The rows are the epochs since 1080 and every fourth one from 613 (May 2024) to there. `fees_sol` is what the operator keeps of the fees in its blocks, `gravity`, `rakurai`, `landx` and `preconf` are paid next to the block. null = not known: before Alpenglow (epoch 1064) the commission on inflation and the cost of voting, and in an epoch without votes whether a ticket was paid. `net_sol` is all of it less `cost_sol`, the ticket. `bam` is null for a validator that never got the subsidy; `unclaimed` is what still waits, [epoch, SOL], for `claim_epochs` epochs of `income.json`.
 
+What of the subsidy waits for its operator is in `bam_subsidy` of the validator, null for one that does not get it:
+
+```json
+"bam_subsidy": { "epoch": 1125, "jitosol": 0.1944, "claimed": false, "unclaimed": [[1122, 0.1908, 1141], [1125, 0.1944, 1144]], "unclaimed_jitosol": 0.3852,
+                 "claim_until_epoch": 1141, "claim_until": "2027-01-13T05:10+00:00", "epochs_left": 15 }
+```
+
+`epoch`, `jitosol` and `claimed` are of the last epoch that Jito has counted, `unclaimed` what still can be claimed: [epoch, JitoSOL, the last epoch in which it can be]. That last epoch stands on the chain, in the account from which the subsidy of an epoch is paid; what nobody has claimed by its end goes back to Jito. `claim_until` is the end of the first of them. From five epochs before on it is a line in `todo.json` (kind `subsidy`) and in the feed. `metrics.bam_subsidy` has the sums, and in `next` what goes back first: how many validators, how much, when.
+
 `epochs/mainnet-beta/income.json` has the sums of all validators by source (`all`, one number for each of `epochs`) and for every group of stake how many validators voted, their income and what was left for the one in the middle (`by_stake`).
 
 What that is in dollars: `metrics.sol_usd` (mainnet), the price of a SOL that Pyth writes to an account on the chain about once a minute, null when it is older than half an hour:
@@ -275,6 +285,8 @@ What that is in dollars: `metrics.sol_usd` (mainnet), the price of a SOL that Py
 ```json
 "sol_usd": { "value": 59.91, "at": "2026-12-27T04:18:52+00:00", "source": "Pyth" }
 ```
+
+`current/mainnet-beta/pools/{name}.json` has the ranking of a stake pool in small, for `xshin`, `sol-strategies` and `jpool`: one row in the order of `fields` for every validator that the pool ranks, by its rank. `place` = it gets stake for its rank, `member` = it has stake of the pool for whatever reason, `waits` = a place in JPool whose stake has not come yet, `why` = what keeps it out of xSHIN, `cost` = the points that its place costs at SOL Strategies (`network`, `city`, `both` at once, `all` together), `score` from 0 to 100. The ranks and scores are those of the pools. `pool` has its stake, what a place is worth (`share_sol`, the one in the middle), the number of `members` and `places`, at xSHIN also how many are `eligible` and the lowest score inside (`cut`), and `network_risk_pct`, the shared fate of the average SOL of the network next to `shared_fate_pct` of every row.
 
 A change of the commission that does not count yet is in `commission_ahead` of the validator and in `metrics.commission_ahead` (mainnet):
 
@@ -309,8 +321,9 @@ Who is in the delegation program of the Solana Foundation has `sfdp`, everybody 
     "without": 0,                    // epochs in a row without stake, 10 = ten or more: by the rules of the program that ends it
     "votes_pct": 99.92,              // votes_pct by the count of the Foundation, which it takes out of the rewards
     "testnet": { "state": "Bonus", "issues": [], "metrics_missed": 0, "metrics_epochs": 0, "passed": 10 }
-  }                                  // its node on testnet in the epoch metrics.sfdp.official.testnet_epoch; passed: in how many of the last ten
-}
+  },                                 // its node on testnet in the epoch metrics.sfdp.official.testnet_epoch; passed: in how many of the last ten
+  "stake": "stays"                   // the stake of the program right now, from the chain: stays, leaves (taken back in this epoch, it still counts until
+}                                    // the end), comes (given in this epoch, it counts from the next one on), none; null = nobody has looked for two hours
 ```
 
 In `metrics.sfdp`, `fail` and `will_fail` count the validators by rule, `rules` has the limits as the Foundation applied them last, and `official` how the last epoch that it has judged came out:
@@ -321,6 +334,16 @@ In `metrics.sfdp`, `fail` and `will_fail` count the validators by rule, `rules` 
   "metrics": { "hours": 25, "too_few": 31, "none": 21, "testnet_too_few": 25, "stake_sol": 2058807, "stake_pct": 9.4 },
   "epochs": [{ "epoch": 1123, "validators": 331, "states": { "Bonus": 326, "None": 5 }, "too_few_metrics": 31, "too_few_votes": 0 }], "url": "https://solana.org/sfdp-validators/" }
 ```
+
+Where the stake of the program is right now is in `metrics.sfdp.stake`, read from its stake accounts within five minutes after the Foundation has moved something:
+
+```json
+"stake": { "at": "2026-12-26T16:00:00+00:00", "epoch": 1125, "acted": "2026-12-26T15:16:52+00:00", "until": "2026-12-27T02:40+00:00", "sol": 21155376, "validators": 326, "next_sol": 19934898,
+  "leaves": { "validators": 19, "sol": 1169681, "issues": [{ "code": "INELIGIBLE_VERSION", "text": "its release was too old", "validators": 19 }] },
+  "comes": { "validators": 0, "sol": 0 } }
+```
+
+`sol` counts in this epoch, `next_sol` from the next one on, `until` is when this one ends. `leaves`: validators from which the program took back all that it had given, `acted` when it began with that, null = not in this epoch; `issues` why, as soon as the Foundation has said it. `comes`: validators that had nothing and get stake. In `versions`, `at_risk` counts the validators that have stake of the program and still need a newer release for that epoch, and `will_fail_sol` says how much of it those have who would miss an announced rule.
 
 `epochs` has the same validators in the last ten epochs, one entry for each. `too_few` missed more than five of the `hours`, `none` all of them; `stake_sol` is what these validators have from the program together, `stake_pct` its share of all that the program gives. `url` and the identity of a validator lead to its page at the Foundation. The Foundation judges an epoch about a day after its end, so what only it knows is one or two epochs old.
 

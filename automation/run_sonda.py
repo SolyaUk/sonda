@@ -879,6 +879,7 @@ def _start_watchers(config: dict, notifier, shutdown: threading.Event) -> list:
     chain runs, and how much longer a turn lasts when its leader stands far from most of the stake.
     program_watch.py (v6.20) reads what the Solana Foundation has written down about the validators
     of its delegation program, one question every four seconds until an epoch is complete.
+    program_stake.py (v6.21) asks every five minutes whether the Foundation has moved the stake of that program, and goes with it.
     `watch: false` in a cluster's config turns all but geo_watch.py off for it,
     `geo_watch: false`, `snapshot_watch: false`, `source_watch: false`, `pace_watch: false` and `program_watch: false` at the top level these five.
     """
@@ -912,7 +913,7 @@ def _start_watchers(config: dict, notifier, shutdown: threading.Event) -> list:
         if "mainnet-beta" in watched and config.get("source_watch", True):
             out += _source_watchers(config, shutdown)
         if "mainnet-beta" in watched and config.get("program_watch", True):
-            out += _program_watchers(config, shutdown)
+            out += _program_watchers(config, chains, shutdown)
         for w in out:
             w.start()
     except Exception as e:
@@ -965,11 +966,12 @@ def _source_watchers(config: dict, shutdown: threading.Event) -> list:
         return []
 
 
-def _program_watchers(config: dict, shutdown: threading.Event) -> list:
-    """v6.20: what the Solana Foundation has written down about its delegation program. The same rule."""
+def _program_watchers(config: dict, chains: dict, shutdown: threading.Event) -> list:
+    """v6.20: what the Solana Foundation has written down about its delegation program, and (v6.21) what it does with its stake. The same rule."""
     try:
+        from program_stake import ProgramStake
         from program_watch import ProgramWatch
-        return [ProgramWatch(config["paths"]["data_dir"], shutdown)]
+        return [ProgramWatch(config["paths"]["data_dir"], shutdown), ProgramStake(config["paths"]["data_dir"], chains["mainnet-beta"], shutdown)]
     except Exception as e:
         logger.warning(f"delegation program watch not started: {type(e).__name__}")
         return []

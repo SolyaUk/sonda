@@ -44,6 +44,11 @@ output, uploads to R2, sends Telegram alerts.
   validator, `income/<vote>.json`, and `income.json` for all of them. It also asks the open API of Jito for the subsidy for
   BAM, an epoch at a time, and keeps the answers in `sonda_data/income/`.
 
+- **`program_stake.py`** - what the Solana Foundation does with the stake of its delegation program. One small question every
+  five minutes; the accounts, one request for all of them, only when the key that delegates has signed something. The first
+  node asked is the open one of the Foundation, so it costs none of our own credits. Writes `sonda_data/program/stake.json`
+  for the analyzer and keeps how every epoch ended in `sonda_data/program/stake/`. By hand: `python3 program_stake.py`.
+
 - **`pace_watch.py`** - how fast mainnet and testnet run, and how much longer a turn lasts when its leader stands far from
   most of the stake. It asks one block in 200 for its time, eight small requests in two minutes, keeps every epoch in
   `sonda_data/watch/pace/<cluster>/` (170 KB) and publishes `epochs/<cluster>/pace.json` itself.

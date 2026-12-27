@@ -2,6 +2,16 @@
 """
 Solana Network Decentralization Analyzer v3.29
 ==============================================
+Changes in v3.30.0 (2026-12-27):
+- metrics.sfdp.stake and record.sfdp.stake: where the stake of the delegation
+  program of the Solana Foundation is right now, from the chain, see
+  automation/program_stake.py. metrics.sfdp.versions[].at_risk and
+  metrics.sfdp.will_fail_sol: how much of it those have who still have to do
+  something.
+- record.bam_subsidy and metrics.bam_subsidy: what a validator got of the subsidy
+  of Jito for BAM in the last epoch, what it has not claimed yet, and until when
+  it can.
+
 Changes in v3.29.0 (2026-12-27):
 - record.votes.unheard and leaves_out say since which epoch two servers do not hear
   each other (since_epoch, since_exact, from epochs/<cluster>/unheard.json);
@@ -583,7 +593,7 @@ DZ_LIST_TIMEOUT = 25
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.29.0"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.30.0"   # published in every snapshot; raise it with every change of the data
 
 # v3.29: the price of a SOL in US dollars, an account that Pyth keeps on mainnet (https://docs.pyth.network/price-feeds)
 PRICE_ACCOUNT = "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE"
@@ -909,6 +919,7 @@ class NodeInfo:
     stake_sources: Optional[Dict] = None             # v3.26: on how few decisions its stake hangs (stake_sources.py), mainnet only
     commission_ahead: Optional[Dict] = None          # v3.27: a change of the commission that does not count yet, mainnet only
     earnings: Optional[Dict] = None                  # v3.27: does it pay for itself (earnings.py), mainnet only
+    bam_subsidy: Optional[Dict] = None               # v3.30: the subsidy of Jito for BAM, and what of it has not been claimed (income.py)
     checks: Optional[Dict] = None                    # v3.16: see CHECK_LIMITS
     testnet_pubkey: Optional[str] = None
     icon_url: Optional[str] = None
@@ -1309,6 +1320,8 @@ WATCH_DIR = "watch"
 WATCH_MAX_AGE_S = 1800                   # older than this: the watch is not running, publish nothing
 TICKETS_LOW = 2                          # v3.19: so many tickets left, or fewer, and nobody adds money: running out
 REWARDS_MAX_EPOCHS = 4                   # v3.23: rewards.json that ends longer ago than this says nothing about now
+SUBSIDY_OLD_S = 2 * 86400         # v3.30: who has claimed what of the subsidy for BAM
+PROGRAM_STAKE_OLD_S = 7200        # v3.30: metrics.sfdp.stake, seconds without an answer
 PROGRAM_MAX_EPOCHS = 5                   # v3.29: the same for what the Foundation has said about the epochs of its program
 TOP_UP = 50_000_000                      # lamports; smaller sums that come to a vote account are not a top-up
 VOTES_MIN_POSSIBLE = 500                 # no percentage of missed votes over fewer votes than this
@@ -2368,6 +2381,7 @@ class SolanaNetworkAnalyzer:
         self.since = {}                          # v3.26: {vote account: (date, exact)}, geolocation.since
         self.commission_ahead = None             # v3.27: metrics.commission_ahead, mainnet
         self.earnings = None                     # v3.27: metrics.earnings, mainnet
+        self.bam_subsidy = None                  # v3.30: metrics.bam_subsidy, mainnet
         self.jito_check = None                   # v3.20: the rules of the Jito steward applied by us (mainnet)
         self.records: List[NodeInfo] = []
         self.all_ips: Set[str] = set()
@@ -2467,6 +2481,7 @@ class SolanaNetworkAnalyzer:
         self._detect_co_hosted(); self._determine_version_status(); self._calculate_superminority()
         self._judge_validators()     # v3.16
         self._attach_stake_sources()  # v3.26, needs the places; non-critical
+        self._attach_subsidy()       # v3.30: income/waiting.json, non-critical
         self._attach_program()       # v3.28: the delegation program of the Foundation, needs the places too; non-critical
         self._attach_since()         # v3.26: epochs/<cluster>/since.json, non-critical
         self._attach_commission_ahead()  # v3.27: epochs/<cluster>/rates.json, non-critical
@@ -3905,6 +3920,44 @@ class SolanaNetworkAnalyzer:
                 n += r.ticket is not None
         logger.info(f"✅ Tickets: {n} validators, {doc['price'] / 1e9:g} SOL in epoch {max(map(int, doc['epochs']))}")
 
+    def _epoch_begins(self, epoch):
+        """When an epoch begins, as text, by the pace of the last day; None when that is not known."""
+        pace, done = (self.chain or {}).get("slot_time_ms_typical"), self.epoch_completed_percent
+        if not pace or done is None or self.current_epoch is None:
+            return None
+        slots = ((100 - done) / 100 + epoch - self.current_epoch - 1) * 432000
+        return datetime.fromtimestamp(round((time.time() + slots * pace / 1000) / 300) * 300, timezone.utc).isoformat(timespec="minutes")
+
+    def _attach_subsidy(self):
+        """v3.30: record.bam_subsidy and metrics.bam_subsidy from income/waiting.json, which source_watch.py writes with income.py."""
+        self.bam_subsidy = None
+        if self.cluster != "mainnet-beta" or not self.data_dir or self.current_epoch is None:
+            return
+        try:
+            with open(os.path.join(self.data_dir, "income", "waiting.json")) as f:
+                doc = json.load(f)
+            if time.time() - doc["at"] > SUBSIDY_OLD_S:
+                return
+            rows, last = [], max((row["epoch"] for row in doc["votes"].values()), default=None)
+            for r in self.records:
+                row = doc["votes"].get(r.vote_account) if r.is_validator and r.vote_account else None
+                if not row:
+                    continue
+                waits = [x for x in row["waits"] if x[2] >= self.current_epoch]
+                until = min((x[2] for x in waits), default=None)
+                r.bam_subsidy = {"epoch": row["epoch"], "jitosol": row["jitosol"], "claimed": row["claimed"], "unclaimed": waits, "unclaimed_jitosol": round(sum(x[1] for x in waits), 4),
+                                 "claim_until_epoch": until, "claim_until": self._epoch_begins(until + 1) if until else None, "epochs_left": until - self.current_epoch if until else None}
+                rows.append(r.bam_subsidy)
+            first = min((x["claim_until_epoch"] for x in rows if x["claim_until_epoch"]), default=None)
+            ends = [w[1] for x in rows for w in x["unclaimed"] if w[2] == first]
+            self.bam_subsidy = {"epoch": last, "validators": sum(x["epoch"] == last for x in rows), "jitosol": round(sum(x["jitosol"] for x in rows if x["epoch"] == last), 2),
+                                "unclaimed_jitosol": round(sum(x["unclaimed_jitosol"] for x in rows), 2), "unclaimed_validators": sum(bool(x["unclaimed"]) for x in rows),
+                                "next": {"until_epoch": first, "until": self._epoch_begins(first + 1), "validators": len(ends), "jitosol": round(sum(ends), 2)} if first else None} if rows else None
+        except FileNotFoundError:
+            pass
+        except Exception as e:                    # the snapshot does not wait for it
+            logger.warning(f"⚠️  Subsidy for BAM: {type(e).__name__}: {e}")
+
     def _attach_earnings(self):
         """v3.27: record.earnings, averages of an epoch in SOL, and metrics.earnings from earnings.json (source_watch.py)."""
         if self.cluster != "mainnet-beta" or not self.data_dir or not self.current_epoch:
@@ -5077,6 +5130,18 @@ class SolanaNetworkAnalyzer:
             logger.warning(f"⚠️  Delegation program: official.json is unreadable ({type(e).__name__})")
             return None
 
+    def _program_stake(self):
+        """v3.30: where the stake of the program is right now, program/stake.json of program_stake.py; None when it is missing or nobody has looked for hours."""
+        try:
+            with open(os.path.join(self.data_dir, "program", "stake.json")) as f:
+                doc = json.load(f)
+            return doc if (datetime.now(timezone.utc) - datetime.fromisoformat(doc["at"])).total_seconds() <= PROGRAM_STAKE_OLD_S else None
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            logger.warning(f"⚠️  Delegation program: stake.json is unreadable ({type(e).__name__})")
+            return None
+
     def _attach_program(self):
         """v3.28: record.sfdp and metrics.sfdp, who in the delegation program of the Foundation meets its rules, see delegation_program.py.
         Who is in it comes from Trillium (sfdp_state), the releases from upgrades.json, the votes from record.votes, what only the
@@ -5101,16 +5166,9 @@ class SolanaNetworkAnalyzer:
                        "mev": r.mev_commission / 100 if r.mev_commission is not None else None, "votes": (then.get(v), so_far.get(v)),
                        "others_sol": sol(r) * (1 - r.stake_sources["foundation_pct"] / 100) if r.stake_sources else None,
                        "stake_sol": sol(r), "stake_pct": r.stake_percentage, "testnet": r.testnet_pubkey, "place": place(r)} for v, r in recs.items()]
-            now, pace, done = datetime.now(timezone.utc), self.chain.get("slot_time_ms_typical"), self.epoch_completed_percent
-
-            def begins(epoch):
-                if not pace or done is None:
-                    return None
-                slots = ((100 - done) / 100 + epoch - self.current_epoch - 1) * 432000
-                return datetime.fromtimestamp(round((now.timestamp() + slots * pace / 1000) / 300) * 300, timezone.utc).isoformat(timespec="minutes")
-
+            now, begins = datetime.now(timezone.utc), self._epoch_begins
             self.sfdp, mine = delegation_program.report(versions, self.current_epoch, people, now.date().isoformat(), begins, self._testnet_nodes(now),
-                                                             [(place(r), r.stake_percentage) for r in self.records if r.is_validator and r.stake_percentage], self._program_official())
+                                                             [(place(r), r.stake_percentage) for r in self.records if r.is_validator and r.stake_percentage], self._program_official(), self._program_stake())
             if self.sfdp:
                 self.sfdp["updated"] = self.upgrades_doc.get("generated")
             for vote, row in mine.items():
@@ -5686,6 +5744,7 @@ class SolanaNetworkAnalyzer:
             "stake_sources": self.stake_sources,   # v3.26 (mainnet, null elsewhere)
             "commission_ahead": self.commission_ahead,  # v3.27 (mainnet, null elsewhere)
             "earnings": self.earnings,             # v3.27 (mainnet, null elsewhere)
+            "bam_subsidy": self.bam_subsidy,       # v3.30 (mainnet, null elsewhere)
             "upgrades": self.upgrades,             # v3.21 (every cluster; null while upgrades.py has not run)
             "sfdp": self.sfdp,                     # v3.28 (mainnet, null elsewhere)
             "post_quantum": self._pq_metrics(),    # v3.13 step 7 (null without version 2 transactions)
@@ -6224,6 +6283,7 @@ class SolanaNetworkAnalyzer:
                 "stake_sources": rec.stake_sources,                      # v3.26 (mainnet)
                 "commission_ahead": rec.commission_ahead,                # v3.27 (mainnet)
                 "earnings": rec.earnings,                                # v3.27 (mainnet)
+                "bam_subsidy": rec.bam_subsidy,                          # v3.30 (mainnet)
                 "upgrades": rec.upgrades,                                # v3.21
                 "checks": rec.checks,                                    # v3.16
                 "mev_commission": rec.mev_commission,

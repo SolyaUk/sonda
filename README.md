@@ -190,7 +190,7 @@ In the ten epochs until 23 December 2026 nine of ten validators earned more than
 
 Per validator `earnings`, for the network `metrics.earnings`, and all of it in `epochs/mainnet-beta/earnings.json`. The method: [`automation/earnings.py`](automation/earnings.py).
 
-An average hides when something has changed. So every validator has a file with a row per epoch, `epochs/mainnet-beta/income/{vote account}.json`: each source by itself, the slots that it led and skipped, the ticket and what is left. It has every epoch since November 2026 and every fourth one since May 2024; before Alpenglow only the blocks and the tips, because the chain did not write down the rest. It also says which part of the subsidy has not been claimed yet. `income.json` has the sums of the network by source, and the validator in the middle among those with as much stake. What DoubleZero pays to its publishers is not in it. The method: [`automation/income.py`](automation/income.py).
+An average hides when something has changed. So every validator has a file with a row per epoch, `epochs/mainnet-beta/income/{vote account}.json`: each source by itself, the slots that it led and skipped, the ticket and what is left. It has every epoch since November 2026 and every fourth one since May 2024; before Alpenglow only the blocks and the tips, because the chain did not write down the rest. The subsidy has to be claimed within twenty epochs, and one JitoSOL of six never is: `bam_subsidy` of a validator says what waits and until when, and five epochs before the end its operator reads it in `todo.json` and in the feed. `income.json` has the sums of the network by source, and the validator in the middle among those with as much stake. What DoubleZero pays to its publishers is not in it. The method: [`automation/income.py`](automation/income.py).
 
 ### What an update costs
 
@@ -233,7 +233,7 @@ On 26 December 2026 106 of the 331 validators in the program ran something older
 
 It does what it says. Epoch 1124 was the first one that asked for Agave 4.5.1 or Firedancer 26.11.5, and at noon of 25 December 2026, thirteen hours after its beginning, 19 of the 331 still ran something older. On 26 December from 15:17 to 15:24 UTC the Foundation took back what its program had given these 19, 1.17 million SOL, and with the beginning of epoch 1126 the stake was gone. Nobody else lost anything for that reason. One of the 19 had updated 18 hours after epoch 1124 had begun, and that was too late. Another validator had done it after nine hours and kept its stake. So whoever is late has a few hours, not a day.
 
-`sfdp` on every validator in the program, all of them in `current/mainnet-beta/sfdp.json`: `fails` are the rules that it misses, `will_fail` those that are announced. Who is concerned finds it in `todo.json`, in the feed (`feeds/{vote account}.xml`) and in the calendar. The method: [`analyzer/delegation_program.py`](analyzer/delegation_program.py), the reading: [`automation/program_watch.py`](automation/program_watch.py).
+`sfdp` on every validator in the program, all of them in `current/mainnet-beta/sfdp.json`: `fails` are the rules that it misses, `will_fail` those that are announced. Who is concerned finds it in `todo.json`, in the feed (`feeds/{vote account}.xml`) and in the calendar. `metrics.sfdp.stake` says where the stake of the program is right now, from its accounts on the chain: how much stays, leaves and comes with the next epoch, and when the Foundation has moved it. The method: [`analyzer/delegation_program.py`](analyzer/delegation_program.py), the reading: [`automation/program_watch.py`](automation/program_watch.py), [`automation/program_stake.py`](automation/program_stake.py).
 
 ### Who is still there
 
@@ -475,6 +475,7 @@ sonda/
 │   ├── source_watch.py             How much of the stake the Foundation and the pools gave since May 2024
 │   ├── pace_watch.py               How fast the chain runs, and what the way between its leaders costs
 │   ├── program_watch.py            How the Solana Foundation has judged the validators of its delegation program
+│   ├── program_stake.py            Where the stake of that program is right now, and when it was moved
 │   ├── pools_fetch.py              Stake pool ranks and on-chain pool stake
 │   ├── pool_files.py               The same as a small file for each of the pools with a public ranking
 │   ├── validator_series.py         Stake and performance of every validator, epoch by epoch, from the chain
@@ -568,7 +569,7 @@ What does not belong into every cycle runs at its own pace, so that a slow answe
 | When | What |
 |---|---|
 | Every 20 seconds | Who votes, and whose votes do not reach which leader: `vote_watch.py` |
-| Every minute, every 5 minutes | Post-quantum signatures, the money for the admission tickets: `pq_watch.py`, `ticket_watch.py` |
+| Every minute, every 5 minutes | Post-quantum signatures, the money for the admission tickets, whether the Foundation has moved the stake of its program: `pq_watch.py`, `ticket_watch.py`, `program_stake.py` |
 | All the time, slowly | Every address is measured again once a week: `geo_watch.py`, `geo_route.py` |
 | Every 10 minutes | Who gives a snapshot: `snapshot_watch.py` |
 | Every hour | Pictures of links, what providers announce, the calendars, the lists of upgrades: `link_cards.py`, `provider_notices.py`, `calendar_feed.py`, `upgrades.py` |

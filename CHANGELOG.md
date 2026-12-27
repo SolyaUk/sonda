@@ -2,6 +2,18 @@
 
 What has changed for those who use SONDA, the newest first. File names are paths below `https://data.sonda.network/`, and [docs/DATA.md](docs/DATA.md) says what is in them. The number in brackets is the version of the analyzer, `analyzer_version` in every snapshot. The site has a [history of its own](https://github.com/SolyaUk/sonda-network/commits/main).
 
+## 27 December 2026 (3.30.0)
+
+New:
+
+- **Where the stake of the delegation program is right now,** from its accounts on the chain: how much stays, leaves and comes with the next epoch, from how many validators the Foundation took it back, when and why. `metrics.sfdp.stake`, `stake` in `sfdp` of a validator, a line in `todo.json` for whom it concerns, and a message in the public channel. `at_risk` in `metrics.sfdp.versions` and `will_fail_sol`: how much of it those have who still have to do something
+- **A subsidy that nobody has claimed.** Jito pays about 350 validators for running BAM, and one JitoSOL of six is never claimed. SONDA reads from the chain until when it can be, and tells the operator five epochs before: `bam_subsidy` of a validator, `metrics.bam_subsidy`, a line of the kind `subsidy` in `todo.json` and in the feed
+- **The rankings of xSHIN, SOL Strategies and JPool in small files,** one row for every validator that the pool ranks: `current/mainnet-beta/pools/xshin.json`, `pools/sol-strategies.json`, `pools/jpool.json`
+
+Corrected:
+
+- **Places in JPool.** A validator whose stake from JPool has other reasons than its rank was counted as one with a place: there are 23, not 31
+
 ## 27 December 2026 (3.29.0)
 
 New:

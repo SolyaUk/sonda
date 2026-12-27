@@ -21,7 +21,7 @@ Used by epochs.py at the beginning of every epoch. Results, only what has change
                    about to refuse it (delegation_program.py), servers do not hear its votes (unheard.py)
 
 Everything but the warnings is made anew every time. The warnings are true only on their day, so epochs.py keeps them
-in timeline_notes.json. Each is given once, that of the tickets again after REPEAT epochs.
+in timeline_notes.json. Each is given once, those of the tickets and of the subsidy again after REPEAT epochs.
 """
 
 from collections import Counter, defaultdict
@@ -36,6 +36,7 @@ from network_events import span
 FORMAT = 1
 DARK_MIN = 10
 REPEAT = 5
+CLAIM_LEFT = 5                           # epochs that are left to claim the subsidy for BAM: from then on it is a warning
 BEGAN_SOL, NOTHING_SOL = 1000, 100       # with as much the Foundation has begun, with less than the second it has stopped
 IN_FEED = 30
 UNHEARD_PCT = 0.1                        # of all votes: fewer that are missing between two servers are not worth a line
@@ -197,6 +198,13 @@ def of_program(r, metrics):
         else:
             day = f", about {in_words(first['begins'])}" if first.get("begins") else ""
             out[f"program {name} {need}"] = f"From epoch {p['version_from_epoch']}{day}, the delegation program of the Solana Foundation takes no {name} older than {need}, and this validator runs {r['version']}"
+    there = metrics.get("stake") or {}
+    if p.get("stake") == "leaves":
+        codes = (p.get("official") or {}).get("issues") or () if (metrics.get("official") or {}).get("epoch") == there["epoch"] - 1 else ()
+        words = [delegation_program.ISSUES[c] for c in codes if c in delegation_program.ISSUES]
+        day = f", {in_words(there['until'])} about {there['until'][11:16]} UTC" if there.get("until") else ""
+        out[f"program stake {there['epoch']}"] = (f"The Solana Foundation has taken the stake of its delegation program back. It counts until epoch {there['epoch'] + 1} begins{day}"
+                                                  + (f". The reason: {' and '.join(words)}" if words else ""))
     here, rules, missed = p.get("place") or {}, metrics.get("rules") or {}, {*(p.get("fails") or ()), *(p.get("will_fail") or ())}
     from_day = lambda rule: "" if rules[f"{rule}_in_force"] else f"from {in_words(rules[f'{rule}_from'])} {rules[f'{rule}_from'][:4]} on "
     if "votes" in missed:
@@ -314,6 +322,17 @@ def of_the_way(r, names, homes, between=None):
     return out
 
 
+def of_subsidy(s):
+    """{"bam": text}: a part of the subsidy of Jito for BAM that has not been claimed and soon cannot be claimed any more. s: record.bam_subsidy"""
+    soon = [x for x in s["unclaimed"] if x[2] <= s["claim_until_epoch"]]
+    if s["epochs_left"] > CLAIM_LEFT:
+        return {}
+    more = len(s["unclaimed"]) - len(soon)
+    day = f", {in_words(s['claim_until'])} about {s['claim_until'][11:16]} UTC" if s.get("claim_until") else ""
+    return {"bam": f"{sum(x[1] for x in soon):.2f} JitoSOL of the subsidy for BAM, from epoch {soon[0][0]}, can be claimed until epoch {s['claim_until_epoch']} ends{day}. After that it goes back to Jito"
+                   + (f". {s['unclaimed_jitosol'] - sum(x[1] for x in soon):.2f} JitoSOL more, from {more} later epoch{'s' * (more != 1)}, can be claimed as well" if more else "")}
+
+
 def warnings(records, queue, scoring, notices=(), today=None, program=None):
     """{vote: {key: text}}. records: of validators.json, queue: metrics.upgrades, scoring: (epoch, places) of the next scoring of the Jito pool, notices: of notices.json, program: metrics.sfdp"""
     names = {r["vote_account"]: r["name"] for r in records if r.get("vote_account") and r.get("name")}
@@ -327,6 +346,8 @@ def warnings(records, queue, scoring, notices=(), today=None, program=None):
         if t.get("paid") and t.get("epochs") is not None and t["epochs"] <= 2 and not t.get("topped_up_now") and not t.get("topped_up") and (t.get("of") or 0) >= 2:
             left = f"pays the admission tickets of {t['epochs']} more epoch{'s' * (t['epochs'] != 1)}" if t["epochs"] else "cannot pay the admission ticket of the next epoch"
             out[vote]["ticket"] = f"The SOL in the vote account {left}, and nobody has topped it up in the last {t['of']}"
+        for key, text in (of_subsidy(r["bam_subsidy"]) if (r.get("bam_subsidy") or {}).get("unclaimed") else {}).items():
+            out[vote][key] = text
         for g in (r.get("upgrades") or {}).get("misses") or ():
             if g in waits:
                 need = next((f": it needs {side.capitalize()} {v}" for side, v in (waits[g].get("min") or {}).items() if v and side == upgrades.software(r.get("client_type"), r.get("version"))[0]), "")
@@ -369,7 +390,7 @@ def silent(records):
 
 
 # the first word of a key -> what it is about, the most urgent first
-ABOUT = {"offline": "offline", "ticket": "ticket", "gate": "upgrade", "notice": "provider", "program": "program", "unheard": "votes", "leaves": "votes", "jito": "pool", "work": "maintenance"}
+ABOUT = {"offline": "offline", "ticket": "ticket", "bam": "subsidy", "gate": "upgrade", "notice": "provider", "program": "program", "unheard": "votes", "leaves": "votes", "jito": "pool", "work": "maintenance"}
 
 
 def to_do(found):
@@ -384,7 +405,7 @@ def noted(notes, today, epoch, found):
     for vote, texts in found.items():
         rows = notes.setdefault(vote, [])
         for key, text in texts.items():
-            if not any(k == key and (key != "ticket" or epoch - at < REPEAT) for _, at, k, _ in rows):
+            if not any(k == key and (key not in ("ticket", "bam") or epoch - at < REPEAT) for _, at, k, _ in rows):
                 rows.append([today, epoch, key, text])
     return notes
 

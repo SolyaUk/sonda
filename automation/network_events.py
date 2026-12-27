@@ -73,6 +73,19 @@ LIMITS = {                        # of metrics.sfdp.rules: what to say when it c
     "testnet_passes": ("a node on testnet that passes in {:,} of the last ten epochs", "testnet"),
 }
 
+TAKEN_MIN, TAKEN_S, TAKEN_WHY_S = 3, 1800, 7200     # validators from which the Foundation took its stake back; it is through by then; the reasons come from its pages, but nobody waits longer for them
+TAKEN_WHY = {                     # why, of so many of them: the words of the Foundation and ours, see ISSUES in delegation_program.py
+    "INELIGIBLE_VERSION": "ran a release that was too old",
+    "INELIGIBILE_TESTNET_HISTORY": "had a node on testnet that had not passed often enough",
+    "INELIGIBLE_METRIC_REPORTING": "had not reported their metrics",
+    "LOW_VOTES_LANDED": "had too few votes",
+    "HIGH_THIRD_PARTY_STAKE": "had more stake from others than the program allows",
+    "HIGH_COMPANY_CONCENTRATION": "stood at a provider with too much stake",
+    "HIGH_DCC": "stood in a data centre with too much stake",
+    "INELIGIBLE_COMMISSION_HISTORY": "took too much commission",
+    "INELIGIBLE_JITO_COMMISSION_HISTORY": "took too much commission on MEV",
+    "HIGH_SKIP_RATE": "had skipped too many blocks",
+}
 HALTED_S = 600
 TOGETHER_S = 180                  # the same four as in epochs.py; after a longer pause nobody knows who went dark with whom
 CITY_MIN, CITY_PCT, PROVIDER_MIN = 3, 33, 7
@@ -488,6 +501,28 @@ def limits(memory, metrics):
     return out
 
 
+def taken(memory, ts, metrics):
+    """The Foundation has taken the stake of its program back from several validators, once an epoch. metrics: metrics.sfdp, stake: see program_stake.py"""
+    stake = metrics.get("stake") or {}
+    gone, back = stake.get("leaves") or {}, stake.get("comes") or {}
+    if not stake.get("acted") or gone["validators"] < TAKEN_MIN or memory.get("taken") == stake["epoch"]:
+        return []
+    acted = datetime.fromisoformat(stake["acted"])
+    since = ts - acted.timestamp()
+    if since < TAKEN_S or not gone["issues"] and since < TAKEN_WHY_S:
+        return []
+    memory["taken"] = stake["epoch"]
+    until = datetime.fromisoformat(stake["until"]) if stake.get("until") else None
+    why = [f"{x['validators']} {TAKEN_WHY[x['code']]}" for x in gone["issues"] or () if x["code"] in TAKEN_WHY]
+    much = f"{gone['sol'] / 1e6:.2f}M" if gone["sol"] >= 1e6 else f"{gone['sol']:,}"
+    return [f"💸 *Mainnet: the Foundation took its stake back from {gone['validators']} validators*\n\n"
+            f"On {acted:%-d %B} at {acted:%H:%M} UTC the Solana Foundation deactivated {much} SOL of its delegation program. It counts until epoch {stake['epoch'] + 1} begins"
+            + (f", {until:%-d %B} about {until:%H:%M} UTC" if until else "") + ".\n"
+            + (f"Of these validators {', '.join(why)}.\n" if why else "")
+            + (f"{back['validators']} {'other that had none gets' if back['validators'] == 1 else 'others that had none get'} its stake from then on.\n" if back.get("validators") else "")
+            + f"\n[What the program asks for]({SITE}/sfdp/)"]
+
+
 def rule(g):
     simds, name = ", ".join(f"SIMD-{n}" for n in g.get("simds") or []), g.get("title") or g["id"]
     return esc(f"{simds} ({name})" if simds else name)
@@ -663,6 +698,7 @@ class NetworkEvents:
             if metrics.get("sfdp"):
                 ask("program", lambda: program(own("program"), ts, metrics["sfdp"]))
                 ask("limits", lambda: limits(own("program"), metrics["sfdp"]))
+                ask("taken", lambda: taken(own("program"), ts, metrics["sfdp"]))
             if cluster == MAINNET and snapshot.get("epoch") is not None and (snapshot.get("epoch_completed_percent") or 0) >= EPOCH_PCT:
                 ask("epoch", lambda: epoch_begins(own("epoch"), facts(snapshot, validators, self.firedancer)))
         rows = checks(snapshot)
