@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-source_watch.py - how much of the stake of mainnet the Foundation and the pools gave, epoch by epoch (v1.1, 2026-12-25)
+source_watch.py - how much of the stake of mainnet the Foundation and the pools gave, epoch by epoch (v1.2, 2026-12-27)
 
 Trillium keeps for every finished epoch since May 2024 how much of the stake of each validator came from the Solana
 Foundation and from the stake pools (see analyzer/stake_sources.py for how this is read). One file per epoch is kept in
@@ -15,6 +15,8 @@ first; then it has nothing more to ask. Whenever a file has come it writes and p
   epochs/mainnet-beta/after_foundation.json   what became of the validators to which the Foundation stopped delegating
   epochs/mainnet-beta/block_income.json       what a leader slot brings, by place and by software, see block_income.py
   epochs/mainnet-beta/earnings.json           does a validator pay for itself, see earnings.py
+  epochs/mainnet-beta/income/<vote>.json      what every epoch has brought to a validator, source by source, and income.json for all
+                                              of them together; the subsidy of Jito is asked for here as well, see income.py
   epochs/mainnet-beta/closed_accounts.json    vote accounts that had stake once and that nobody lists any more, with the first and
                                               the last epoch in which they were seen: past_from_chain.py can ask for their history
 
@@ -40,6 +42,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "analyzer"))
 import block_income                                                       # noqa: E402
 import earnings                                                           # noqa: E402
+import income                                                             # noqa: E402
 import stake_sources                                                      # noqa: E402
 from solana_analyzer import continent_from_code                           # noqa: E402
 
@@ -57,10 +60,11 @@ CLUSTER = "mainnet-beta"
 
 class SourceWatch(threading.Thread):
 
-    def __init__(self, data_dir, stop, publish=None, poll_s=POLL_S):
+    def __init__(self, data_dir, stop, publish=None, poll_s=POLL_S, send=None):
         super().__init__(name="stake-sources", daemon=True)
         self.data, self.folder = Path(data_dir), Path(data_dir) / "stake_sources"
         self.stop, self.publish, self.poll_s = stop, publish, poll_s
+        self.subsidy, self.send = income.Subsidy(data_dir), send            # send: series_upload.send() without the config
         self.refused, self.published, self.sent = {}, 0, None
 
     def have(self):
@@ -144,13 +148,41 @@ class SourceWatch(threading.Thread):
 
     def earned(self, have, homes):
         """What came in and what the ticket has cost, see earnings.py. paid.json is written by validator_series.py."""
-        paid = json.loads((self.data / "series" / "paid.json").read_text())
-        try:
-            price = json.loads((self.data / "watch" / f"{CLUSTER}_tickets.json").read_text())["price"] / 1e9
-        except (OSError, ValueError, KeyError, TypeError):
-            price = earnings.PRICE
+        paid, price = json.loads((self.data / "series" / "paid.json").read_text()), self.price()
         part, land = earnings.given(dict(stake_sources.read(self.folder, have[-1:]))[have[-1]]), lambda vote: continent_from_code(homes[vote][-1][2][1]) if homes.get(vote) else None
-        return earnings.build(paid, list(block_income.figures(self.folder, set(have[-earnings.KEEP:]))), price or earnings.PRICE, part, land)
+        return earnings.build(paid, list(block_income.figures(self.folder, set(have[-earnings.KEEP:]))), price, part, land, self.gifts())
+
+    def price(self):
+        """What a ticket costs now, in SOL."""
+        try:
+            return json.loads((self.data / "watch" / f"{CLUSTER}_tickets.json").read_text())["price"] / 1e9 or earnings.PRICE
+        except (OSError, ValueError, KeyError, TypeError):
+            return earnings.PRICE
+
+    def gifts(self):
+        """The subsidy of Jito by epoch and vote account. software.json is written by epochs.py."""
+        try:
+            ran = json.loads((self.data / "epochs" / CLUSTER / "software.json").read_text())
+        except FileNotFoundError:
+            return {}
+        return income.by_vote(self.subsidy.read(self.days()), ran["identities"]) if ran.get("identities") else {}
+
+    def incomes(self, have):
+        """A file for every validator and one for all, see income.py. earned.json is written by validator_series.py."""
+        folder, days = self.subsidy.folder, self.days()
+        prices = json.loads((folder / "prices.json").read_text()) if (folder / "prices.json").exists() else {}
+        if str(have[-1]) not in prices:                                    # a ticket that costs something else one day does not change the past
+            prices[str(have[-1])] = self.price()
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "prices.json").write_text(json.dumps(prices))
+        earned = json.loads((self.data / "series" / "earned.json").read_text())
+        docs, every = income.build(income.blocks(self.folder, [e for e in have if e in days]), earned, self.gifts(), days, prices={int(e): x for e, x in prices.items()})
+        if not every:
+            return True
+        sent, failed = self.send(docs, f"epochs/{CLUSTER}/income/", folder / "uploaded.json")
+        _, more = self.send({"income": every}, f"epochs/{CLUSTER}/", folder / "uploaded_all.json")
+        logger.info(f"income: {sent} of {len(docs)} files, epochs {every['meta']['from_epoch']}..{every['meta']['to_epoch']}" + (f", {len(failed + more)} not uploaded ({(failed + more)[0]})" if failed or more else ""))
+        return not failed and not more
 
     def tell(self, have):
         docs = self.build(have)
@@ -164,6 +196,13 @@ class SourceWatch(threading.Thread):
             tmp.write_text(json.dumps(doc, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
             os.replace(tmp, path)
             done = (not self.publish or bool(self.publish(path, f"epochs/{CLUSTER}/{name}.json"))) and done
+        if self.send:
+            try:
+                done = self.incomes(have) and done
+            except FileNotFoundError as e:
+                logger.info(f"income: waits for {Path(e.filename).name}")
+            except Exception as e:
+                logger.warning(f"income: {type(e).__name__}: {e}")
         return done
 
     def step(self):
@@ -181,9 +220,16 @@ class SourceWatch(threading.Thread):
             finally:
                 have = self.have()
                 todo = self.missing(have)
-        others = [p.stat().st_mtime_ns for p in (self.data / "epochs" / CLUSTER / "software.json", self.data / "series" / "paid.json") if p.exists()]
+        waits = False
+        if have:
+            try:
+                self.subsidy.step(have[-1])
+                waits = bool(self.subsidy.due(have[-1], time.time()))
+            except Exception as e:                                         # Jito is not there: everything else goes on without it
+                logger.warning(f"subsidy of Jito: {type(e).__name__}")
+        others = [p.stat().st_mtime_ns for p in (self.data / "epochs" / CLUSTER / "software.json", self.data / "series" / "paid.json", *sorted(self.subsidy.folder.glob("bam_*.gz"))) if p.exists()]
         files = [(e, (self.folder / f"{e}.json.gz").stat().st_mtime_ns) for e in have] + others
-        if have and files != self.sent and (not todo or time.time() - self.published >= PUBLISH_S):
+        if have and files != self.sent and (not todo and not waits or time.time() - self.published >= PUBLISH_S):
             if self.tell(have):
                 self.sent = files
             self.published = time.time()

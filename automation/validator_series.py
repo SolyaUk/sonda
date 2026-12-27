@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-validator_series.py - what the chain remembers about every validator, epoch by epoch (v1.3, 2026-12-25)
+validator_series.py - what the chain remembers about every validator, epoch by epoch (v1.4, 2026-12-27)
 
 Mainnet only, used by pools_fetch.py, which reads these accounts once an epoch anyway. Results:
   epochs/mainnet-beta/series/<vote>.json   stake, performance and commissions of one validator, and where it stood
@@ -33,6 +33,7 @@ from pathlib import Path
 
 import after_move
 import earnings
+import income
 import series_upload
 import steward_rules as chain
 import validator_age
@@ -41,7 +42,7 @@ logger = logging.getLogger("pools_fetch")
 
 PREFIX = "epochs/mainnet-beta/series/"
 FORMAT = 1
-METHOD = 5                                # with another number everything is made again at once, not at the next epoch
+METHOD = 6                                # with another number everything is made again at once, not at the next epoch
 REWARDS_EPOCHS, REWARDS_MIN = 30, 3       # about a month; fewer than three epochs say nothing
 FIRST_SNAPSHOT = 961                      # the first epoch of our own snapshots, see provider_series.py
 STAKE = struct.Struct("<QH118x")          # the first number of an entry, active stake, and its epoch
@@ -222,6 +223,10 @@ def publish(raws, cluster, migration, epoch, config):
     part = path.with_name("paid.part")                               # for earnings.py, read by another process
     part.write_text(json.dumps(earnings.paid({vote: chain.read_history(raw)[2] for vote, raw in raws.items()}, epoch), separators=(",", ":")))
     part.replace(path.with_name("paid.json"))
+    long = path.with_name("earned.json")                             # and for income.py, all epochs
+    part = path.with_name("earned.part")
+    part.write_text(json.dumps(income.entries({vote: chain.read_history(raw)[2] for vote, raw in raws.items()}, epoch, migration, series_upload.remembered(long)), separators=(",", ":")))
+    part.replace(long)
     stays, moved = stays_before(), moves({**kept["docs"], **docs}, axis, migration, config)
     more = lambda vote: {"stays": stays.get(vote, []), "after_moves": moved.get(vote, [])}
     sent, failed = series_upload.send({**{vote: {**doc, **more(vote)} for vote, doc in docs.items()}, "axis": axis}, PREFIX, path, config)

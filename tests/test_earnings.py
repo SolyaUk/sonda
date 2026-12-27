@@ -54,11 +54,18 @@ def network():
 def test_what_comes_in():
     doc = earnings.build(*network(), price=0.8)
     rows = {r[0]: dict(zip(doc["fields"], r)) for r in doc["rows"]}
-    assert rows["a"] == {"vote": "a", "epochs": 10, "stake_sol": 80_000, "slots": 100, "commission_sol": 0, "blocks_sol": 1.0, "others_sol": 0.2, "tips_sol": 0, "net_sol": 0.4, "without_foundation_sol": None}
+    assert rows["a"] == {"vote": "a", "epochs": 10, "stake_sol": 80_000, "slots": 100, "commission_sol": 0, "blocks_sol": 1.0, "others_sol": 0.2, "tips_sol": 0, "net_sol": 0.4, "without_foundation_sol": None, "bam_sol": 0}
     assert (rows["b"]["commission_sol"], rows["b"]["blocks_sol"], rows["b"]["net_sol"]) == (0.3, 0, -0.5)
     assert rows["c"]["net_sol"] == -0.8                                                                       # it pays the ticket for nothing
     assert (rows["d"]["commission_sol"], rows["d"]["blocks_sol"], rows["d"]["others_sol"], rows["d"]["tips_sol"], rows["d"]["net_sol"]) == (3.0, 4.0, 0.8, 0.8, 7.8)
     assert "young" not in rows and [r[0] for r in doc["rows"]] == ["d", "a", "b", "c"]
+
+
+def test_the_subsidy_of_jito_counts():
+    """b lacks 0.5 SOL an epoch for its ticket: with 0.6 in nine epochs of ten it has them."""
+    doc = earnings.build(*network(), price=0.8, subsidy={e: {"b": (0.6, 1)} for e in range(1101, 1110)})
+    b = next(dict(zip(doc["fields"], r)) for r in doc["rows"] if r[0] == "b")
+    assert (b["bam_sol"], b["net_sol"], b["commission_sol"]) == (0.54, 0.04, 0.3) and doc["covered"] == 3 and doc["covered_by_commission_alone"] == 1
 
 
 def test_the_summary():
@@ -82,7 +89,7 @@ def test_what_the_foundation_means():
     where = {"a": "AS", "d": "EU"}.get
     for sol, left, covered in ((20_000, 0.9, 2), (40_000, 0.6, 1)):
         doc = earnings.build(paid, kept, 0.8, earnings.given(rows(sol)), where)
-        assert {r[0]: r[-1] for r in doc["rows"]} == {"a": left, "b": None, "c": None, "d": 6.45}
+        assert {r[0]: r[9] for r in doc["rows"]} == {"a": left, "b": None, "c": None, "d": 6.45}
         assert doc["foundation"] == {"validators": 2, "covered": 2, "covered_without": covered, "by_continent": {
             "AS": {"validators": 1, "covered": 1, "covered_without": covered - 1}, "EU": {"validators": 1, "covered": 1, "covered_without": 1}}}
     assert earnings.build(paid, kept)["foundation"] is None
@@ -117,7 +124,7 @@ def test_from_the_files_to_the_record(tmp_path):
     a.data_dir, a.cluster, a.current_epoch, a.earnings = str(tmp_path), "mainnet-beta", 1111, None
     a.records = [SimpleNamespace(is_validator=True, vote_account=v, earnings=None) for v in ("v1", "unknown")]
     a._attach_earnings()
-    assert a.records[0].earnings == {"epochs": 10, "slots": 100, "commission_sol": 0, "blocks_sol": 1.0, "others_sol": 0, "tips_sol": 0, "net_sol": 0.5, "without_foundation_sol": 0.25} and a.records[1].earnings is None
+    assert a.records[0].earnings == {"epochs": 10, "slots": 100, "commission_sol": 0, "blocks_sol": 1.0, "others_sol": 0, "tips_sol": 0, "net_sol": 0.5, "without_foundation_sol": 0.25, "bam_sol": 0} and a.records[1].earnings is None
     assert a.earnings["covered"] == 320 and a.earnings["to_epoch"] == 1109 and "rows" not in a.earnings
     a.current_epoch, a.earnings = 1120, None                                                                  # figures of ten days ago say nothing about today
     a._attach_earnings()

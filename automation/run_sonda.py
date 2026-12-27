@@ -955,9 +955,11 @@ def _source_watchers(config: dict, shutdown: threading.Event) -> list:
     """v6.16: how much of the stake the Foundation and the pools gave, epoch by epoch. The same rule: a mistake here stops nobody else."""
     try:
         import r2_upload
+        import series_upload
         from source_watch import SourceWatch
         s3, bucket = r2_upload.make_s3_client(config), config["r2"]["bucket"]
-        return [SourceWatch(config["paths"]["data_dir"], shutdown, publish=lambda path, key: r2_upload.upload_file(s3, bucket, Path(path), key))]
+        return [SourceWatch(config["paths"]["data_dir"], shutdown, publish=lambda path, key: r2_upload.upload_file(s3, bucket, Path(path), key),
+                            send=lambda docs, prefix, memory: series_upload.send(docs, prefix, memory, config))]
     except Exception as e:
         logger.warning(f"stake sources watch not started: {type(e).__name__}")
         return []

@@ -14,6 +14,7 @@ New:
 - **The notices of Vultr,** on whose network the servers of Edgevana stand: the sixth provider whose work and troubles SONDA reads every hour. `by` in `notices.json` says when the words are of another company
 - **Since when two servers do not hear each other,** and how many such pairs there are in every epoch. That tells an operator what to look for: what was changed in that epoch. And on which side to look: in nine pairs of ten one of the two has the same trouble with three servers or more. `since_epoch` and `partners` in `votes` of every validator, `epochs/<cluster>/unheard.json`, [what helps](README.md#what-helps-when-two-servers-do-not-hear-each-other)
 
+- **What every epoch has brought to a validator, source by source:** commission, fees, tips, what is paid next to the block, the subsidy of Jito for BAM, the ticket and what is left. Since May 2024, a file for each validator, `epochs/mainnet-beta/income/{vote account}.json`, and all of them together in `income.json`. The subsidy counts in `earnings` as well now (`bam_sol`)
 - **The price of a SOL,** as Pyth writes it on the chain: `metrics.sol_usd`, on mainnet
 - **Entrypoints that answer, for a cluster whose documentation names none:** three validators that are there the longest, asked every ten minutes. `more_entrypoints` in `current/alpenglow-community/snapshots.json`
 

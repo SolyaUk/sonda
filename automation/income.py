@@ -1,0 +1,226 @@
+"""
+income.py - what every epoch has brought to every validator, source by source (v1.0, 2026-12-27)
+
+earnings.py says whether a validator pays for itself, with one average over ten epochs. This keeps the epochs apart, as far
+back as there are figures, so that an operator sees what has changed and since when:
+
+  commission   its part of the inflation rewards, from the chain. Since Alpenglow (epoch 1064): before that the chain did not
+               write down what a validator had earned
+  fees         priority fees and the half of the signature fees that is not burned
+  tips         its part of the Jito tips
+  gravity, rakurai, landx, preconf
+               what is paid next to the block: Harmonic Gravity, Rakurai, LandX, preconfirmations of BAM
+  bam          the subsidy of Jito for validators that run BAM (JIP-31), paid in JitoSOL and counted here in SOL. It becomes
+               smaller step by step in 2027 (JIP-39)
+  cost         the admission ticket, one for every epoch in which the validator was admitted and voted. Before Alpenglow every
+               vote was a transaction and had its own fee, which we have not counted: then there is no cost and no net
+
+What DoubleZero pays to its publishers is not in it, nor a private agreement, nor what the server costs.
+
+The blocks: files of source_watch.py, every epoch since 1080 and every fourth one from May 2024 to there. Inflation, stake and
+the commission on MEV: <data_dir>/series/earned.json, written by validator_series.py once an epoch with entries(). The subsidy:
+the open API of Jito, one question per epoch, kept in <data_dir>/income/. Published by source_watch.py:
+
+  epochs/mainnet-beta/income/<vote>.json   one validator, a row per epoch
+  epochs/mainnet-beta/income.json          all of them together by source, and the validator in the middle among those with as
+                                           much stake
+"""
+
+import gzip
+import json
+import logging
+import os
+import statistics
+import time
+from collections import defaultdict
+from pathlib import Path
+
+import requests
+
+import earnings
+import steward_rules as chain
+
+logger = logging.getLogger("source_watch")
+
+URL = "https://kobe.mainnet.jito.network/api/v1/"
+AGENT = "SONDA (https://sonda.network)"
+SUBSIDY_FROM = 912                         # the first epoch of the subsidy, January 2026
+CLAIM_EPOCHS = 20                          # so long it can be claimed, and so long we ask again who has
+AT_ONCE, PAUSE_S, AGAIN_S = 30, 1.5, 20 * 3600
+PAST_FROM, PAST_EVERY = 613, 4             # which epochs before Alpenglow source_watch.py has
+BESIDE = {"gravity": "gravity_payments", "rakurai": "total_rakurai_tips", "landx": "landx_fees", "preconf": "bam_preconf_fees"}
+SOURCES = ("commission", "fees", "tips", *BESIDE, "bam")
+FIELDS = ("epoch", "stake_sol", "slots", "skipped", *(f"{k}_sol" for k in SOURCES), "cost_sol", "net_sol")
+GONE = 10                                  # epochs without stake, then a validator has no file any more
+
+
+# ---------------------------------------------------------------------------
+# What the chain says, for validator_series.py
+# ---------------------------------------------------------------------------
+def entries(histories, epoch, migration, old=None):
+    """{vote: [[epoch, stake, rewards, commission, commission on MEV], ...]} as earnings.paid(), for all epochs since Alpenglow. Before,
+    [epoch, stake, None, None, commission on MEV], only for the epochs of PAST_FROM. The accounts forget an epoch a day, old has them."""
+    out = {}
+    for vote, line in earnings.paid(histories, epoch, epoch - migration).items():
+        out[vote] = {row[0]: row for row in line}
+    for vote, rows in histories.items():
+        for e, row in rows.items():
+            if PAST_FROM <= e < migration and (e - PAST_FROM) % PAST_EVERY == 0 and row[10] != chain.NONE64:
+                out.setdefault(vote, {})[e] = [e, round(row[10] / 1e9), None, None, row[1] / 100 if row[1] <= 10000 else 0]
+    for vote, line in (old or {}).items():
+        out[vote] = {**{row[0]: row for row in line}, **out.get(vote, {})}
+    return {vote: [rows[e] for e in sorted(rows)] for vote, rows in out.items()}
+
+
+# ---------------------------------------------------------------------------
+# What Jito says
+# ---------------------------------------------------------------------------
+class Subsidy:
+    """The subsidy for BAM by epoch, and what a JitoSOL was worth, day by day."""
+
+    def __init__(self, data_dir):
+        self.folder, self.tried = Path(data_dir) / "income", {}
+
+    def path(self, epoch):
+        return self.folder / f"bam_{epoch}.json.gz"
+
+    def write(self, path, doc):
+        self.folder.mkdir(parents=True, exist_ok=True)
+        part = path.with_name(path.name + ".part")
+        part.write_bytes(gzip.compress(json.dumps(doc, separators=(",", ":"), sort_keys=True).encode(), 9, mtime=0))
+        os.replace(part, path)
+
+    def due(self, last, now):
+        """The epochs to ask for, the latest first: those that we do not have, and once a day those that can still be claimed."""
+        out = []
+        for e in range(last, SUBSIDY_FROM - 1, -1):
+            try:
+                old = self.path(e).stat().st_mtime
+            except OSError:
+                old = 0
+            if (not old or e > last - CLAIM_EPOCHS and now - old > AGAIN_S) and now - self.tried.get(e, 0) > 3600:
+                out.append(e)
+        return out
+
+    def step(self, last, now=None):
+        """A few questions. True when something is new."""
+        now = now or time.time()
+        new, todo = False, self.due(last, now)[:AT_ONCE]
+        for i, e in enumerate(todo):
+            self.tried[e] = now
+            if i:
+                time.sleep(PAUSE_S)
+            r = requests.get(URL + f"bam_boost_validators?epoch={e}", timeout=30, headers={"User-Agent": AGENT})
+            r.raise_for_status()
+            rows = r.json()["bam_boost_validators"]
+            if rows and all(x["epoch"] == e for x in rows):                   # none: Jito has not counted this epoch yet
+                self.write(self.path(e), {x["identity_account"]: [x["amount"], int(bool(x["claimed"]))] for x in rows})
+                new = True
+        if new:
+            r = requests.post(URL + "jitosol_sol_ratio", timeout=30, headers={"User-Agent": AGENT},
+                              json={"range_filter": {"start": "2026-01-01T00:00:00Z", "end": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))}})
+            r.raise_for_status()
+            rates = {x["date"][:10]: x["data"] for x in r.json()["ratios"] if x.get("data")}
+            if rates:
+                self.write(self.folder / "jitosol.json.gz", rates)
+        return new
+
+    def read(self, days):
+        """{epoch: {identity: (SOL, claimed)}} for the epochs that we have. days: {epoch: date}"""
+        def load(path):
+            with gzip.open(path, "rt") as f:
+                return json.load(f)
+
+        try:
+            rates = sorted(load(self.folder / "jitosol.json.gz").items())
+        except OSError:
+            return {}
+        out = {}
+        for e in days:
+            if self.path(e).exists():
+                rate = next((x for day, x in reversed(rates) if day <= days.get(e + 1, "9")[:10]), rates[0][1])        # when it was paid
+                out[e] = {i: (amount / 1e9 * rate, claimed) for i, (amount, claimed) in load(self.path(e)).items()}
+        return out
+
+
+# ---------------------------------------------------------------------------
+# The files
+# ---------------------------------------------------------------------------
+def blocks(folder, epochs):
+    """(epoch, {vote: (stake, slots, skipped, fees, tips, {source: SOL})}), the oldest first; None for the slots of a validator that led none."""
+    for epoch in sorted(epochs):
+        with gzip.open(Path(folder) / f"{epoch}.json.gz", "rt") as f:
+            doc = json.load(f)
+        names, out = doc.get("blocks") or (), {}
+        for vote, row in doc["rows"].items():
+            x = dict(zip(names, row[3])) if len(row) > 3 else {}
+            if x.get("leader_slots") and x.get("total_block_rewards_after_burn") is not None:
+                out[vote] = (row[0], x["leader_slots"], x["leader_slots"] - min(x.get("blocks_produced") or 0, x["leader_slots"]),
+                             x["total_block_rewards_after_burn"], x.get("mev_earned") or 0, {k: x.get(name) or 0 for k, name in BESIDE.items()})
+            else:
+                out[vote] = (row[0], 0, 0, 0, 0, {})
+        if any(row[1] for row in out.values()):
+            yield epoch, out
+
+
+def by_vote(subsidy, identities):
+    """{epoch: {vote: (SOL, claimed)}}. identities: {vote: [[first epoch, last epoch, identity], ...]}; before the first one it is taken for the same."""
+    out = {}
+    for e, rows in subsidy.items():
+        out[e] = mine = {}
+        for vote, spans in identities.items():
+            who = next((i for a, b, i in spans if a <= e <= b), spans[0][2] if e < spans[0][0] else spans[-1][2] if e > spans[-1][1] else None)
+            if who in rows:
+                mine[vote] = rows[who]
+    return out
+
+
+def build(figures, earned, subsidy, days, price=earnings.PRICE, prices=None):
+    """({vote: document}, the document of all). figures: blocks(), earned: entries(), subsidy: by_vote(), days: {epoch: date},
+    prices: {epoch: SOL} of a ticket where it was another one than price."""
+    entry = {vote: {row[0]: row for row in line} for vote, line in earned.items()}
+    lines, epochs, sums, middle = defaultdict(list), [], defaultdict(list), defaultdict(list)
+    first = min((e for line in entry.values() for e, row in line.items() if row[2] is not None), default=None)          # of Alpenglow
+    for e, rows in figures:
+        alpenglow = first is not None and e >= first
+        if alpenglow and sum(e in line and line[e][2] is not None for line in entry.values()) <= len(rows) / 2:
+            continue                                                      # the chain has not been read for this epoch yet
+        gifts, ticket, each = subsidy.get(e), (prices or {}).get(e, price), []
+        for vote in set(rows) | {v for v, line in entry.items() if e in line}:
+            stake, slots, skipped, fees, tips, beside = rows.get(vote) or (0, 0, 0, 0, 0, {})
+            _, own, rewards, rate, mev = entry.get(vote, {}).get(e) or (e, None, None, None, None)
+            voted = rewards is not None
+            money = {"commission": rewards * rate / 100 if voted else 0 if alpenglow else None, "fees": fees, "tips": tips * (mev or 0) / 100, **{k: beside.get(k, 0) for k in BESIDE},
+                     "bam": gifts.get(vote, (0, 0))[0] if gifts is not None else None if e >= SUBSIDY_FROM else 0}
+            cost = ticket if voted else None                              # who was admitted and has not voted paid too, but nobody can tell that from here
+            net = sum(x or 0 for x in money.values()) - cost if voted else None
+            each.append((vote, own if own is not None else stake, slots, skipped, money, cost, net))
+        epochs.append(e)
+        for k in SOURCES:
+            known = [x[4][k] for x in each if x[4][k] is not None]
+            sums[k].append(round(sum(known), 2) if known else None)
+        sums["cost"].append(round(sum(x[5] for x in each if x[5]), 1) if alpenglow else None)
+        for low, high in zip(earnings.BANDS, earnings.BANDS[1:]):
+            inside = [x for x in each if low <= x[1] and (high is None or x[1] < high) and (x[6] is not None if alpenglow else x[2])]
+            put = lambda name, values: middle[name, low].append(round(statistics.median(values), 3) if values else None)
+            put("income", [sum(y or 0 for y in x[4].values()) for x in inside])
+            put("net", [x[6] for x in inside if x[6] is not None])
+            middle["validators", low].append(len(inside))
+        for vote, stake, slots, skipped, money, cost, net in each:
+            lines[vote].append([e, round(stake), slots, skipped, *(None if x is None else round(x, 4) for x in money.values()), cost, None if net is None else round(net, 4)])
+    if not epochs:
+        return {}, None
+    docs = {}
+    for vote, line in lines.items():
+        if line[-1][0] < epochs[-1] - GONE:
+            continue
+        waits = [[e, round(subsidy[e][vote][0], 4)] for e in sorted(subsidy) if e > epochs[-1] - CLAIM_EPOCHS and vote in subsidy[e] and not subsidy[e][vote][1]]
+        lost = sum(rows[vote][0] for e, rows in subsidy.items() if e <= epochs[-1] - CLAIM_EPOCHS and vote in rows and not rows[vote][1])
+        docs[vote] = {"vote": vote, "format": 1, "fields": list(FIELDS), "rows": line, "bam": {"unclaimed": waits, "never_claimed_sol": round(lost, 4)} if any(vote in x for x in subsidy.values()) else None}
+    every = {
+        "meta": {"cluster": "mainnet-beta", "format": 1, "from_epoch": epochs[0], "to_epoch": epochs[-1], "ticket_sol": price, "subsidy_from_epoch": SUBSIDY_FROM, "claim_epochs": CLAIM_EPOCHS,
+                 "not_counted": ["doublezero"], "sources": ["ValidatorHistory of Jito", "Trillium", "Jito"]},
+        "epochs": epochs, "dates": [days[e][:10] for e in epochs], "all": {f"{k}_sol": sums[k] for k in (*SOURCES, "cost")},
+        "by_stake": [{"from_sol": low, "to_sol": high, "validators": middle["validators", low], "median_income_sol": middle["income", low], "median_net_sol": middle["net", low]}
+                     for low, high in zip(earnings.BANDS, earnings.BANDS[1:])]}
+    return docs, every

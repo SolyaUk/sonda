@@ -40,7 +40,9 @@ output, uploads to R2, sends Telegram alerts.
   the first time, and publishes `stake_sources.json`, `after_foundation.json` and, by **`block_income.py`**,
   `block_income.json` (what a leader slot brings, by place and by software) in `epochs/mainnet-beta/`. So does
   **`earnings.py`** with `earnings.json`: does a validator pay for its admission ticket. What the chain says about that is
-  kept by `validator_series.py` in `sonda_data/series/paid.json`.
+  kept by `validator_series.py` in `sonda_data/series/paid.json`. **`income.py`** keeps the epochs apart: a file for every
+  validator, `income/<vote>.json`, and `income.json` for all of them. It also asks the open API of Jito for the subsidy for
+  BAM, an epoch at a time, and keeps the answers in `sonda_data/income/`.
 
 - **`pace_watch.py`** - how fast mainnet and testnet run, and how much longer a turn lasts when its leader stands far from
   most of the stake. It asks one block in 200 for its time, eight small requests in two minutes, keeps every epoch in

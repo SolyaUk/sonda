@@ -184,11 +184,13 @@ The result is `epochs/mainnet-beta/block_income.json`, by continent, country, ci
 
 ### Does a validator pay for itself
 
-Since Alpenglow every epoch costs a validator the admission ticket, 0.8 SOL in December 2026, however small its stake is. SONDA adds up what an epoch brings to the operator: the commission on inflation, as the chain has paid it, the fees of the blocks, what is paid beside the blocks, and the commission on Jito tips.
+Since Alpenglow every epoch costs a validator the admission ticket, 0.8 SOL in December 2026, however small its stake is. SONDA adds up what an epoch brings to the operator: the commission on inflation, as the chain has paid it, the fees of the blocks, what is paid beside the blocks, the commission on Jito tips, and the subsidy that Jito gives to those who run BAM until the middle of 2027.
 
 In the ten epochs until 23 December 2026 nine of ten validators earned more than the ticket costs; by commission alone it would be fewer than half of them, the others live on their blocks. It takes about 62,000 SOL of stake to pay for the ticket without any commission, and about 39,000 with a commission of 5%. What a server costs is not in these numbers. Of the 337 validators to which the Solana Foundation delegates 330 earn their ticket, and without its stake 221 of them would: one in three depends on it for that, in Asia more than two in five (`foundation`). `at_other_prices` says how many validators would earn a ticket that costs a quarter, half or twice as much, for the [discussion](https://github.com/solana-foundation/solana-improvement-documents/discussions/730) about its price.
 
 Per validator `earnings`, for the network `metrics.earnings`, and all of it in `epochs/mainnet-beta/earnings.json`. The method: [`automation/earnings.py`](automation/earnings.py).
+
+An average hides when something has changed. So every validator has a file with a row per epoch, `epochs/mainnet-beta/income/{vote account}.json`: each source by itself, the slots that it led and skipped, the ticket and what is left. It has every epoch since November 2026 and every fourth one since May 2024; before Alpenglow only the blocks and the tips, because the chain did not write down the rest. It also says which part of the subsidy has not been claimed yet. `income.json` has the sums of the network by source, and the validator in the middle among those with as much stake. What DoubleZero pays to its publishers is not in it. The method: [`automation/income.py`](automation/income.py).
 
 ### What an update costs
 
@@ -229,7 +231,7 @@ Half of the validators get stake from the Solana Foundation, and its [delegation
 
 On 26 December 2026 106 of the 331 validators in the program ran something older than what it takes from epoch 1129 on. In epoch 1123 the Foundation got too few metrics from 31 of them, from 21 none at all. That does not count yet; on 4 January it would cost 30 validators 2.1 million SOL together, almost a tenth of what the program gives. On Agave metrics are switched on with [`SOLANA_METRICS_CONFIG`](https://docs.anza.xyz/clusters/available), on Firedancer with `telemetry = true` in its configuration.
 
-It does what it says. Epoch 1124 was the first one that asked for Agave 4.5.1 or Firedancer 26.11.5, and at noon of 25 December 2026, twelve hours after its beginning, 19 of the 331 still ran something older. On 26 December from 15:17 to 15:24 UTC the Foundation took back all that it had given these 19, 1.17 million SOL, and with the beginning of epoch 1126 the stake was gone. Nobody else lost anything for that reason. One of the 19 had updated 18 hours after epoch 1124 had begun, and that was too late. Another validator had done it after nine hours and kept its stake. So whoever is late has a few hours, not a day.
+It does what it says. Epoch 1124 was the first one that asked for Agave 4.5.1 or Firedancer 26.11.5, and at noon of 25 December 2026, thirteen hours after its beginning, 19 of the 331 still ran something older. On 26 December from 15:17 to 15:24 UTC the Foundation took back what its program had given these 19, 1.17 million SOL, and with the beginning of epoch 1126 the stake was gone. Nobody else lost anything for that reason. One of the 19 had updated 18 hours after epoch 1124 had begun, and that was too late. Another validator had done it after nine hours and kept its stake. So whoever is late has a few hours, not a day.
 
 `sfdp` on every validator in the program, all of them in `current/mainnet-beta/sfdp.json`: `fails` are the rules that it misses, `will_fail` those that are announced. Who is concerned finds it in `todo.json`, in the feed (`feeds/{vote account}.xml`) and in the calendar. The method: [`analyzer/delegation_program.py`](analyzer/delegation_program.py), the reading: [`automation/program_watch.py`](automation/program_watch.py).
 
@@ -478,6 +480,7 @@ sonda/
 │   ├── after_move.py               What validators earned before and after every move since May 2024
 │   ├── block_income.py             What a leader slot brings, by place and by software
 │   ├── earnings.py                 Does a validator pay for its admission ticket, and out of what
+│   ├── income.py                   The same epoch by epoch, source by source, with the subsidy of Jito
 │   ├── survival.py                 Who is still there after 90, 180 and 365 days, by stake and by place
 │   ├── what_followed.py            What became of the stake after a move, a new commission or an outage
 │   ├── update_cost.py              How long validators are offline when they update, with a spare server and without

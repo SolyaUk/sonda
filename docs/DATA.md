@@ -68,6 +68,8 @@ data.sonda.network/
 │   │   ├── closed_accounts.json     Mainnet only: vote accounts that had stake once and are closed today, to complete the past
 │   │   ├── block_income.json        ~40 KB, mainnet only: what a leader slot brings, by place and by software
 │   │   ├── earnings.json            ~65 KB, mainnet only: what an epoch brings to every validator, next to the price of its ticket
+│   │   ├── income.json              ~40 KB, mainnet only: what the epochs since May 2024 have brought to all validators, by source and by stake
+│   │   ├── income/{vote}.json       ~10 KB, mainnet only: the same for one validator, a row per epoch
 │   │   ├── after_move.json          ~15 KB, mainnet only: what validators earned before and after they moved, and those who stayed
 │   │   ├── after_move_cases.json    ~340 KB, mainnet only: every single move since May 2024
 │   │   ├── what_followed.json       ~10 KB, mainnet only: the stake 30, 90 and 180 days after a move, a change of commission or an outage
@@ -245,7 +247,7 @@ What reaches the people who stake is in `rewards` of every validator and in `met
 What an epoch brings to the operator is in `earnings` of the validator (averages in SOL) and in `metrics.earnings` (mainnet):
 
 ```json
-"earnings": { "epochs": 10, "slots": 154.8, "commission_sol": 0.0, "blocks_sol": 1.858, "others_sol": 0.059, "tips_sol": 0.0, "net_sol": 1.117, "without_foundation_sol": 0.898 }
+"earnings": { "epochs": 10, "slots": 154.8, "commission_sol": 0.0, "blocks_sol": 1.858, "others_sol": 0.059, "tips_sol": 0.0, "net_sol": 1.117, "without_foundation_sol": 0.898, "bam_sol": 0.31 }
 
 { "from_epoch": 1114, "to_epoch": 1123, "epochs": 10, "ticket_sol": 0.8, "validators": 646, "covered": 581, "covered_by_commission_alone": 291,
   "not_covered": { "validators": 65, "stake_pct": 0.47 },
@@ -254,6 +256,19 @@ What an epoch brings to the operator is in `earnings` of the validator (averages
   "needed": [{ "commission_pct": 0, "stake_sol": 61900 }, { "commission_pct": 5, "stake_sol": 39400 }, { "commission_pct": 10, "stake_sol": 28900 }],
   "by_stake": [{ "from_sol": 0, "to_sol": 25000, "validators": 47, "covered": 11, "median_income_sol": 0.13, "median_net_sol": -0.67 }] }
 ```
+
+`bam_sol` is the subsidy of Jito for validators that run BAM (JIP-31, by [JIP-39](https://forum.jito.network/t/jip-39-maximising-jitosol-performance-the-next-phase-of-jitosol-economics/988) smaller step by step in 2027), counted in SOL. The epochs one by one are in `epochs/mainnet-beta/income/{vote}.json`. The form, with made-up numbers:
+
+```json
+{ "vote": "...", "format": 1,
+  "fields": ["epoch", "stake_sol", "slots", "skipped", "commission_sol", "fees_sol", "tips_sol", "gravity_sol", "rakurai_sol", "landx_sol", "preconf_sol", "bam_sol", "cost_sol", "net_sol"],
+  "rows": [[613, 80000, 84, 1, null, 4.1, 0.5, 0, 0, 0, 0, 0, null, null], [1125, 130000, 155, 0, 0.0, 1.8, 0.0, 0.04, 0, 0.02, 0, 0.25, 0.8, 1.31]],
+  "bam": { "unclaimed": [[1124, 0.32], [1125, 0.25]], "never_claimed_sol": 0 } }
+```
+
+The rows are the epochs since 1080 and every fourth one from 613 (May 2024) to there. `fees_sol` is what the operator keeps of the fees in its blocks, `gravity`, `rakurai`, `landx` and `preconf` are paid next to the block. null = not known: before Alpenglow (epoch 1064) the commission on inflation and the cost of voting, and in an epoch without votes whether a ticket was paid. `net_sol` is all of it less `cost_sol`, the ticket. `bam` is null for a validator that never got the subsidy; `unclaimed` is what still waits, [epoch, SOL], for `claim_epochs` epochs of `income.json`.
+
+`epochs/mainnet-beta/income.json` has the sums of all validators by source (`all`, one number for each of `epochs`) and for every group of stake how many validators voted, their income and what was left for the one in the middle (`by_stake`).
 
 What that is in dollars: `metrics.sol_usd` (mainnet), the price of a SOL that Pyth writes to an account on the chain about once a minute, null when it is older than half an hour:
 

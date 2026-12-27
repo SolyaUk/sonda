@@ -908,16 +908,22 @@ def rates(cluster):
 
 
 def software(cluster):
-    """Which client every validator ran, for source_watch.py; not published. {"names": [...], "stays": {vote: [[first epoch, last epoch, number], ...]}}"""
-    names, stays = {}, {}
+    """Which client every validator ran, and with which identity, for source_watch.py; not published. {"names": [...], "stays": {vote:
+    [[first epoch, last epoch, number], ...]}, "identities": {vote: [[first epoch, last epoch, identity], ...]}}"""
+    names, stays, who = {}, {}, {}
     for epoch, rows in zip(cluster.epochs, cluster.rows):
         for vote, row in rows.items():
+            mine = who.setdefault(vote, [])
+            if mine and mine[-1][2] == row.identity:
+                mine[-1][1] = epoch
+            else:
+                mine.append([epoch, epoch, row.identity])
             k, spans = names.setdefault(row.client, len(names)), stays.setdefault(vote, [])
             if spans and spans[-1][2] == k:
                 spans[-1][1] = epoch
             else:
                 spans.append([epoch, epoch, k])
-    return {"names": list(names), "stays": stays}
+    return {"names": list(names), "stays": stays, "identities": who}
 
 
 def survivors(cluster, analyzer, data_dir):

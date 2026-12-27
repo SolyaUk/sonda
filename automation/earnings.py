@@ -1,5 +1,5 @@
 """
-earnings.py - does a validator pay for itself (v1.0, 2026-12-25)
+earnings.py - does a validator pay for itself (v1.1, 2026-12-27)
 
 Since Alpenglow (epoch 1064) every epoch costs a validator the admission ticket, 0.8 SOL in December 2026, however small its
 stake is. record.ticket says who runs out of money for it, this says who earns it. What an epoch brings to the operator:
@@ -11,6 +11,7 @@ stake is. record.ticket says who runs out of money for it, this says who earns i
                SIMD-0123 (block revenue sharing) opens
   others       what is paid next to the block, see block_income.py
   tips         its part of the Jito tips
+  bam          the subsidy of Jito for validators that run BAM, which becomes smaller step by step in 2027, see income.py
 
 Averages over the last WINDOW epochs that are over, for those in which the validator was admitted and voted. What the server
 costs is not in it, and neither is what an operator gives back to its stakers of its own accord: nobody can see that on the
@@ -36,16 +37,16 @@ PRICE = 0.8                      # SOL, when nobody has seen the price of a tick
 BANDS = (0, 25_000, 50_000, 100_000, 250_000, 1_000_000, None)
 RATES = (0, 5, 10)               # per cent: with how much stake does such a commission pay for the ticket
 OTHER = (0.25, 0.5, 1, 2)        # times the price of today: operators have asked for a cheaper ticket (discussion 730 of the SIMDs)
-FIELDS = ("vote", "epochs", "stake_sol", "slots", "commission_sol", "blocks_sol", "others_sol", "tips_sol", "net_sol", "without_foundation_sol")
+FIELDS = ("vote", "epochs", "stake_sol", "slots", "commission_sol", "blocks_sol", "others_sol", "tips_sol", "net_sol", "without_foundation_sol", "bam_sol")
 
 
-def paid(histories, epoch):
-    """{vote: [[epoch, stake, rewards, commission, commission on MEV], ...]} for the KEEP epochs before this one, SOL and percent.
+def paid(histories, epoch, keep=KEEP):
+    """{vote: [[epoch, stake, rewards, commission, commission on MEV], ...]} for so many epochs before this one, SOL and percent.
     histories: {vote: rows of steward_rules.read_history()}. Epochs without rewards are left out: it was not admitted or did not vote."""
     out = {}
     for vote, rows in histories.items():
         line = []
-        for e in range(epoch - KEEP, epoch):
+        for e in range(epoch - keep, epoch):
             if e in rows and rows[e][9] not in (0, chain.NONE64) and rows[e][10] != chain.NONE64:
                 rate = next((rows[k][3] for k in (e - 2, e - 1, e) if k in rows and rows[k][3] <= 100), 0)       # a new account takes a later one
                 line.append([e, round(rows[e][10] / 1e9), round(rows[e][9] / 1e9, 6), rate, rows[e][1] / 100 if rows[e][1] <= 10000 else 0])
@@ -74,8 +75,9 @@ def supported(rows, part, price, continent):
     return {**count(mine), "by_continent": {k: count(some) for k, some in sorted(lands.items(), key=lambda x: -len(x[1])) if k}} if mine else None
 
 
-def build(paid, kept, price=PRICE, part=None, continent=lambda vote: None):
-    """The document, or None when there is too little. kept: [(epoch, rows of block_income.figures())], the oldest first; part: given()"""
+def build(paid, kept, price=PRICE, part=None, continent=lambda vote: None, subsidy=None):
+    """The document, or None when there is too little. kept: [(epoch, rows of block_income.figures())], the oldest first; part: given(),
+    subsidy: income.by_vote()"""
     voted = defaultdict(int)
     for line in paid.values():
         for e, *_ in line:
@@ -90,10 +92,10 @@ def build(paid, kept, price=PRICE, part=None, continent=lambda vote: None):
         gross["inflation"] += sum(x[2] for x in line)
         if len(line) < LEAST:
             continue
-        sums = [0.0] * 6
+        sums = [0.0] * 7
         for e, stake, rewards, rate, mev in line:
             slots, _, fees, tips, others, _ = figures[e].get(vote) or (0, 0, 0, 0, 0, False)
-            for i, x in enumerate((stake, slots, rewards * rate / 100, fees, others, tips * mev / 100)):
+            for i, x in enumerate((stake, slots, rewards * rate / 100, fees, others, tips * mev / 100, (subsidy or {}).get(e, {}).get(vote, (0,))[0])):
                 sums[i] += x / len(line)
         rows.append([vote, len(line), *sums, sum(sums[2:]) - price])
     if not rows:
@@ -121,5 +123,6 @@ def build(paid, kept, price=PRICE, part=None, continent=lambda vote: None):
         "per_100k_sol": {f"{k}_sol": round(1e5 * x, 3) for k, x in per_sol.items()},
         "needed": [{"commission_pct": c, "stake_sol": round(price / (per_sol["blocks"] + per_sol["others"] + per_sol["inflation"] * c / 100), -2)} for c in RATES],
         "by_stake": bands, "foundation": supported(rows, part or {}, price, continent), "fields": list(FIELDS),
-        "rows": [[r[0], r[1], round(r[2]), round(r[3], 1), *(round(x, 3) for x in r[4:]), round((r[-1] + price) * (1 - part[r[0]]), 3) if r[0] in (part or ()) else None] for r in rows],
+        "rows": [[r[0], r[1], round(r[2]), round(r[3], 1), *(round(x, 3) for x in (*r[4:8], r[-1])), round((r[-1] + price) * (1 - part[r[0]]), 3) if r[0] in (part or ()) else None, round(r[8], 3)]
+                 for r in rows],
     }
