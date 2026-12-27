@@ -344,6 +344,7 @@ Who is in the delegation program of the Solana Foundation has `sfdp`, everybody 
     "metrics_epochs": 3,             // in so many epochs in a row, up to this one, there were too few
     "without": 0,                    // epochs in a row without stake, 10 = ten or more: by the rules of the program that ends it
     "votes_pct": 99.92,              // votes_pct by the count of the Foundation, which it takes out of the rewards
+    "skipped_pct": 0.04,             // of its blocks in the last five epochs: with more than metrics.sfdp.rules.skipped_pct nothing matches the stake of others
     "testnet": { "state": "None", "issues": ["INELIGIBLE_VERSION"], "metrics_missed": 0, "metrics_epochs": 0, "passed": 5,
                  "of_ten": { "passed": 4, "too_few_after": 1125, "enough_after": 1132, "from_epoch": 1128 } }
   },                                 // its node on testnet in the epoch metrics.sfdp.official.testnet_epoch; passed and of_ten: see below

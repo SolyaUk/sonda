@@ -36,13 +36,13 @@ CONFIG = {"max_dcc": "15", "max_commission": "5", "max_company_concentration": "
 def about(day="2026-12-24", votes=None, **config):
     """As https://api.solana.org/api/validators/epoch-stats gives it, the part that we use"""
     begun = int(calendar_feed.datetime.fromisoformat(f"{day}T21:49+00:00").timestamp())
-    return {"config": {**CONFIG, **config}, "votes_landed": {"median_votes_landed": 431428.5, "min_votes_landed_percent": votes}, "epoch_start_timestamp": begun}
+    return {"config": {**CONFIG, **config}, "votes_landed": {"median_votes_landed": 431428.5, "min_votes_landed_percent": votes}, "epoch_start_timestamp": begun, "five_epoch_skip_rate": 0.0004}
 
 
-def page(state="Bonus", issues=(), missed=0, votes=431428.5, stake=100_000, given=70_000, passed=10):
+def page(state="Bonus", issues=(), missed=0, votes=431428.5, stake=100_000, given=70_000, passed=10, skipped=0):
     """As https://api.solana.org/api/validators/details gives it, the part that we use"""
     return {"state": state, "issues": list(issues), "votes_landed": {"status": "measured", "votes_landed": votes} if votes else {"status": "not_admitted"},
-            "activated_stake": str(stake * 10**9), "foundation_stake": str(given * 10**9), "bonus_or_baseline_in_last_10_testnet_epochs": passed,
+            "activated_stake": str(stake * 10**9), "foundation_stake": str(given * 10**9), "bonus_or_baseline_in_last_10_testnet_epochs": passed, "five_epoch_skip_rate": skipped,
             "metric_reporting": {"missed_hour_count": missed, "source_results": {"agave_influx": {"reported_hours": 25 - missed}}}}
 
 
@@ -107,7 +107,7 @@ def test_what_the_foundation_has_written_down():
               1122: (about("2026-12-23"), {"A": page("None"), "B": page(missed=25, votes=431428.5)}), 1119: (about("2026-12-19"), {"A": page("None")})}
     doc = program.together(epochs)
     assert (doc["epoch"], doc["epochs"], doc["hours"], doc["begun"][:10]) == (1123, [1121, 1122, 1123], 25, "2026-12-24")       # 1120 is missing, so nobody knows what was before it
-    assert doc["limits"] == {**program.LIMITS, "votes_pct": None, "metrics": {"agave": False, "firedancer": False}}
+    assert doc["limits"] == {**program.LIMITS, "votes_pct": None, "skipped_pct": None, "metrics": {"agave": False, "firedancer": False}}
     a, b = doc["validators"]["A"], doc["validators"]["B"]
     assert (a["without"], a["silent"], a["votes_pct"], a["issues"]) == (3, 0, None, ["INELIGIBLE_VERSION"]) and "C" not in doc["validators"]
     assert (b["votes"], b["votes_pct"], b["silent"], b["without"], b["given_sol"], b["others_sol"]) == ([100, 100, 90], 90, 2, 0, 70_000, 30_000)
@@ -133,7 +133,7 @@ def test_metrics_and_testnet_by_the_count_of_the_foundation():
     assert (own["epoch"], own["testnet_epoch"], own["validators"], own["states"], own["testnet_states"]) == (1123, 900, 4, {"Bonus": 3, "None": 1}, {"Bonus": 2, "None": 2})
     assert own["issues"] == [{"code": "INELIGIBILE_TESTNET_HISTORY", "text": "its node on testnet had not passed often enough", "validators": 1}]
     assert own["metrics"] == {"hours": 25, "too_few": 1, "none": 1, "testnet_too_few": 2, "with_stake": 1, "stake_sol": 60_000, "stake_pct": 30.0}
-    assert rows["mute"]["official"] == {"state": "Bonus", "issues": [], "metrics_missed": 25, "metrics_epochs": 1, "without": 0, "votes_pct": 100,
+    assert rows["mute"]["official"] == {"state": "Bonus", "issues": [], "metrics_missed": 25, "metrics_epochs": 1, "without": 0, "votes_pct": 100, "skipped_pct": 0,
                                        "testnet": {"state": "Bonus", "issues": [], "metrics_missed": 25, "metrics_epochs": 1, "passed": 10, "of_ten": None}}
     assert rows["nobody"]["official"] is None and rows["lost"]["votes_of"] == 1
     later, rows = report(people, today="2027-01-04", official=official(mainnet=mainnet, testnet=testnet))
@@ -195,6 +195,17 @@ def test_the_operator_hears_what_only_the_foundation_knows():
     assert "large" not in now                                                                             # it has grown out of the program
     assert "hours without them, and it takes its stake away" in said("2027-01-04")["mute"]["program metrics 2026-12"]
     assert [x["kind"] for x in timeline.to_do(now)["mute"]] == ["program", "program"]
+
+
+def test_who_skips_too_many_blocks_gets_nothing_for_the_stake_of_others():
+    mainnet = {"SLOW": page("Baseline", ["HIGH_SKIP_RATE"], skipped=0.0712), "FAST": page(skipped=0.0004)}
+    metrics, rows = report([person("slow"), person("fast")], official=official(mainnet=mainnet, max_skip_rate="0.05"))
+    assert metrics["rules"]["skipped_pct"] == 5.04 and (rows["slow"]["official"]["skipped_pct"], rows["fast"]["official"]["skipped_pct"]) == (7.12, 0.04)
+    said = timeline.warnings([{"vote_account": v, "client_type": "JitoBAM", "version": "4.5.2", "sfdp": r} for v, r in rows.items()], None, None, program=metrics)
+    assert said == {"slow": {"program skipped 2026-12": "In epoch 1123 the delegation program of the Solana Foundation gave it nothing for the stake of others, because it had skipped 7.1% of its blocks in five epochs. "
+                                                        "It accepts up to 5.0%, five points more than all validators together"}}
+    without, _ = report([person("slow")], official=official(mainnet=mainnet))
+    assert without["rules"]["skipped_pct"] is None                                                                       # the Foundation has not said how much more it accepts
 
 
 def test_the_node_on_testnet():

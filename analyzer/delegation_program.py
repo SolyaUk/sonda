@@ -26,6 +26,8 @@ https://solana.org/sfdp-validators/<identity>. program_watch.py in automation re
   provider, site  less than 25% of all stake at its provider, and not more than 15% in its data centre. We count that ourselves, a data centre
                   being what a provider has in one city, and call it missed when the Foundation has said so too. On 26 December 2026
                   both counts were the same: 30.73% at the largest provider
+  skipped         a part of the stake matches what others have delegated. Only who has skipped at most 5 points more of its blocks than
+                  all together in the last five epochs gets it, by the count of the Foundation: record.sfdp.official.skipped_pct
   issues          why a validator got less than all, or nothing
 
 Whether a rule that was announced for a day is in force the Foundation says too, epoch by epoch, see in_force().
@@ -207,7 +209,13 @@ def of_page(stats, middle=None):
     return {"state": stats["state"], "issues": list(stats.get("issues") or ()), "missed": m.get("missed_hour_count"),
             "reported": max((x.get("reported_hours") or 0 for x in (m.get("source_results") or {}).values()), default=0),
             "votes_pct": round(100 * votes / middle, 2) if votes is not None and middle else None, "given_sol": round(sol("foundation_stake")),
-            "others_sol": round(sol("activated_stake") - sol("foundation_stake")), "passed": stats.get("bonus_or_baseline_in_last_10_testnet_epochs")}
+            "others_sol": round(sol("activated_stake") - sol("foundation_stake")), "passed": stats.get("bonus_or_baseline_in_last_10_testnet_epochs"),
+            "skipped_pct": of_share(stats.get("five_epoch_skip_rate"))}
+
+
+def of_share(x):
+    """0.0412 -> 4.12"""
+    return round(100 * float(x), 2) if x not in (None, "") else None
 
 
 def of_limits(stats):
@@ -218,10 +226,11 @@ def of_limits(stats):
     def number(x):
         x = None if x in (None, "") else float(x)
         return int(x) if x is not None and x == int(x) else x
-    votes = number((stats.get("votes_landed") or {}).get("min_votes_landed_percent"))
+    votes, usual, more = number((stats.get("votes_landed") or {}).get("min_votes_landed_percent")), of_share(stats.get("five_epoch_skip_rate")), of_share(c.get("max_skip_rate"))
     return {"commission_pct": number(c.get("max_commission")), "mev_commission_pct": number(c.get("max_jito_commission_percent")),
             "votes_pct": round(100 * votes, 2) if votes is not None and votes <= 1 else votes, "provider_pct": number(c.get("max_company_concentration")), "site_pct": number(c.get("max_dcc")),
             "others_sol": number(c.get("max_third_party_stake")), "testnet_passes": number(c.get("min_epochs_with_testnet_stake")),
+            "skipped_pct": round(usual + more, 2) if None not in (usual, more) else None,
             "metrics": {"agave": c.get("ignore_metric_reporting_requirement") is False, "firedancer": c.get("ignore_firedancer_metric_reporting_requirement") is False}}
 
 
@@ -291,7 +300,7 @@ def record_of(own, node, ten=None):
     if not own:
         return None
     short = lambda x: {"state": x["state"], "issues": x["issues"], "metrics_missed": x["missed"], "metrics_epochs": x["silent"]}
-    return {**short(own), "without": own["without"], "votes_pct": own["votes_pct"], "testnet": {**short(node), "passed": own["passed"], "of_ten": ten} if node else None}
+    return {**short(own), "without": own["without"], "votes_pct": own["votes_pct"], "skipped_pct": own.get("skipped_pct"), "testnet": {**short(node), "passed": own["passed"], "of_ten": ten} if node else None}
 
 
 def of_everybody(mainnet, testnet, pairs):
@@ -416,7 +425,7 @@ def report(versions, epoch, people, today, begins=lambda epoch: None, testnet=No
     return {"validators": len(out), "stake_pct": round(sum(p.get("stake_pct") or 0 for p in people), 2),
             "versions": [{"epoch": e, "begins": begins(e) if e > epoch else None, "agave": need["agave"], "firedancer": need["firedancer"], "not_ready": late[e],
                           "at_risk": {"validators": risk[e], "sol": round(risk_sol[e])} if held_now and e > epoch else None} for e, need in plan],
-            "rules": {**limits, "votes_from": VOTES_FROM, "votes_from_sol": VOTES_SOL, "votes_in_force": votes_asked, "metrics_missed": METRICS_MISSED, "metrics_from": METRICS_FROM,
+            "rules": {**limits, "skipped_pct": here["limits"].get("skipped_pct"), "votes_from": VOTES_FROM, "votes_from_sol": VOTES_SOL, "votes_in_force": votes_asked, "metrics_missed": METRICS_MISSED, "metrics_from": METRICS_FROM,
                       "metrics_in_force": any(metrics_asked.values()), "testnet_of": TESTNET_OF, "idle_epochs": IDLE_EPOCHS},
             "fail": {k: fails[k] for k in RULES}, "fail_any": sum(bool(r["fails"]) for r in out.values()),
             "will_fail": {k: soon[k] for k in SOON}, "will_fail_any": sum(bool(r["will_fail"]) for r in out.values()),

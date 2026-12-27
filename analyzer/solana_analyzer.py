@@ -2,6 +2,10 @@
 """
 Solana Network Decentralization Analyzer v3.33
 ==============================================
+Changes in v3.33.0 (2026-12-28):
+- record.sfdp.official.skipped_pct and metrics.sfdp.rules.skipped_pct: who has
+  skipped too many blocks in five epochs gets nothing for the stake of others.
+
 Changes in v3.32.0 (2026-12-28):
 - record.doublezero_pay and metrics.doublezero_pay, on mainnet: how many of its
   blocks have arrived at DoubleZero, what it was paid for them month by month,

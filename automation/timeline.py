@@ -399,6 +399,9 @@ def of_official(own, everybody, rules, missed, name, from_day):
         day = from_day("metrics")
         out[f"program testnet metrics {month}"] = (f"In {there} the Solana Foundation got no metrics from its node there{gone(node)}. {day[:1].upper()}{day[1:]}its delegation program does not count such an epoch, "
                                                    f"and a node has to pass in {rules['testnet_passes']} of the last {rules['testnet_of']}")
+    if own.get("state") == "Baseline" and own.get("skipped_pct") is not None and rules.get("skipped_pct") is not None and own["skipped_pct"] > rules["skipped_pct"]:
+        out[f"program skipped {month}"] = (f"In epoch {everybody['epoch']} the delegation program of the Solana Foundation gave it nothing for the stake of others, because it had skipped {own['skipped_pct']:.1f}% of its blocks "
+                                           f"in five epochs. It accepts up to {rules['skipped_pct']:.1f}%, five points more than all validators together")
     passed, ten = of_testnet(node)
     if passed is not None:
         need, well, lost = rules["testnet_passes"], node["state"] in delegation_program.GOT, too_seldom(passed, rules, ten)

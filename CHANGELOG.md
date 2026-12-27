@@ -7,6 +7,7 @@ What has changed for those who use SONDA, the newest first. File names are paths
 New:
 
 - **What happens around a validator.** Until now its history and its feed told what it had done itself. Now they also say when others at its provider in its city went dark and it did not (`near`), when others have changed its shared risk by five points or more while it stayed where it was (`risk`), when it connected to DoubleZero or left it (`network`), and when it has gone 100, 200 or 365 days without an interruption of ten minutes (`steady`). A move says what it did to the shared risk, and whether the validator was the only one in the country then: "Moved from Edgevana in Singapore to Amarutu in Hong Kong. Its shared risk went from 6% to 1%"
+- Who skips too many blocks gets nothing from the Foundation for the stake of others: `sfdp.official.skipped_pct`, the limit in `metrics.sfdp.rules.skipped_pct`, and a line for the operator
 - Half of the times in which nothing arrives at DoubleZero from a validator began in the epoch of an update: 62 of 122 since August. The line for the operator says so
 
 ## 28 December 2026 (3.32.0)
