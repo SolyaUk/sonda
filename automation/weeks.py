@@ -9,7 +9,8 @@ Used by epochs.py at the beginning of every epoch. Results:
 A week goes from one start of an epoch to another, so it can be up to a day longer or shorter than seven days: "from" and
 "to" are the days on which these two epochs began. Everything is the difference between the two, or happened in between:
 
-  numbers      [then, now] of the network
+  numbers      [then, now] of the network. there: validators with stake by the rule of came and left, so there + came - left
+               gives the number of now to the last one. "validators" are those that voted at that very moment, also without stake
   came, left   validators that vote now and did not a week ago, and those that voted then and do not any more. Whoever is off
                at the start of one epoch only has not left. returns: it had voted earlier already, before a pause
   moved        to another provider or city, for good: a visit to a spare server does not count, and a move is counted when
@@ -88,7 +89,7 @@ class Weeks:
         return {
             "meta": {"cluster": c.cluster, "format": FORMAT, "from_epoch": epochs[a], "to_epoch": epochs[b], "from": self.trends["dates"][a], "to": self.trends["dates"][b],
                      "days": round((end - begin) / 86400, 1)},
-            "numbers": {k: [lines[k][a], lines[k][b]] for k in NUMBERS if k in lines},
+            "numbers": {**{k: [lines[k][a], lines[k][b]] for k in NUMBERS if k in lines}, "there": [len(there(k)) for k in (a, b)]},
             "came": largest(self.person(v, seen(v, b), epoch=epochs[first(v)], date=day(epochs[first(v)]), place=self.place(v, seen(v, b)), returns=v in before) for v in came),
             "left": largest(self.person(v, seen(v, a), place=self.place(v, seen(v, a))) for v in left),
             "moved": largest(moved), "commission": changed("commission"), "mev_commission": changed("mev_commission"),

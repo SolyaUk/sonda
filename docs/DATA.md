@@ -500,7 +500,8 @@ The figures in these two examples are made up. "Together" are validators that di
 ```json
 // week.json, mainnet only: the difference between two epochs a week apart, and what happened in between
 { "meta": { "from_epoch": 1116, "to_epoch": 1123, "from": "2026-12-16", "to": "2026-12-23", "days": 7.6 },
-  "numbers": { "validators": [647, 651], "shared_fate": [28.887, 29.485] },        // a week ago and now
+  "numbers": { "validators": [647, 651], "shared_fate": [28.887, 29.485],          // a week ago and now, at that very moment
+               "there": [637, 642] },                                               // with stake, by the rule of came and left: 637 + 11 - 6 = 642
   "came": [{ "vote": "...", "name": "...", "stake_sol": 250140, "date": "2026-12-17", "place": { "provider": "Latitude.sh", "country_code": "SG", "city": "Singapore" }, "returns": false }],
   "moved": [{ "vote": "...", "date": "2026-12-19", "from": { "provider": "TeraSwitch", "city": "New York" }, "to": { "provider": "TeraSwitch", "city": "Amsterdam" }, "returns": false }],
   "commission": [{ "vote": "...", "date": "2026-12-23", "from": 0, "to": 4 }],     // also left, mev_commission, outages, opened

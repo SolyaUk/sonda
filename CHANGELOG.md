@@ -13,6 +13,7 @@ New:
 
 Corrected:
 
+- **A week that adds up.** `validators` in `week.json` counts who votes at one moment, with or without stake, so it did not agree with who came and who left. `numbers.there` does, for every week since April
 - **Places in JPool.** A validator whose stake from JPool has other reasons than its rank was counted as one with a place: there are 23, not 31
 
 ## 27 December 2026 (3.29.0)

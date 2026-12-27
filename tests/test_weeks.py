@@ -47,6 +47,9 @@ def test_who_came_and_who_left():
     assert who("2026-W45", "left") == ["back"] and who("2026-W46", "left") == ["gone"]
     assert who("2026-W47", "came") == ["back"] and every["2026-W47"]["came"][0]["returns"]
     assert sum(who(w, kind).count("nap") for w in every for kind in ("came", "left")) == 0                      # off at the start of one epoch, even on a Monday
+    for w in every.values():                                                                                   # the week adds up, whoever naps on a Monday
+        assert w["numbers"]["there"][0] + len(w["came"]) - len(w["left"]) == w["numbers"]["there"][1]
+    assert every["2026-W46"]["numbers"]["there"] == [3, 3] and every["2026-W47"]["numbers"]["there"] == [3, 4]
 
 
 def test_every_departure_is_in_one_week_and_only_in_one():
