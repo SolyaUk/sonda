@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """
-Solana Network Decentralization Analyzer v3.34
+Solana Network Decentralization Analyzer v3.35
 ==============================================
+Changes in v3.35.0 (2026-12-28):
+- jito.json: leaving.lose is null as long as the forecast is one of an older
+  version, which did not look who is back in time (it said 0). And after an
+  update the forecast is made again at once, not after up to six hours.
+
 Changes in v3.34.0 (2026-12-28):
 - jito.json: back, the last field of a row, is the scoring at which a validator
   has a place again before its stake was taken; the same in pool_ranks.jito.next
@@ -623,7 +628,7 @@ DZ_LIST_TIMEOUT = 25
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.34.0"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.35.0"   # published in every snapshot; raise it with every change of the data
 
 # v3.29: the price of a SOL in US dollars, an account that Pyth keeps on mainnet (https://docs.pyth.network/price-feeds)
 PRICE_ACCOUNT = "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE"
@@ -6488,7 +6493,7 @@ class SolanaNetworkAnalyzer:
                 "today": {k: outlook.get(k) for k in ("eligible", "last_place")} if rows else None,
                 "forecast": {**{k: ahead[k] for k in ("eligible", "last_place", "later")}, "keep": count(True, True), "lose": count(True, False),
                              "come": count(False, True)} if rows else None,
-                "leaving": {**ahead["leaving"], "lose": lose} if ahead.get("leaving") else None,      # v3.30: when the stake of those without a place goes; lose: v3.34
+                "leaving": {**ahead["leaving"], "lose": lose if check.get("says") else None} if ahead.get("leaving") else None,      # v3.30: when the stake of those without a place goes; lose: v3.34
                 "history": ahead.get("history"), "tried": ahead.get("tried"),
                 "proof": {"scoring_epoch": check.get("cycle"), "compared": check.get("compared"), "match_pct": check.get("match_pct")},
                 "fields": JITO_FIELDS, "rows": rows}

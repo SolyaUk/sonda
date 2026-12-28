@@ -34,6 +34,7 @@ ALPENGLOW_MIGRATION_EPOCH = 1064  # used when the parameter is 0
 SLOTS = 432000
 RATIO_MAX = 10_000_000            # VOTE_CREDITS_RATIO_MAX
 MATCH_MIN_PCT = 98.0
+SAYS = 4                          # raise it when check() says something new: then nobody waits six hours for it after an update
 TABLES = 4                        # scorings ahead that are always worked out
 QUEUE_CYCLES = 12                 # and so many while there is stake waiting to be taken back
 DUST = 10**9                      # the program does not move less than the minimum delegation, 1 SOL

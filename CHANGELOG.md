@@ -2,6 +2,12 @@
 
 What has changed for those who use SONDA, the newest first. File names are paths below `https://data.sonda.network/`, and [docs/DATA.md](docs/DATA.md) says what is in them. The number in brackets is the version of the analyzer, `analyzer_version` in every snapshot. The site has a [history of its own](https://github.com/SolyaUk/sonda-network/commits/main).
 
+## 28 December 2026 (3.35.0)
+
+Fixed:
+
+- After an update of SONDA `leaving.lose` of `jito.json` said for up to six hours that nobody wins a place back. The forecast is now made again at once, and until then it is null
+
 ## 28 December 2026 (3.34.0)
 
 New:

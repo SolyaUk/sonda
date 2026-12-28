@@ -538,7 +538,7 @@ def fetch_check(jito, force, rpc, epoch, others, kept):
     """v1.4: the rules of the steward applied by us, see steward_rules.py. others: validators outside the pool.
     kept gets the accounts that were read: {"raws": {vote: ValidatorHistory}, "cluster": ClusterHistory}."""
     prev = jito.get("check") or {}
-    if (prev.get("epoch"), prev.get("cycle")) == (epoch, jito["source_epoch"]) and time.time() - prev.get("at", 0) < CHECK_EVERY_S and not force:
+    if (prev.get("epoch"), prev.get("cycle"), prev.get("says")) == (epoch, jito["source_epoch"], steward_rules.SAYS) and time.time() - prev.get("at", 0) < CHECK_EVERY_S and not force:
         return prev
     listed = list(jito["ranked"]) + jito["listed_later"]
     raws = {}
@@ -556,7 +556,7 @@ def fetch_check(jito, force, rpc, epoch, others, kept):
         spread = None
         logger.warning(f"check: when the stake leaves: {clean(e)}")
     out = steward_rules.check(histories, steward_rules.read_cluster(cluster), rules, cycle, epoch, spread)
-    out["at"] = int(time.time())
+    out["at"], out["says"] = int(time.time()), steward_rules.SAYS
     if out["next"]:
         starts = validator_series.epoch_starts(cluster)
         out["next"]["scoring_at"] = moment(starts, epoch, cycle["next_cycle_epoch"] + rules["scoring_progress"])
