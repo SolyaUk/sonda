@@ -39,6 +39,10 @@ def test_xshin():
     assert (rows["pools/xshin.json"][1]["city"], rows["pools/xshin.json"][1]["mev_commission_pct"], rows["pools/xshin.json"][1]["cost"]) == ("London", 5, None)
 
 
+def test_who_is_on_the_way_out_of_xshin_has_no_place():
+    assert [pool_files.place_of("xshin", {"in_pool": True, "status": x}) for x in ("staked", "leaving")] == [True, False] and not pool_files.place_of("xshin", {"in_pool": False, "status": "joining"})
+
+
 def test_sol_strategies():
     _, rows = made()
     assert rows["pools/sol-strategies.json"][0]["cost"] == {"all": 0.54, "network": 0.28, "city": 0.2, "both": 0.06} and rows["pools/sol-strategies.json"][0]["score"] == 97.9

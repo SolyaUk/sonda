@@ -13,6 +13,7 @@ New:
 Fixed:
 
 - `leaving.cycles` of `jito.json` counted also validators with less than 100 SOL from the pool: 18 instead of 13 for the next scoring
+- `pools/xshin.json`: a validator whose stake the pool is taking back (`leaving`) had a `place`
 - Who would have the very last place at a later scoring of the Jito pool was told in `way` to wait for the one after it
 
 ## 28 December 2026 (3.33.0)

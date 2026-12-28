@@ -29,8 +29,11 @@ def score_of(name, entry):
 
 
 def place_of(name, entry):
-    """Does the pool give it stake for its rank? In JPool a validator can have stake for other reasons, that is no place."""
-    return bool(entry.get("in_pool") if name == "xshin" else entry.get("has_perf_stake") if name == "jpool" else entry.get("has_stake"))
+    """Does the pool give it stake for its rank? In JPool a validator can have stake for other reasons, that is no place. xSHIN still has the stake
+    of somebody whom it wants to have none (leaving): the place is gone, the stake goes."""
+    if name == "xshin":
+        return bool(entry.get("in_pool")) and entry.get("status") != "leaving"
+    return bool(entry.get("has_perf_stake") if name == "jpool" else entry.get("has_stake"))
 
 
 def cost_of(entry):
