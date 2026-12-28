@@ -517,13 +517,13 @@ class Uptime:
             return round(length(part) / 60), len(part)
         if length(seen) < WATCHED_DAYS * DAY:
             return None, [[round(a), max(1, round((b - a) / 60))] for a, b in merged]
-        d30, d90, watched = window(30), window(90), length(inside(seen, self.now - 90 * DAY))
+        d30, d90, d180, watched = window(30), window(90), window(180), length(inside(seen, self.now - 90 * DAY))
         outages = [[round(a), max(1, round((b - a - lost(a, b)) / 60))] for a, b in merged]
         return {
             "since": datetime.fromtimestamp(seen[0][0], timezone.utc).strftime("%Y-%m-%d"),
             "as_of": datetime.fromtimestamp(self.now, timezone.utc).isoformat(timespec="minutes"),
             "online_90d_pct": round(100 - 100 * length(inside(merged, self.now - 90 * DAY)) / watched, 3) if watched else None,
-            "offline_90d_min": d90[0], "outages_90d": d90[1], "offline_30d_min": d30[0], "outages_30d": d30[1],
+            "offline_90d_min": d90[0], "outages_90d": d90[1], "offline_30d_min": d30[0], "outages_30d": d30[1], "offline_180d_min": d180[0], "outages_180d": d180[1],
             "offline_min": round(length(merged) / 60), "outages": len(merged), "last_outage": outages[-1] if outages else None,
         }, outages
 

@@ -7,6 +7,7 @@ What has changed for those who use SONDA, the newest first. File names are paths
 New:
 
 - **Who wins a place in the Jito pool back in time.** Not everybody that loses a place loses stake: of the 63 that the forecast sees without one after 31 December, 34 lose their stake in one of five scorings, 13 have a place again before their turn comes, and 16 have nothing from the pool that the score could take. `back` in the rows of `current/mainnet-beta/jito.json`, the three numbers in `leaving.lose`, and a line for the operator
+- `offline_180d_min` and `outages_180d` in `uptime` of a validator: the last half year beside the last month and quarter
 
 Fixed:
 
