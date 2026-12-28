@@ -4,6 +4,10 @@ What has changed for those who use SONDA, the newest first. File names are paths
 
 ## 28 December 2026 (3.35.0)
 
+New:
+
+- **Which pool has charged what.** `pool_fees` in `epochs/mainnet-beta/income/{vote}.json`: the bills of The Vault, of the auction of Marinade and of Marinade Select, each by itself, for every epoch since August 2024, and their totals
+
 Fixed:
 
 - After an update of SONDA `leaving.lose` of `jito.json` said for up to six hours that nobody wins a place back. The forecast is now made again at once, and until then it is null

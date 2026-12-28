@@ -1,5 +1,5 @@
 """
-income.py - what every epoch has brought to every validator, source by source (v1.2, 2026-12-28)
+income.py - what every epoch has brought to every validator, source by source (v1.3, 2026-12-28)
 
 earnings.py says whether a validator pays for itself, with one average over ten epochs. This keeps the epochs apart, as far
 back as there are figures, so that an operator sees what has changed and since when:
@@ -15,7 +15,8 @@ back as there are figures, so that an operator sees what has changed and since w
   cost         the admission ticket, one for every epoch in which the validator was admitted and voted. Before Alpenglow every
                vote was a transaction and had its own fee, which we have not counted: then there is no cost and no net
 
-What the stake pools charge for their stake stands behind the net, as pool_fees_sol, and is not taken off it: see pool_fees.py. What
+What the stake pools charge for their stake stands behind the net, as pool_fees_sol, and is not taken off it; what each of them has charged
+is in pool_fees, for every epoch since August 2024: see pool_fees.py. What
 DoubleZero pays comes once a month and stands beside the epochs, see doublezero_pay.py. A private agreement is not in it, nor what the
 server costs.
 
@@ -241,15 +242,21 @@ def by_vote(subsidy, identities):
     return out
 
 
+def by_pool(rows):
+    """pool_fees of a validator: rows [epoch, SOL for each of POOLS], what each has charged in all these epochs, and in how many of them nobody knows"""
+    columns = list(zip(*rows))[1:]
+    return {"fields": ["epoch", *(f"{k}_sol" for k in pool_fees.POOLS)], "rows": rows, "total_sol": [round(sum(x or 0 for x in each), 3) for each in columns], "unknown": [sum(x is None for x in each) for each in columns]}
+
+
 def build(figures, earned, subsidy, days, price=earnings.PRICE, prices=None, bills=None):
     """({vote: document}, the document of all). figures: blocks(), earned: entries(), subsidy: by_vote(), days: {epoch: date},
-    prices: {epoch: SOL} of a ticket where it was another one than price. bills: {epoch: {vote: SOL or None}} of the stake pools, read()
-    of pool_fees.py; an epoch that is not there is not known yet."""
+    prices: {epoch: SOL} of a ticket where it was another one than price. bills: read() of pool_fees.py, what the stake pools have charged;
+    an epoch that is not there is not known yet."""
     entry = {vote: {row[0]: row for row in line} for vote, line in earned.items()}
     lines, epochs, sums, middle = defaultdict(list), [], defaultdict(list), defaultdict(list)
     first = min((e for line in entry.values() for e, row in line.items() if row[2] is not None), default=None)          # of Alpenglow
     bills = bills or {}
-    billed = lambda e, vote: bills[e].get(vote, 0) if e in bills else 0 if e < pool_fees.FROM else None
+    billed = lambda e, vote: pool_fees.total(bills[e].get(vote, [0])) if e in bills else 0 if e < pool_fees.FROM else None
     for e, rows in figures:
         alpenglow = first is not None and e >= first
         if alpenglow and sum(e in line and line[e][2] is not None for line in entry.values()) <= len(rows) / 2:
@@ -269,7 +276,7 @@ def build(figures, earned, subsidy, days, price=earnings.PRICE, prices=None, bil
             known = [x[4][k] for x in each if x[4][k] is not None]
             sums[k].append(round(sum(known), 2) if known else None)
         sums["cost"].append(round(sum(x[5] for x in each if x[5]), 1) if alpenglow else None)
-        sums["pool_fees"].append(round(sum(x or 0 for x in bills[e].values()), 2) if e in bills else billed(e, None))
+        sums["pool_fees"].append(round(sum(pool_fees.total(x) or 0 for x in bills[e].values()), 2) if e in bills else billed(e, None))
         for low, high in zip(earnings.BANDS, earnings.BANDS[1:]):
             inside = [x for x in each if low <= x[1] and (high is None or x[1] < high) and (x[6] is not None if alpenglow else x[2])]
             put = lambda name, values: middle[name, low].append(round(statistics.median(values), 3) if values else None)
@@ -281,16 +288,23 @@ def build(figures, earned, subsidy, days, price=earnings.PRICE, prices=None, bil
             lines[vote].append([e, round(stake), slots, skipped, *(None if x is None else round(x, 4) for x in money.values()), cost, None if net is None else round(net, 4), None if fees is None else round(fees, 4)])
     if not epochs:
         return {}, None
+    charged = defaultdict(list)                                            # every epoch with a bill, also those that have no row above
+    for e in sorted(bills):
+        for vote, three in bills[e].items():
+            row = [None if x is None else round(x, 4) for x in three]
+            if any(x is None or x for x in row):
+                charged[vote].append([e, *row])
     docs = {}
     for vote, line in lines.items():
         if line[-1][0] < epochs[-1] - GONE:
             continue
         waits = [[e, round(subsidy[e][vote][0], 4)] for e in sorted(subsidy) if e > epochs[-1] - CLAIM_EPOCHS and vote in subsidy[e] and not subsidy[e][vote][1]]
         lost = sum(rows[vote][0] for e, rows in subsidy.items() if e <= epochs[-1] - CLAIM_EPOCHS and vote in rows and not rows[vote][1])
-        docs[vote] = {"vote": vote, "format": 1, "fields": list(FIELDS), "rows": line, "bam": {"unclaimed": waits, "never_claimed_sol": round(lost, 4)} if any(vote in x for x in subsidy.values()) else None}
+        docs[vote] = {"vote": vote, "format": 1, "fields": list(FIELDS), "rows": line, "bam": {"unclaimed": waits, "never_claimed_sol": round(lost, 4)} if any(vote in x for x in subsidy.values()) else None,
+                      "pool_fees": by_pool(charged[vote]) if vote in charged else None}
     every = {
         "meta": {"cluster": "mainnet-beta", "format": 1, "from_epoch": epochs[0], "to_epoch": epochs[-1], "ticket_sol": price, "subsidy_from_epoch": SUBSIDY_FROM, "claim_epochs": CLAIM_EPOCHS,
-                 "not_counted": ["doublezero"], "sources": ["ValidatorHistory of Jito", "Trillium", "Jito"]},
+                 "pools": pool_fees.POOLS, "not_counted": ["doublezero"], "sources": ["ValidatorHistory of Jito", "Trillium", "Jito"]},
         "epochs": epochs, "dates": [days[e][:10] for e in epochs], "all": {f"{k}_sol": sums[k] for k in (*SOURCES, "cost", "pool_fees")},
         "by_stake": [{"from_sol": low, "to_sol": high, "validators": middle["validators", low], "median_income_sol": middle["income", low], "median_net_sol": middle["net", low]}
                      for low, high in zip(earnings.BANDS, earnings.BANDS[1:])]}

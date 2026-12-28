@@ -1,5 +1,5 @@
 """
-pool_fees.py - what a validator pays to stake pools for their stake, epoch by epoch (v1.0, 2026-12-28)
+pool_fees.py - what a validator pays to stake pools for their stake, epoch by epoch (v1.1, 2026-12-28)
 
 Not all stake is a gift. Two pools send a bill after every epoch, and both keep their bills where everybody can read them:
 
@@ -9,16 +9,17 @@ Not all stake is a gift. Two pools send a bill after every epoch, and both keep 
   Marinade Select   its product for institutions, since epoch 779: the validator hands on to them what is above its own agreed part. All
                     payouts are in an open API; for 183 bills of three epochs it says to the lamport what the chain said
 
-Only the sum is published, as the last field of a row in epochs/mainnet-beta/income/<vote>.json: which of them has charged how much for
-how much stake is not said there. A pool that has another agreement with a validator does not show it, and nobody can tell from here.
+Published in epochs/mainnet-beta/income/<vote>.json: the sum of them as the last field of a row, and under pool_fees what each of them has
+charged (v1.1). For how much stake is not said there. A pool that has another agreement with a validator does not show it, and nobody can
+tell from here.
 
 The bills of the auction before we have begun to read the chain are gone, but the auction publishes its results: the price of the epoch times
 the active stake (github.com/marinade-finance/ds-sam-pipeline). Compared with 152 bills of three epochs, all of them together differ by 0.1% to
 0.4%. Where the bond did not hold what the auction asked for, nobody knows whether it was paid: null. These and the files of The Vault until
 then are in past/pool_fees.json.gz, made once with --past.
 
-Kept in <data_dir>/pool_fees/: bills.json, everything that we have seen, and known.json, {epoch: {vote: SOL}} of the epochs since then of which
-all bills are there. Called by source_watch.py. By hand, for the file in past/:
+Kept in <data_dir>/pool_fees/: bills.json, everything that we have seen, and known.json, {epoch: {vote: [SOL, SOL, SOL]}} of the epochs since then
+of which all bills are there: its time says when there is something new. Called by source_watch.py. By hand, for the file in past/:
 
   python3 pool_fees.py --past pool_fees.json.gz --auctions <clone of ds-sam-pipeline> --vault <clone of stake-as-a-service-data> --until 1125
 """
@@ -59,6 +60,7 @@ SURE = 2                                   # so many epochs later a bill that is
 AT_ONCE = 10                               # epochs of Select in one question, four megabytes
 TRIFLE = 0.001                             # SOL
 SOL = 1e9
+POOLS = {"the_vault": "The Vault", "marinade": "Marinade", "marinade_select": "Marinade Select"}      # the order of every list of three below
 
 
 def vault(rows, epoch):
@@ -102,11 +104,16 @@ def auction(doc):
     return out
 
 
-def together(*parts):
-    """{vote: SOL}, the sum of {vote: lamports}. Whoever has a None in one of them has it in the sum."""
-    votes = {vote for part in parts for vote in part}
-    paid = {vote: [part[vote] for part in parts if vote in part] for vote in votes}
-    return {vote: None if None in each else round(sum(each) / SOL, 6) for vote, each in paid.items()}
+def by_pool(vaults, auctions, payouts=None):
+    """{vote: [SOL of The Vault, of the auction, of Select]} from three times {vote: lamports}: 0 = no bill, None = nobody knows"""
+    parts = (vaults, auctions, payouts or {})
+    sol = lambda x: None if x is None else round(x / SOL, 6)
+    return {vote: [sol(part.get(vote, 0)) for part in parts] for vote in {vote for part in parts for vote in part}}
+
+
+def total(three):
+    """Their sum, None when one of them is not known"""
+    return None if None in three else round(sum(three), 6)
 
 
 class Bills:
@@ -184,27 +191,31 @@ class Bills:
         return known != old
 
     def read(self):
-        """{epoch: {vote: SOL, None where nobody knows}} of the epochs whose bills are complete, those of the past too"""
-        known = {int(e): paid for e, paid in self.load("known.json", {}).items()}
-        payouts = self.load("bills.json", {}).get("select", {})
+        """{epoch: by_pool()} of the epochs whose bills are complete, those of the past too"""
+        doc = self.load("bills.json", {"chain": {}, "looked": {}, "vault": {}, "select": {}})
+        known = {int(e): paid for e, paid in complete(doc).items()}
+        lamports = lambda x: None if x is None else x * SOL
         for e, paid in past().items():
-            if e < SELECT_FROM or str(e) in payouts:
-                known[e] = together({vote: x if x is None else x * SOL for vote, x in paid.items()}, payouts.get(str(e), {}))
+            if e < SELECT_FROM or str(e) in doc["select"]:
+                known[e] = by_pool({vote: lamports(x) for vote, (x, _) in paid.items()}, {vote: lamports(x) for vote, (_, x) in paid.items()}, doc["select"].get(str(e)))
         return known
 
 
 def complete(doc):
-    """{epoch: {vote: SOL}} of the epochs after the past of which we have all bills. A bill of the auction that is not there is waited for as
+    """{epoch: by_pool()} of the epochs after the past of which we have all bills. A bill of the auction that is not there is waited for as
     long as it could still come, and an epoch after which nobody has looked at the chain in time is never complete."""
     out, before = {}, end_of_past()
     for e, bills in doc["chain"].items():
         if int(e) > before and e in doc["vault"] and e in doc["select"] and (bills or doc["looked"][e] >= int(e) + SURE):
-            out[e] = together(*({vote: amount} for vote, amount in bills.values()), doc["vault"][e], doc["select"][e])
+            asked = Counter()
+            for vote, amount in bills.values():
+                asked[vote] += amount
+            out[e] = by_pool(doc["vault"][e], asked, doc["select"][e])
     return out
 
 
 def past():
-    """{epoch: {vote: SOL or None}} from past/pool_fees.json.gz: the auction and The Vault, without Select"""
+    """{epoch: {vote: [SOL of The Vault, SOL of the auction]}} from past/pool_fees.json.gz, None where nobody knows. Select is not in it."""
     try:
         with gzip.open(PAST, "rt") as f:
             doc = json.load(f)
@@ -226,11 +237,11 @@ def build(auctions, vaults, until):
     votes, epochs = {}, []
     begins = min(vaults)
     for e in range(min(auctions), until + 1):
-        paid = together(auctions[e], vaults.get(e, {}))
+        bills = vaults.get(e, {})
         if e > begins and e not in vaults:
             before, after = max(x for x in vaults if x < e), min((x for x in vaults if x > e), default=begins)
-            paid.update({vote: None for vote in {*vaults[before], *vaults[after]}})
-        epochs.append({votes.setdefault(vote, len(votes)): None if x is None else round(x, 4) for vote, x in sorted(paid.items())})
+            bills = {vote: None for vote in {*vaults[before], *vaults[after]}}
+        epochs.append({votes.setdefault(vote, len(votes)): [None if x is None else round(x, 4) for x in three[:2]] for vote, three in sorted(by_pool(bills, auctions[e]).items())})
     return {"from": min(auctions), "votes": list(votes), "epochs": epochs}
 
 
@@ -249,7 +260,7 @@ def main():
     vaults = {int(p.parent.name): vault(json.loads(p.read_text()), int(p.parent.name)) for p in Path(args.vault).glob("[0-9]*/invoices.json")}
     doc = build(auctions, vaults, args.until)
     Path(args.past).write_bytes(gzip.compress(json.dumps(doc, separators=(",", ":")).encode(), 9, mtime=0))
-    print(f"epochs {doc['from']} to {args.until}, {len(doc['votes'])} validators, {sum(x or 0 for row in doc['epochs'] for x in row.values()):.0f} SOL")
+    print(f"epochs {doc['from']} to {args.until}, {len(doc['votes'])} validators, {sum(x or 0 for row in doc['epochs'] for two in row.values() for x in two):.0f} SOL")
 
 
 if __name__ == "__main__":

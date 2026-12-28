@@ -275,6 +275,17 @@ The rows are the epochs since 1080 and every fourth one from 613 (May 2024) to t
 
 `pool_fees_sol` is what stake pools have charged the validator for their stake in this epoch, all of them together. It is not taken off `net_sol`. 0 = no bill, null = the bills are not there yet (they come one to five hours after the end of the epoch), were never published, or were more than the bond of the validator held in an auction of the past, and nobody knows whether they were paid. Counted are the two pools whose bills are public, The Vault and Marinade; another agreement between a pool and a validator cannot be seen from here. In `income.json` the sum of the network is `all.pool_fees_sol`.
 
+Who of them has charged what is in `pool_fees` of the validator, null when it never had a bill:
+
+```json
+"pool_fees": {
+  "fields": ["epoch", "the_vault_sol", "marinade_sol", "marinade_select_sol"],            // names to show: meta.pools of income.json
+  "rows": [[657, 0, 0.0257, 0], [1125, 0.0124, 0, 0]],                                    // every epoch with a bill since 652, also those that have no row above
+  "total_sol": [9.297, 77.336, 0],                                                        // of all rows, in the same order
+  "unknown": [1, 18, 0]                                                                   // in so many epochs nobody knows, they are not in the total
+}
+```
+
 What of the subsidy waits for its operator is in `bam_subsidy` of the validator, null for one that does not get it:
 
 ```json

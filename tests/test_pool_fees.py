@@ -63,7 +63,9 @@ def test_the_auction_says_the_price_of_a_thousand_sol():
 
 
 def test_a_sum_with_an_unknown_part_is_unknown():
-    assert pool_fees.together({"a": 10**9, "b": None}, {"a": 5 * 10**8, "b": 1, "c": 2 * 10**9}) == {"a": 1.5, "b": None, "c": 2.0}
+    three = pool_fees.by_pool({"a": 10**9, "b": None}, {"a": 5 * 10**8, "b": 1}, {"c": 2 * 10**9})
+    assert three == {"a": [1.0, 0.5, 0], "b": [None, 0.0, 0], "c": [0, 0, 2.0]}
+    assert {vote: pool_fees.total(x) for vote, x in three.items()} == {"a": 1.5, "b": None, "c": 2.0}
 
 
 def test_an_epoch_counts_when_all_its_bills_are_there(monkeypatch):
@@ -72,7 +74,7 @@ def test_an_epoch_counts_when_all_its_bills_are_there(monkeypatch):
     looked, vault = {"10": 12, "11": 11, "12": 13, "13": 15, "14": 15, "15": 15}, {"10": {}, "11": {"z": 10**8}, "12": {}, "13": {"x": 10**9}, "15": {}}
     select = {"10": {}, "11": {"x": 10**9}, "12": {}, "13": {}, "14": {}}
     # 10 is of the past; 12: the auction may still come; 13: it does not; 14 and 15: one of the others has not been there
-    assert pool_fees.complete({"chain": chain, "vault": vault, "select": select, "looked": looked}) == {"11": {"x": 2.0, "y": 0.5, "z": 0.1}, "13": {"x": 1.0}}
+    assert pool_fees.complete({"chain": chain, "vault": vault, "select": select, "looked": looked}) == {"11": {"x": [0, 1.0, 1.0], "y": [0, 0.5, 0], "z": [0.1, 0, 0]}, "13": {"x": [1.0, 0, 0]}}
 
 
 class Answer:
@@ -124,19 +126,19 @@ def test_bills_that_are_closed_stay_with_us(world, tmp_path):
     assert world["asked"] == [1123, (1120, 1121), (1122, 1123)]
     assert bills.step(1123, 1e6 + 60) is False and len(world["asked"]) == 3                                         # not so soon again
     world["chain"], world["files"] = {"b": bill("boris", 3, 1123)}, {1123: [direct("boris", 1123, 1000, 10**8)]}    # the first one is closed
-    assert bills.step(1123, 2e6) is True and bills.read()[1123] == {VOTE["anna"]: 1.0, VOTE["boris"]: 5.1}
+    assert bills.step(1123, 2e6) is True and bills.read()[1123] == {VOTE["anna"]: [0, 1.0, 0], VOTE["boris"]: [0.1, 3.0, 2.0]}
     assert world["asked"][3:] == [1123]                                                                             # and Select is not asked twice for an epoch
     assert bills.step(1124, 3e6) is False                                                                           # nothing new: no new files for everybody
 
 
 def test_the_past_waits_for_the_payouts_of_its_epoch(world, tmp_path):
     bills = pool_fees.Bills(tmp_path)
-    assert bills.read() == {1119: {VOTE["anna"]: 1.0, VOTE["boris"]: 1.0}}                                          # before Select there is nothing to wait for
+    assert bills.read() == {1119: {VOTE["anna"]: [0, 1.0, 0], VOTE["boris"]: [1.0, 0, 0]}}                          # before Select there is nothing to wait for
     world["chain"], world["payouts"] = {"a": bill("anna", 1, 1123)}, [payout("anna", 1120, 0.25), payout("clara", 1122, 0.5)]
     bills.step(1123, 1e6)
     known = bills.read()
-    assert known[1120] == {VOTE["anna"]: 1.25, VOTE["boris"]: None}                                                 # the file of The Vault was missing between two others
-    assert known[1121] == {VOTE["anna"]: 1.0} and known[1122] == {VOTE["anna"]: 1.0, VOTE["clara"]: 0.5} and 1123 not in known
+    assert known[1120] == {VOTE["anna"]: [0, 1.0, 0.25], VOTE["boris"]: [None, 0, 0]}                               # the file of The Vault was missing between two others
+    assert known[1121] == {VOTE["anna"]: [0, 1.0, 0]} and known[1122] == {VOTE["anna"]: [0, 1.0, 0], VOTE["clara"]: [0, 0, 0.5]} and 1123 not in known
 
 
 def test_one_source_that_fails_does_not_stop_the_others(world, tmp_path):
@@ -150,12 +152,19 @@ def test_one_source_that_fails_does_not_stop_the_others(world, tmp_path):
 def test_a_row_of_the_income_ends_with_the_bills():
     earned = {VOTE["anna"]: [[e, 40_000, 5, 5, 0] for e in (1064, 1065, 1066)]}
     figures = [(e, {VOTE["anna"]: (40_000, 4, 0, 0.1, 0, {})}) for e in (600, 1064, 1065, 1066)]
-    docs, every = income.build(figures, earned, {}, {e: "2026-12-01" for e in (600, 1064, 1065, 1066)}, bills={1064: {VOTE["anna"]: 0.25, VOTE["boris"]: 1}, 1065: {VOTE["boris"]: 1}})
+    docs, every = income.build(figures, earned, {}, {e: "2026-12-01" for e in (600, 1064, 1065, 1066)}, bills={1000: {VOTE["anna"]: [None, 3, 0]}, 1064: {VOTE["anna"]: [0.05, 0.2, 0], VOTE["boris"]: [1, 0, 0]}, 1065: {VOTE["anna"]: [0, 0, 0], VOTE["boris"]: [1, 0, 0]}})
     rows = [dict(zip(docs[VOTE["anna"]]["fields"], row)) for row in docs[VOTE["anna"]]["rows"]]
     assert [x["pool_fees_sol"] for x in rows] == [0, 0.25, 0, None]                                                 # before the first auction, billed, not billed, not known yet
     assert rows[1]["net_sol"] == rows[2]["net_sol"] and every["all"]["pool_fees_sol"] == [0, 1.25, 1, None]         # the net is what it was
+    assert docs[VOTE["anna"]]["pool_fees"] == {"fields": ["epoch", "the_vault_sol", "marinade_sol", "marinade_select_sol"], "rows": [[1000, None, 3, 0], [1064, 0.05, 0.2, 0]], "total_sol": [0.05, 3.2, 0], "unknown": [1, 0, 0]}
+    assert every["meta"]["pools"] == {"the_vault": "The Vault", "marinade": "Marinade", "marinade_select": "Marinade Select"}
+
+
+def test_who_never_had_a_bill_has_no_block_of_bills():
+    docs, _ = income.build([(1064, {"v": (40_000, 4, 0, 0.1, 0, {})})], {"v": [[1064, 40_000, 5, 5, 0]]}, {}, {1064: "2026-12-01"}, bills={1064: {"other": [1, 0, 0]}})
+    assert docs["v"]["pool_fees"] is None and docs["v"]["rows"][0][-1] == 0
 
 
 def test_the_file_of_the_past_is_there():
     known = pool_fees.past()
-    assert min(known) == pool_fees.FROM and pool_fees.end_of_past() - min(known) + 1 == len(known) and all(x is None or x >= 0 for row in known.values() for x in row.values())
+    assert min(known) == pool_fees.FROM and pool_fees.end_of_past() - min(known) + 1 == len(known) and all(len(two) == 2 and all(x is None or x >= 0 for x in two) for row in known.values() for two in row.values())
