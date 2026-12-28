@@ -1,6 +1,6 @@
 # What the files contain
 
-Everything that SONDA counts is public at `https://data.sonda.network/`, without a key. This page says which file has what, and what its fields mean. How the figures are made and what they rest on: [README](../README.md#what-sonda-analyzes). What has changed lately: [CHANGELOG](../CHANGELOG.md).
+Everything that SONDA counts is public at `https://data.sonda.network/`, without a key. This page says which file has what, and what its fields mean. How the figures are made and what they rest on: [METHODS](METHODS.md). What has changed lately: [CHANGELOG](../CHANGELOG.md).
 
 | You want | Take |
 |---|---|
@@ -17,7 +17,7 @@ Everything that SONDA counts is public at `https://data.sonda.network/`, without
 
 Good to know:
 
-- **null means "not known"**, never zero. A source that has stopped is not published as if it were alive, see [How old a figure may be](../README.md#how-old-a-figure-may-be).
+- **null means "not known"**, never zero. A source that has stopped is not published as if it were alive, see [How old a figure may be](METHODS.md#how-old-a-figure-may-be).
 - Times are UTC. The end of a name says the unit: `_pct` percent, `_sol` SOL, `_lamports` lamports, `_min` minutes, `_ms` milliseconds.
 - `current/` is written every minute for mainnet and `alpenglow-community`, every five minutes for testnet and devnet, and `jito.json`, `jagpool.json`, `sfdp.json`, `unheard.json` and `todo.json` every five minutes everywhere; `epochs/` at the beginning of every epoch.
 - No key and no account: `curl`, `pandas.read_csv(address)`, a spreadsheet, everything may ask.

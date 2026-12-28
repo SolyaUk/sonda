@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PAGES = [ROOT / p for p in ("README.md", "CHANGELOG.md", "docs/DATA.md", "analyzer/README.md", "automation/README.md", "systemd/README.md")]
+PAGES = [ROOT / p for p in ("README.md", "CHANGELOG.md", "docs/DATA.md", "docs/METHODS.md", "docs/ARCHITECTURE.md", "analyzer/README.md", "automation/README.md", "systemd/README.md")]
 LINK = re.compile(r"\]\(([^)\s]+)\)")
 
 
@@ -36,7 +36,7 @@ def test_links_between_pages_lead_somewhere():
 
 
 def test_every_program_is_in_the_layout():
-    layout = (ROOT / "README.md").read_text(encoding="utf-8").split("## Repository Layout")[1].split("\n## ")[0]
+    layout = (ROOT / "docs/ARCHITECTURE.md").read_text(encoding="utf-8").split("## Repository Layout")[1].split("\n## ")[0]
     missing = [p.name for folder in ("analyzer", "automation") for p in sorted((ROOT / folder).glob("*.py")) if p.name not in layout]
     assert not missing, missing
 
@@ -60,3 +60,11 @@ def test_the_notebook_draws_from_tables_that_are_there():
     for column in ("continent", "stake_pct", "provider", "validators", "nakamoto_validators", "half_within_km", "begin", "cities", "minutes", "announced"):
         assert column in columns and f'"{column}"' in "\n".join(code), column
     assert not [o for cell in book["cells"] for o in cell.get("outputs", []) if o["output_type"] == "error"]
+
+
+def test_the_front_page_stays_short_and_leads_to_every_method():
+    page, methods = (ROOT / "README.md").read_text(encoding="utf-8"), ROOT / "docs/METHODS.md"
+    assert len(page) < 25_000                                                                    # it was 84,000 once, and nobody reads that
+    named = set(re.findall(r"docs/METHODS\.md#([\w-]+)", page))
+    left_out = [a for a in anchors(methods)[1:] if a not in named]
+    assert left_out == ["network-nodes-5000-per-scan-on-mainnet", "geolocation-4-source-cross-verification"], left_out
