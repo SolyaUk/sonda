@@ -39,6 +39,14 @@ def test_moves_say_what_has_changed():
         (1003, "moved", "Moved from Frankfurt am Main to Warsaw, at Host 1")]                # it was there when the record began, so nothing about a first time
 
 
+def test_who_goes_back_has_not_moved():
+    other = ("Host 3", "JP", "Tokyo")
+    stays = {"a": [(1000, 1001, FRANKFURT), (1002, 1003, WARSAW), (1004, 1005, FRANKFURT), (1006, 1006, TOKYO), (1007, 1007, other), (1008, 1008, TOKYO), (1009, 1009, WARSAW)]}
+    assert [text for _, _, text in reversed(story(stays=stays))] == [
+        "Moved from Frankfurt am Main to Warsaw, at Host 1", "Went back from Warsaw to Frankfurt am Main, at Host 1", "Moved from Host 1 in Frankfurt am Main to Host 2 in Tokyo",
+        "Changed the host in Tokyo, from Host 2 to Host 3", "Went back to Host 2 in Tokyo, from Host 3", "Went back from Host 2 in Tokyo to Host 1 in Warsaw"]
+
+
 def test_a_newcomer():
     assert story(stays={"a": [(1004, 1009, TOKYO)]}) == [(1004, "first", "Seen for the first time, at Host 2 in Tokyo")]
 

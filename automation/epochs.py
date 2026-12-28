@@ -322,8 +322,13 @@ class Cluster:
                 break
         return runs
 
-    def moves(self):
-        places, index = [], {}
+    def moves(self, before=None):
+        """before: past("stays"). returns: it had been in that place earlier, also before our own first snapshot. Every second move is one of these:
+        many validators have two servers and stay on each of them for weeks, see second_server.py"""
+        places, index, earlier = [], {}, {}
+        if before:
+            known = [tuple(p[k] for k in ("provider", "country_code", "city")) for p in before["places"]]
+            earlier = {vote: {known[k] for _, _, k in stays} for vote, stays in before["stays"].items()}
         def number(place):
             if place not in index:
                 index[place] = len(places)
@@ -340,7 +345,7 @@ class Cluster:
                 if a[3] >= SETTLED and b[3] >= SETTLED:
                     r = self.rows[b[0]][vote]
                     moves.append({"epoch": self.epochs[b[0]], "vote": vote, "identity": r.identity, "from": number(a[2]), "to": number(b[2]),
-                                  "stake_pct": round(r.stake, 3), "returns": any(r[2] == b[2] for r in runs[:runs.index(a)])})
+                                  "stake_pct": round(r.stake, 3), "returns": b[2] in earlier.get(vote, ()) or any(r[2] == b[2] for r in runs[:runs.index(a)])})
         moves.sort(key=lambda m: (-m["epoch"], -m["stake_pct"]))
         return {"meta": self.meta(), "epochs": self.epochs, "dates": [d[:10] for d in self.dates], "places": places, "moves": moves, "stays": stays}
 
@@ -1074,7 +1079,7 @@ def main():
         logger.info(f"{args.cluster}: no epochs recorded yet")
         return
     spots = atlas(Path(paths["data_dir"]) / "current" / args.cluster / "validators.json", out / "moves.json")
-    trends, moves = cluster.trends(analyzer, spots), cluster.moves()
+    trends, moves = cluster.trends(analyzer, spots), cluster.moves(past("stays") if args.cluster == "mainnet-beta" else None)
     save(out / "since.json", {"meta": cluster.meta(),             # for the analyzer, geolocation.since; not published
                               "validators": here_since(cluster, moves, past("stays") if args.cluster == "mainnet-beta" else None)})
     save(out / "last_seen.json", {"meta": cluster.meta(), "validators": last_seen(cluster)})

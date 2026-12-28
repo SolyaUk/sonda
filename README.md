@@ -258,6 +258,8 @@ The last line does not say that they have none: maybe nobody has needed it. In t
 
 Of the 501 validators in the first two lines 116 have both servers in the same network and the same country, and 226 in different networks and different countries. That matters when a whole data centre goes dark, but only if somebody moves the identity. On 12 August 88 validators in the network of TeraSwitch were dark together for 31 minutes. Of those that still run today 32 had a second server in another network: 11 went over to it, the first ones after 18 minutes and four when it was over already, and 21 waited. And once dark for ten minutes or longer, validators with a second server did not come back sooner than the others in these months: after 21 to 34 minutes in the middle, by where it stands, and after 24 without one.
 
+Two servers also make most of what looks like moving. From 25 May to 24 December 2026 validators of mainnet changed their provider or city 1,024 times and stayed there, and 671 times it was a place where they had been before. In the last of these weeks 17 of 26 went back and 9 went somewhere new. `returns` in `moves.json` and `week.json` tells the two apart, and the history of a validator says that it went back.
+
 `second_server` of a validator says where its second server stands, what the two share, how often it was there, on which one it runs right now and whether a node waits on the other. The address of that node is left out. For the network `metrics.second_servers`. The method: [`analyzer/second_server.py`](analyzer/second_server.py).
 
 ### The program of the Foundation

@@ -8,8 +8,9 @@ Used by epochs.py at the beginning of every epoch. Results, only what has change
 
   kind             from
   first            the first epoch in which it was there, if that was after the record began
-  moved            moves.json and past_stays.json; visits to a spare server are left out. Whether it was the only validator in the country
-                   then, and, since April 2026, what the move did to its shared risk
+  moved            moves.json and past_stays.json; visits to a spare server are left out. "Went back" when it had been there before: two of
+                   three moves since May 2026, because many have two servers and stay on each of them for weeks. Whether it was the only validator in the
+                   country then, and, since April 2026, what the move did to its shared risk
   risk             others have changed its shared risk by RISK_STEP points or more, while it stayed where it was, and that has lasted for
                    RISK_LASTS epochs: the stake that shares its provider or its country, since April 2026. Or the last other validator has
                    left its country
@@ -96,13 +97,14 @@ def moved(chain, record_from, only=lambda epoch, country: None, shares=None):
     alone = lambda epoch, place: f", the only validator in {name} then" if (name := only(epoch, place)) else ""
     if first > record_from:
         out.append((first, "first", f"Seen for the first time, at {provider} in {city}{alone(first, country)}"))
-    for (_, _, old), (epoch, _, new) in zip(chain, chain[1:]):
+    for i, ((_, _, old), (epoch, _, new)) in enumerate(zip(chain, chain[1:])):
+        back = any(place == new for _, _, place in chain[:i])       # it was there before: many have two servers and stay on each for weeks
         if old[0] == new[0]:
-            text = f"Moved from {old[2]} to {new[2]}, at {new[0]}"
+            text = f"{'Went back' if back else 'Moved'} from {old[2]} to {new[2]}, at {new[0]}"
         elif old[1:] == new[1:]:
-            text = f"Changed the host in {new[2]}, from {old[0]} to {new[0]}"
+            text = f"Went back to {new[0]} in {new[2]}, from {old[0]}" if back else f"Changed the host in {new[2]}, from {old[0]} to {new[0]}"
         else:
-            text = f"Moved from {old[0]} in {old[2]} to {new[0]} in {new[2]}"
+            text = f"{'Went back' if back else 'Moved'} from {old[0]} in {old[2]} to {new[0]} in {new[2]}"
         text += alone(epoch, new[1]) if new[1] != old[1] else ""
         before, after = next((shares[e] for e in range(epoch - 1, epoch - 6, -1) if e in shares), None), shares.get(epoch)
         if before is not None and after is not None and abs(after - before) >= 1:

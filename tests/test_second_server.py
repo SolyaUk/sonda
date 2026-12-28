@@ -5,6 +5,7 @@ import sqlite3
 from collections import defaultdict
 from datetime import datetime, timezone
 
+import epochs
 import geo_watch
 import second_server as two
 import solana_analyzer
@@ -195,3 +196,17 @@ def test_the_pings_go_there_too(tmp_path):
     w.data_dir, w.clusters = str(tmp_path), ["mainnet-beta", "testnet"]
     nodes, _ = w.read_nodes()
     assert sorted(nodes, key=lambda ip: nodes[ip]["order"]) == [HOME, SPARE, NEW]                 # validators first, then the servers that wait
+
+
+# --- a move that is none
+
+def test_a_move_back_is_marked():
+    a, b, c = ("A", "DE", "Berlin"), ("B", "NL", "Amsterdam"), ("C", "PL", "Warsaw")
+    x = object.__new__(epochs.Cluster)
+    x.cluster, x.genesis, x.epochs, x.dates = "mainnet-beta", "G", list(range(100, 112)), ["2026-12-01T00:00:00"] * 12
+    x.rows = [{"v": epochs.Row("I", "192.0.2.1", a, 1.0, "Agave", False, 0, 0)} for _ in x.epochs]
+    x.runs = {"v": [[0, 3, a, 4], [4, 7, b, 4], [8, 9, a, 2], [10, 11, c, 2]]}
+    x.meta = lambda: {}
+    assert [m["returns"] for m in reversed(x.moves()["moves"])] == [False, True, False]
+    before = {"places": [dict(zip(("provider", "country_code", "city"), p)) for p in (c, a)], "stays": {"v": [[50, 60, 0], [61, 99, 1]], "w": [[50, 99, 0]]}}
+    assert [m["returns"] for m in reversed(x.moves(before)["moves"])] == [False, True, True]              # it had been in Warsaw before SONDA began

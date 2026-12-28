@@ -10,6 +10,10 @@ New:
 - SONDA pings the servers on which a validator waits as well, so their places are proven like all others
 - `place` in `sfdp.testnet` of a validator: provider, country and city of its node on testnet
 
+Changed:
+
+- **Two of three moves are a way back.** 671 of the 1,024 moves since 25 May 2026 went to a place where the validator had been before, mostly between two servers that it has. The history and the feed of a validator say "Went back" then, no longer "Moved". `returns` in `moves.json` and `week.json` marks them, now also when it was there before April 2026, back to May 2024
+
 ## 28 December 2026 (3.36.0)
 
 New:
