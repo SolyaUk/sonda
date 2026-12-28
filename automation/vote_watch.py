@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-vote_watch.py - missed votes and share in finalization, for every validator (v1.3, 2026-12-26)
+vote_watch.py - missed votes and share in finalization, for every validator (v1.4, 2026-12-28)
 
 Under Alpenglow a vote is paid in lamports, in proportion to stake. Vote credits
 therefore tell how big a validator is, and say nothing about how well it votes.
@@ -81,6 +81,7 @@ import requests
 import yaml
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "analyzer"))
+import identities                                                         # noqa: E402
 import unheard                                                            # noqa: E402
 
 logger = logging.getLogger("vote_watch")
@@ -295,7 +296,7 @@ class Watch(threading.Thread):
         # RPC nodes that need no key go first: a sample every 20 s is 4,300 calls a day, too many for a plan with a limit
         self.cluster, self.urls = cluster, sorted(rpc_urls, key=lambda url: "?" in url)
         self.stop, self.poll_s, self.persist = stop, poll_s, persist
-        self.dir = os.path.join(data_dir, "watch")
+        self.data_dir, self.dir = data_dir, os.path.join(data_dir, "watch")
         self.path = os.path.join(self.dir, f"{cluster}_{self.name_}.json")
         self.active, self.since_primary = 0, time.time()
         self.genesis, self.genesis_ts = None, 0
@@ -434,7 +435,7 @@ class VoteWatch(Watch):
                 return
             nodes = {v["nodePubkey"]: v["votePubkey"] for v in (result.get("current") or []) + (result.get("delinquent") or []) if v.get("nodePubkey")}
             schedule = self.rpc("getLeaderSchedule", [info["absoluteSlot"], {"commitment": "finalized"}])
-            self.turns = unheard.Turns(epoch, info["absoluteSlot"] - info["slotIndex"], schedule, nodes)
+            self.turns = unheard.Turns(epoch, info["absoluteSlot"] - info["slotIndex"], schedule, identities.leaders(self.data_dir, self.cluster, nodes))
         except Exception as e:                                 # the text can contain the address of the RPC
             logger.warning(f"[{self.cluster}] no leaders of epoch {epoch}: {type(e).__name__}")
 

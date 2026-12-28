@@ -1,7 +1,19 @@
 #!/usr/bin/env python3
 """
-Solana Network Decentralization Analyzer v3.35
+Solana Network Decentralization Analyzer v3.36
 ==============================================
+Changes in v3.36.0 (2026-12-28):
+- A validator that is changing its identity keeps its place, its client and its
+  blocks. The operator writes the new identity into the vote account first, and
+  the server goes on under the old one until the network wants its blocks from
+  the new one. Until now it had neither a place nor a client in that time: on 28
+  December 2% of the stake. identity_pubkey is now the identity under which the
+  server runs, record.identity_next the one that the vote account names, and
+  from which epoch on it counts.
+- Whoever votes and is not in gossip for a moment keeps the last known place for
+  ten epochs: geolocation.as_of_epoch says of when it is (automation/epochs.py,
+  last_seen.json).
+
 Changes in v3.35.0 (2026-12-28):
 - jito.json: leaving.lose is null as long as the forecast is one of an older
   version, which did not look who is back in time (it said 0). And after an
@@ -628,7 +640,7 @@ DZ_LIST_TIMEOUT = 25
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.35.0"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.36.0"   # published in every snapshot; raise it with every change of the data
 
 # v3.29: the price of a SOL in US dollars, an account that Pyth keeps on mainnet (https://docs.pyth.network/price-feeds)
 PRICE_ACCOUNT = "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE"
@@ -992,6 +1004,8 @@ class NodeInfo:
     is_jito: bool = False
     is_rakurai: bool = False
     is_offline: bool = False
+    identity_next: Optional[Dict] = None    # v3.36: the vote account names another identity than the one under which the server runs
+    seen_epoch: Optional[int] = None        # v3.36: not in gossip, its place and its software are those of this epoch
     is_co_hosted: bool = False
     co_hosted_with: Optional[List[str]] = None
     multi_ip_count: int = 1
@@ -1359,6 +1373,8 @@ TICKETS_LOW = 2                          # v3.19: so many tickets left, or fewer
 REWARDS_MAX_EPOCHS = 4                   # v3.23: rewards.json that ends longer ago than this says nothing about now
 SUBSIDY_OLD_S = 2 * 86400         # v3.30: who has claimed what of the subsidy for BAM
 DOUBLEZERO_OLD_S = 2 * 86400      # v3.32: who can be paid by DoubleZero
+LAST_SEEN_EPOCHS = 10             # v3.36: so long a validator that votes and is not in gossip keeps its last known place
+NEXT_AGAIN_S = 600                # v3.36: nobody said from which epoch on a new identity leads: when to ask again
 PROGRAM_STAKE_OLD_S = 7200        # v3.30: metrics.sfdp.stake, seconds without an answer
 PROGRAM_MAX_EPOCHS = 5                   # v3.29: the same for what the Foundation has said about the epochs of its program
 TOP_UP = 50_000_000                      # lamports; smaller sums that come to a vote account are not a top-up
@@ -2506,6 +2522,7 @@ class SolanaNetworkAnalyzer:
         # source of name/website/details/icon. Trillium (mainnet) runs after
         # it and only fills gaps.
         self._fetch_genesis_hash()
+        self._find_hidden()          # v3.36: epochs/<cluster>/last_seen.json, non-critical
         self._fetch_validator_info()
         if self.cluster == "mainnet-beta": self._fetch_trillium()
         if self.cluster in DZ_CLUSTER_ENV: self._fetch_doublezero()  # v3.13 step 4: mainnet, testnet, alpenglow
@@ -2518,6 +2535,7 @@ class SolanaNetworkAnalyzer:
         if self.cluster == "mainnet-beta": self._create_bam_endpoints_from_api()
         self._check_endpoints_reachability()
         self._fetch_epoch()
+        self._when_it_leads()       # v3.36: identity_next.from_epoch, non-critical
         self._fetch_vote_credits()  # v3.13: last completed epoch credits + ratios, non-critical
         self._fetch_validator_age()  # v3.13 step 2: JIP-25 age, non-critical
         self._attach_pool_ranks()    # v3.13 step 3: pools_cache.json, non-critical
@@ -2685,6 +2703,85 @@ class SolanaNetworkAnalyzer:
                 self.records.append(off)
         return True
 
+    def _find_hidden(self):
+        """v3.36: whoever votes, or has a vote account, without being in gossip, from last_seen.json (epochs.py, at the start of every epoch).
+        An operator who changes the identity writes the new one into the vote account first, and the server goes on under the old one until the
+        network wants its blocks from the new one, one or two epochs later. So if the identity of before is in gossip and nobody else has it,
+        then this is the server. Who votes and is not in gossip at all, for a minute or for a day, keeps the last known place."""
+        hidden = [r for r in self.records if r.is_validator and r.is_offline and r.vote_account]
+        if not hidden or not self.data_dir:
+            return
+        try:
+            with open(os.path.join(self.data_dir, "epochs", self.cluster, "last_seen.json")) as f:
+                doc = json.load(f)
+            if self.genesis_hash and doc["meta"]["genesis"] != self.genesis_hash:
+                return
+            try:
+                with open(os.path.join(self.data_dir, "epochs", self.cluster, "moved.json")) as f:
+                    moved = json.load(f)                                  # who has moved in this epoch, see _attach_since()
+            except (OSError, ValueError):
+                moved = {}
+            nodes, found, kept = {r.identity_pubkey: r for r in self.records if not r.is_validator}, 0, 0
+            for r in hidden:
+                identity, address, client, version, epoch = doc["validators"].get(r.vote_account) or [None] * 5
+                if epoch is None or doc["meta"]["to_epoch"] - epoch > LAST_SEEN_EPOCHS:
+                    continue
+                if r.vote_account in moved:
+                    address, epoch = moved[r.vote_account][0], doc["meta"]["to_epoch"]
+                node = nodes.pop(identity, None)
+                if node:
+                    r.identity_next = {"identity": r.identity_pubkey, "from_epoch": None}
+                    for k in ("identity_pubkey", "ip_address", "gossip_port", "tpu_port", "tpu_quic_port", "rpc_port", "version", "feature_set", "is_rpc", "is_multi_ip", "multi_ip_count"):
+                        setattr(r, k, getattr(node, k))
+                    r.role, r.is_offline, found = "validator", False, found + 1
+                    self.records = [x for x in self.records if x is not node]
+                    self.ip_to_records[r.ip_address] = [r if x is node else x for x in self.ip_to_records[r.ip_address]]
+                elif address and not r.delinquent:
+                    r.ip_address, r.seen_epoch, kept = address, epoch, kept + 1
+                    r.version = version or r.version
+                    self.all_ips.add(address); self.ip_to_records[address].append(r)
+                else:
+                    continue
+                if client and r.client_type in (None, "Unknown"):
+                    r.client_type = client
+            if found or kept:
+                logger.info(f"🔎 Not in gossip: {found} still run under the identity of before, {kept} keep their last known place")
+        except FileNotFoundError:
+            return
+        except Exception as e:                    # the snapshot does not wait for it
+            logger.warning(f"⚠️  Not in gossip: {type(e).__name__}: {e}")
+
+    def _leads(self, slot, identity):
+        """Does this identity lead in the epoch of this slot?"""
+        try:
+            found = self._rpc_json("getLeaderSchedule", [slot, {"identity": identity}])
+        except RuntimeError as e:
+            if "not in the leader schedule" in str(e):
+                return False
+            raise
+        if found is None:
+            raise RuntimeError("getLeaderSchedule: this epoch is not known")
+        return bool(found)
+
+    def _when_it_leads(self):
+        """v3.36: identity_next.from_epoch, the first epoch in which the network wants the blocks from the identity that the vote account names. Who
+        leads in an epoch is fixed when the one before it begins, so this one and the next say it; None for a validator that leads in neither."""
+        changing = [r for r in self.records if r.identity_next]
+        if not changing or None in (self.current_epoch, self.current_slot, self.slot_index, self.slots_in_epoch):
+            return
+        now, start = self.current_epoch, self.current_slot - self.slot_index
+        for r in changing:
+            new, key = r.identity_next["identity"], f"{self.cluster}:{r.vote_account}"
+            known = self.api_cache.get("identity_next", key, 10**9) or {}
+            if known.get("identity") != new or known.get("epoch") != now or known.get("from") is None and time.time() - known["at"] > NEXT_AGAIN_S:
+                known = {"identity": new, "epoch": now, "from": None, "at": time.time()}
+                try:
+                    known["from"] = now if self._leads(start, new) else now + 1 if self._leads(start + self.slots_in_epoch, new) else now + 2 if self._leads(start + self.slots_in_epoch, r.identity_pubkey) else None
+                except Exception as e:
+                    logger.info(f"  🔎 leaders: {str(e)[:120]}")
+                self.api_cache.set("identity_next", key, known)
+            r.identity_next["from_epoch"] = known["from"]
+
     def _accounts(self, addresses, size=100):
         """v3.22: {address: (owner, data)} of the accounts that exist. size: how many at a time, public nodes give only ten."""
         out = {}
@@ -2753,7 +2850,7 @@ class SolanaNetworkAnalyzer:
             pk = entry.get("identityPubkey"); info = entry.get("info",{})
             if pk and info:
                 for rec in self.records:
-                    if rec.identity_pubkey == pk:
+                    if rec.identity_pubkey == pk or (rec.identity_next or {}).get("identity") == pk:
                         # v6.3: use defensive 'if not X' for all fields to
                         # avoid overwriting with None when a later source
                         # would have provided a real value, and to be
@@ -4655,7 +4752,7 @@ class SolanaNetworkAnalyzer:
 
         validators = [r for r in self.records if r.is_validator]
         total = sum((r.stake_percentage or 0) for r in validators)
-        in_gossip = sum((r.stake_percentage or 0) for r in validators if r.ip_address)
+        in_gossip = sum((r.stake_percentage or 0) for r in validators if r.ip_address and r.seen_epoch is None)
         delinquent = sum((r.stake_percentage or 0) for r in validators if r.delinquent)
         stake_in_gossip = round(in_gossip * 100.0 / total, 2) if total else None
         delinquent_pct = round(delinquent * 100.0 / total, 2) if total else None
@@ -6313,7 +6410,7 @@ class SolanaNetworkAnalyzer:
         d = {
             "identity_pubkey": rec.identity_pubkey,
             "role": rec.role,
-            "ip_address": rec.ip_address,
+            "ip_address": rec.ip_address if rec.seen_epoch is None else None,
             "name": rec.name,
             "gossip_port": rec.gossip_port,
             "tpu_port": rec.tpu_port,
@@ -6353,6 +6450,8 @@ class SolanaNetworkAnalyzer:
                 d["geolocation"]["cloud_region"] = geo.sources["_region"]
             if rec.is_validator and rec.vote_account in self.since:
                 d["geolocation"]["since"], d["geolocation"]["since_exact"] = self.since[rec.vote_account]     # v3.26
+            if rec.seen_epoch is not None:
+                d["geolocation"]["as_of_epoch"] = rec.seen_epoch          # v3.36
         else:
             d["geolocation"] = None
 
@@ -6360,6 +6459,7 @@ class SolanaNetworkAnalyzer:
         if rec.is_validator:
             d.update({
                 "vote_account": rec.vote_account,
+                "identity_next": rec.identity_next,                      # v3.36
                 "commission": rec.commission,
                 "epoch_credits": rec.epoch_credits,
                 "activated_stake_lamports": rec.activated_stake_lamports,

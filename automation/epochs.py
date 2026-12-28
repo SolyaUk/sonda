@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-epochs.py - how a cluster has changed from epoch to epoch (v1.10, 2026-12-25)
+epochs.py - how a cluster has changed from epoch to epoch (v1.11, 2026-12-28)
 
 Reads timeseries.db (epoch_snapshots: one picture of all validators at the start of
 every epoch, since April 2026; ip_changes, node_changes) and writes for one cluster
@@ -33,6 +33,12 @@ What counts as a move:
     last word of the databases about this server;
   * at least SETTLED epochs in the new place and in the old one. A validator that is back
     within AWAY epochs was not moved but switched to its spare server.
+
+Not in gossip: a validator that votes at the start of an epoch while nobody in gossip has its identity keeps the
+place and the client of the last epoch in which it was there, for LAST_SEEN epochs. Mostly the identity is being
+changed, see identities.py: from April to December 2026 the validator was back in the same place 34 times out of
+36, and the other two had moved with the new identity. lines.last_known_stake_pct says how much of the stake has
+such a place.
 
 Shared fate (trends.json): the share of stake at the provider or in the country of a
 validator, everything that would go dark together with it, as an average over stake.
@@ -127,6 +133,7 @@ logger = logging.getLogger("epochs")
 FORMAT = 1
 SETTLED = 2            # epochs in a place before it counts
 AWAY = 2               # a stay that short between two stays in the same place is a switch to a spare server
+LAST_SEEN = 10         # epochs: so long a validator that votes and is not in gossip keeps its last known place; the longest time was four
 # a country, provider, city or client gets its own line when it ever had this much; every continent has one
 MIN_STAKE_PCT, MIN_VALIDATORS = 0.5, 3
 # clients before 2026-09-15 (v3.12) had other names, those before 2026-05-31 came from Trillium
@@ -225,6 +232,8 @@ def proven(names, analyzer, scripts, watched):
 class Cluster:
     """All recorded epochs of the current chain of one cluster."""
 
+    carried = ()                              # the years before our own record do not have it
+
     def __init__(self, conn, cluster, names, places=None, before=None):
         """places: proven() above; before: {vote: [[first epoch, last epoch, address], ...]} for the time when we did not write addresses down."""
         self.cluster = cluster
@@ -237,8 +246,10 @@ class Cluster:
             self.epochs.append(epoch); self.dates.append(ts); self.snaps.append(json.loads(raw))
         log, now, first = address_log(conn, cluster)
         self.rows = []                        # per epoch: {vote: Row}, stake in % of all
+        self.seen = {}                        # {vote: (epoch, Row, what was recorded)}, the last time in gossip
+        self.carried = []                     # per epoch: who has the place of an epoch before, because it was not in gossip
         for epoch, ts, snap in zip(self.epochs, self.dates, self.snaps):
-            rows = {}
+            rows, carried = {}, set()
             for v in snap["validator_locations"]:
                 place = names.place(v)
                 ip = (v.get("ip") or address_at(log, now, first, v["id"], ts)
@@ -246,9 +257,19 @@ class Cluster:
                 if ip and v.get("measured"):
                     places.add(ip, *place[1:])
                 if v["vote"] and (v["vote"] not in rows or rows[v["vote"]].place is None):
-                    rows[v["vote"]] = Row(v["id"], ip, place, v["stake_pct"] or 0, client_name(v["client"], ts), bool(v.get("delinquent")),
-                                          v.get("commission"), v.get("mev_commission"))
+                    row = Row(v["id"], ip, place, v["stake_pct"] or 0, client_name(v["client"], ts), bool(v.get("delinquent")),
+                              v.get("commission"), v.get("mev_commission"))
+                    hidden, last = v.get("role") == "validator-hidden", self.seen.get(v["vote"])
+                    if hidden and last and epoch - last[0] <= LAST_SEEN and (not place or not ip):
+                        row = row._replace(ip=last[1].ip, place=last[1].place, client=last[1].client)
+                        v.update({k: last[2].get(k) for k in ("client", "version", "feature_set")})          # for release_history.py
+                    if hidden and row.place:
+                        carried.add(v["vote"])
+                    elif place:
+                        self.seen[v["vote"]] = epoch, row, v
+                    rows[v["vote"]] = row
             self.rows.append(rows)
+            self.carried.append(carried)
         servers = defaultdict(list)           # (validator, address): positions of the epochs; without an address every epoch for itself
         for i, rows in enumerate(self.rows):
             for vote, r in rows.items():
@@ -345,7 +366,7 @@ class Cluster:
     def trends(self, calc, spots=None):
         by = {k: {"stake": [], "validators": []} for k in ("continent", "country", "provider", "city", "client")}
         line = defaultdict(list)
-        for snap, rows, homes in zip(self.snaps, self.rows, self.homes):
+        for snap, rows, homes, carried in zip(self.snaps, self.rows, self.homes, self.carried or [()] * len(self.rows)):
             stake, count = {k: Counter() for k in by}, {k: Counter() for k in by}
             for vote, r in rows.items():
                 pct, keys, place = r.stake, {"client": r.client}, homes.get(vote)
@@ -368,6 +389,7 @@ class Cluster:
             line["stake_sol"].append(round((get("stake", "total_active_lamports") or 0) / 1e9) or None)
             line["delinquent_stake_pct"].append(get("stake", "delinquent_stake_percent"))
             line["located_stake_pct"].append(round(located, 2))
+            line["last_known_stake_pct"].append(round(sum(rows[vote].stake for vote in carried), 2))
             for part, name in (("doublezero", "dz"), ("bam", "bam"), ("rakurai", "rakurai")):
                 line[f"{name}_stake_pct"].append(get(part, "stake_percent"))
                 line[f"{name}_validators"].append(get(part, "validators"))
@@ -445,7 +467,9 @@ class Uptime:
         self.changes = defaultdict(lambda: ([], []))          # identity -> ([time], [delinquent since then])
         for identity, t, new in conn.execute("SELECT identity, ts, new_value FROM node_changes WHERE cluster=? AND field='delinquent' ORDER BY ts", (name,)):
             self.changes[identity][0].append(stamp(t)); self.changes[identity][1].append(str(new).lower() == "true")
-        self.born = {i: stamp(t) for i, t in conn.execute("SELECT identity, MIN(ts) FROM new_entities WHERE cluster=? GROUP BY identity", (name,))}
+        self.born = defaultdict(list)         # identity -> [time], whenever it came, for the first time or again
+        for i, t in conn.execute("SELECT identity, ts FROM new_entities WHERE cluster=? ORDER BY ts", (name,)):
+            self.born[i].append(stamp(t))
         cycles = [stamp(t) for (t,) in conn.execute("SELECT ts FROM cluster_metrics WHERE cluster=? ORDER BY ts", (name,))]
         self.first, self.now = (cycles[0], cycles[-1]) if cycles else (0, 0)
         # changes older than this were deleted in summer 2026, so nothing can be said about the time before
@@ -491,7 +515,8 @@ class Uptime:
             a = max(start, self.first)
             if not here or not there or not here.stake or a >= end:
                 continue
-            cut = end if here.identity == there.identity else min(max(self.born.get(there.identity, end), a), end)
+            came = self.born.get(there.identity) or [end]
+            cut = end if here.identity == there.identity else next((t for t in reversed(came) if a < t < end), min(max(came[0], a), end))
             seen.append((a, end))
             off += self.spans(here.identity, a, cut, here.delinquent if a == start else self.state(here.identity, a, here.delinquent))
             if cut < end:                     # the account got another identity in this epoch
@@ -909,6 +934,13 @@ def here_since(cluster, moves, before=None):
     return out
 
 
+def last_seen(cluster):
+    """{vote: [identity, address, client, version, epoch]} of the current set: under which identity and where its server was in gossip for the last
+    time, for identities.py and the analyzer; not published. The client is written as the analyzer names it."""
+    return {vote: [v["id"], row.ip, v.get("client"), v.get("version"), epoch] for vote, (epoch, row, v) in cluster.seen.items()
+            if vote in cluster.rows[-1] and cluster.epochs[-1] - epoch <= LAST_SEEN}
+
+
 def on_map(places, spots):
     for p in places:
         p["lat"], p["lon"] = spots.get((p["country_code"], p["city"])) or (None, None)
@@ -922,13 +954,14 @@ def rates(cluster):
 
 
 def software(cluster):
-    """Which client every validator ran, and with which identity, for source_watch.py; not published. {"names": [...], "stays": {vote:
-    [[first epoch, last epoch, number], ...]}, "identities": {vote: [[first epoch, last epoch, identity], ...]}}"""
+    """Which client every validator ran, and under which identity, for source_watch.py; not published. {"names": [...], "stays": {vote:
+    [[first epoch, last epoch, number], ...]}, "identities": {vote: [[first epoch, last epoch, identity], ...]}}. Who is not in gossip still
+    runs under the identity of before, whatever the vote account says."""
     names, stays, who = {}, {}, {}
-    for epoch, rows in zip(cluster.epochs, cluster.rows):
+    for epoch, rows, carried in zip(cluster.epochs, cluster.rows, cluster.carried):
         for vote, row in rows.items():
             mine = who.setdefault(vote, [])
-            if mine and mine[-1][2] == row.identity:
+            if mine and (mine[-1][2] == row.identity or vote in carried):
                 mine[-1][1] = epoch
             else:
                 mine.append([epoch, epoch, row.identity])
@@ -1043,6 +1076,7 @@ def main():
     trends, moves = cluster.trends(analyzer, spots), cluster.moves()
     save(out / "since.json", {"meta": cluster.meta(),             # for the analyzer, geolocation.since; not published
                               "validators": here_since(cluster, moves, past("stays") if args.cluster == "mainnet-beta" else None)})
+    save(out / "last_seen.json", {"meta": cluster.meta(), "validators": last_seen(cluster)})
     on_map(moves["places"], spots)
     chain = {}
     if args.cluster == "mainnet-beta":

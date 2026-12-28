@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tip_watch.py - who takes tips and has no account for them in this epoch (v1.0, 2026-12-27)
+tip_watch.py - who takes tips and has no account for them in this epoch (v1.1, 2026-12-28)
 
 A validator that takes tips opens an account for them in every epoch, with its first block (TipDistributionAccount of
 the tip distribution program of Jito; the address follows from the vote account and the epoch). When that does not
@@ -30,6 +30,7 @@ from pathlib import Path
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "analyzer"))
+import identities
 from validator_age import b58decode, b58encode, find_program_address
 from vote_watch import Watch
 
@@ -78,9 +79,11 @@ class TipWatch(Watch):
         waiting = [v for v in who if v in self.had and v not in self.has]
         self.has |= self.opened(waiting, epoch)
         made = self.rpc("getBlockProduction", [{"commitment": "confirmed"}])["value"]["byIdentity"]
-        now, missing = int(time.time()), {}
+        now, missing, mine = int(time.time()), {}, {v: {node} for v, node in who.items()}
+        for i, v in identities.leaders(self.data_dir, CLUSTER, {node: v for v, node in who.items()}).items():
+            mine[v].add(i)                                                       # while the identity changes the blocks still come from the old one
         for v in waiting:
-            blocks = (made.get(who[v]) or (0, 0))[1]
+            blocks = sum((made.get(i) or (0, 0))[1] for i in mine[v])
             if v not in self.has and blocks >= BLOCKS:
                 missing[v] = [blocks, self.missing[v][1] if v in self.missing else now]
         self.missing = missing

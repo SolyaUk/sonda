@@ -676,7 +676,7 @@ class NetworkEvents:
             if cluster == MAINNET:
                 ask("places", lambda: places(own("places"), ts, {r["vote_account"]: (bool(r.get("delinquent")), home(r), r.get("stake_percentage") or 0, r.get("version")) for r in validators}))
                 ask("leaving", lambda: leaving(own("leaving"), ts, {r["identity_pubkey"]: (home(r)[0], r.get("stake_percentage") or 0, r.get("ip_address"))
-                                                                   for r in validators if home(r) and r.get("identity_pubkey") and not r.get("delinquent")}, self.operators()))
+                                                                   for r in validators if home(r) and r.get("ip_address") and not r.get("delinquent")}, self.operators()))       # not in gossip: a place of before
                 rate, done = (metrics.get("cluster_health") or {}).get("average_stake_weighted_skip_rate"), snapshot.get("epoch_completed_percent")
                 if rate is not None and done is not None:
                     ask("skipped", lambda: skipped(own("skipped"), ts, snapshot.get("epoch"), done, rate))

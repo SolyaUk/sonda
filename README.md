@@ -123,6 +123,14 @@ What a location rests on is in `geolocation.basis`: `ping`, `neighbours`, `route
 
 `geolocation.since` is the day on which a validator came to the place where it is now, on mainnet back to May 2024. A new address at the same provider in the same city does not count as a move. `since_exact: false` means that it was there already when the record began.
 
+### When a validator changes its identity
+
+The identity is the key of the server. An operator can change it, and the vote account stays. The new one is written into the vote account first. Who leads in an epoch is fixed when the one before it begins, so for one or two epochs the network still wants the blocks from the old identity, and the server goes on under that one. All this time the vote account names an identity that nobody in gossip has: in 14 of the 32 changes between 7 November and 26 December 2026 an epoch began like this. SONDA then looks for the server under the identity of before, and so finds its place, its software and its blocks. `identity_next` of the validator says which identity comes and from which epoch on it leads.
+
+Who votes and is out of gossip for another reason keeps the last known place for ten epochs, and `geolocation.as_of_epoch` says of when it is. From April to December 2026 the validator was back in the same place 34 times out of 36, and the other two had moved.
+
+The method: [`automation/identities.py`](automation/identities.py).
+
 ### Decentralization Metrics
 
 | Metric | Dimensions | What it reveals |
@@ -526,6 +534,7 @@ sonda/
 │   ├── block_income.py             What a leader slot brings, by place and by software
 │   ├── earnings.py                 Does a validator pay for its admission ticket, and out of what
 │   ├── income.py                   The same epoch by epoch, source by source, with the subsidy of Jito
+│   ├── identities.py               A validator that changes its identity is still the same validator
 │   ├── pool_fees.py                What the stake pools charge a validator for their stake
 │   ├── doublezero_pay.py           What DoubleZero pays for the blocks of a validator, and whose money waits for an address
 │   ├── survival.py                 Who is still there after 90, 180 and 365 days, by stake and by place

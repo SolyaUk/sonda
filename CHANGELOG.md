@@ -2,6 +2,18 @@
 
 What has changed for those who use SONDA, the newest first. File names are paths below `https://data.sonda.network/`, and [docs/DATA.md](docs/DATA.md) says what is in them. The number in brackets is the version of the analyzer, `analyzer_version` in every snapshot. The site has a [history of its own](https://github.com/SolyaUk/sonda-network/commits/main).
 
+## 28 December 2026 (3.36.0)
+
+New:
+
+- `identity_next` of a validator: the identity that its vote account names already while the server still runs under the old one, and the first epoch in which the network wants its blocks. `identity_pubkey` is now always the identity under which the server runs
+- `geolocation.as_of_epoch`: the validator votes and is not in gossip right now, and this is where it was in that epoch. `lines.last_known_stake_pct` in `trends.json`: how much of the stake was in such a place when an epoch began
+
+Fixed:
+
+- **A validator that is changing its identity keeps its place.** For one or two epochs the vote account names an identity that nobody in gossip has yet, and in that time SONDA knew neither the place nor the client nor the blocks of such a validator. On 28 December one with 2% of the stake was in that state, and so the share of Frankfurt fell from 35.8% to 34.4% and that of the clients with the code of Firedancer by two points, although nothing had moved. The epochs of the past are corrected as well, 35 of them: in two of these one provider had no stake at all, and now it has 3.0%
+- An outage during a change of the identity was not always counted
+
 ## 28 December 2026 (3.35.0)
 
 New:
