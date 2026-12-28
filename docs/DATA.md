@@ -197,7 +197,7 @@ Many validators have a second server. Their identity goes over to it when the fi
 ```json
 "second_server": {
   "kind": "spare",                   // spare: it went there twice or more and came back; by_turns: it stays long at one, then long at the other, there is no first one;
-                                     // maybe: it was there once, or for the last time three months ago and nobody waits there now
+                                     // maybe: it was there once, or for the last time more than a month ago and no node waits there now
   "times": 17, "last": 1797973016,   // how often it was there in the last seven months, and until when for the last time (Unix time)
   "second": { "provider": "...", "country_code": "DE", "city": "Frankfurt am Main", "basis": "ping" },       // null = the place is not known; basis as in geolocation
   "main": { "provider": "...", "country_code": "HK", "city": "Hong Kong", "basis": "ping" },                 // where it stayed for three days or longer for the last time
@@ -212,11 +212,11 @@ It is null when SONDA has not seen the validator at a second server since 25 May
 
 ```json
 "if_it_goes_dark": {
-  "providers": [{ "provider": "TeraSwitch", "validators": 95, "stake_pct": 31.2, "elsewhere": 36, "elsewhere_pct": 9.7 }],     // elsewhere: of these, who has a second server at another provider
-  "countries": [{ "country_code": "DE", "validators": 199, "stake_pct": 36.0, "elsewhere": 75, "elsewhere_pct": 13.8 }] }       // or in another country; percent of all stake
+  "providers": [{ "provider": "TeraSwitch", "validators": 100, "stake_pct": 31.4, "elsewhere": 30, "elsewhere_pct": 10.7 }],    // elsewhere: for how many of these a node waits at another provider right now
+  "countries": [{ "country_code": "DE", "validators": 177, "stake_pct": 36.5, "elsewhere": 42, "elsewhere_pct": 10.5 }] }       // or in another country; percent of all stake
 ```
 
-That is what we know of, and somebody has to move the identity. For questions about several places at once `cards.json` has `other_server` for every validator, `[provider, country code, city]` of the server on which it does not run now.
+That is what we see, and somebody has to move the identity. A second server where no node is in gossip does not count, because some were left behind. For questions about several places at once `cards.json` has `other_server`, `[provider, country code, city]` of the server where a node of this validator waits, or null.
 
 What is about to be switched on is in `metrics.upgrades`, on every cluster, and what a validator is missing in `upgrades` of its record:
 

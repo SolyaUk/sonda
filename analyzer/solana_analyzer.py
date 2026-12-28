@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
 """
-Solana Network Decentralization Analyzer v3.38
+Solana Network Decentralization Analyzer v3.39
 ==============================================
+Changes in v3.39.0 (2026-12-28):
+- A second server has to be alive: kind is "maybe" after a month without a visit
+  while no node waits there. if_it_goes_dark in metrics.second_servers and
+  other_server in cards.json count it only while a node waits there. One that was
+  left behind, as those at Latitude.sh after its break-in, is no place to go to.
+
 Changes in v3.38.0 (2026-12-28):
 - metrics.second_servers.if_it_goes_dark: of the stake at every large provider,
   and in every large country, how much has a second server somewhere else.
@@ -653,7 +659,7 @@ DZ_LIST_TIMEOUT = 25
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.38.0"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.39.0"   # published in every snapshot; raise it with every change of the data
 
 # v3.29: the price of a SOL in US dollars, an account that Pyth keeps on mainnet (https://docs.pyth.network/price-feeds)
 PRICE_ACCOUNT = "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE"

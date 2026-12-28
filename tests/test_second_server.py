@@ -67,7 +67,7 @@ def test_one_visit_somewhere_else_does_not_change_the_spare_server():
     before = [(HOME, 60 * DAY), (SPARE, HOUR), (HOME, 9 * DAY), (SPARE, HOUR), (HOME, 9 * DAY)]
     assert two.judge(rows(*before, (NEW, HOUR), (HOME, 4 * DAY)))["second"] == SPARE
     assert two.judge(rows(*before, (NEW, HOUR), (HOME, 4 * DAY), (NEW, HOUR), (HOME, 4 * DAY)))["second"] == NEW
-    assert two.judge(rows(*before, (HOME, 70 * DAY), (NEW, HOUR), (HOME, 4 * DAY)))["second"] == NEW      # and the old one was long ago
+    assert two.judge(rows(*before, (HOME, 20 * DAY), (NEW, HOUR), (HOME, 4 * DAY)))["second"] == NEW      # and the old one was a month ago
 
 
 def test_two_servers_that_take_turns():
@@ -123,8 +123,11 @@ def test_maybe_and_sure():
     once = {**X, "kind": "maybe", "times": 1}
     row = two.follow(once, two.follow(once, two.follow(once, None, HOME, 50 * DAY), SPARE, 50 * DAY + 60), SPARE, 50 * DAY + 600)
     assert two.told(once, row, True, 50 * DAY + 600)[0] == "spare"                                       # the second time
-    row = two.follow(X, None, HOME, 100 * DAY)
-    assert two.told(X, row, False, 100 * DAY)[0] == "maybe" and two.told(X, row, True, 100 * DAY)[0] == "spare"      # not used for long: is it still there?
+    for x in (X, {**X, "kind": "by_turns"}):
+        assert two.told(x, two.follow(x, None, HOME, 30 * DAY), False, 30 * DAY)[0] == x["kind"]
+        row = two.follow(x, None, HOME, 31 * DAY)
+        assert two.told(x, row, False, 31 * DAY)[0] == "maybe" and two.told(x, row, True, 31 * DAY)[0] == x["kind"]      # not used for a month: is it still there?
+        assert two.told(x, two.follow(x, row, SPARE, 99 * DAY), False, 99 * DAY)[0] == x["kind"]                         # it runs there right now
 
 
 # --- what is published
@@ -141,8 +144,9 @@ def test_what_the_two_servers_share():
 
 def test_what_could_go_somewhere_else():
     a, b, c = place("A", "DE", "Frankfurt am Main"), place("B", "DE", "Berlin"), place("B", "NL", "Amsterdam")
-    x = {"kind": "spare", "main": a, "second": c, "runs_on": "main"}
+    x = {"kind": "spare", "main": a, "second": c, "runs_on": "main", "waits": {"in_gossip": True, "version": "4.5.2"}}
     assert two.other(x) == c and two.other({**x, "runs_on": "second"}) == a and two.other({**x, "kind": "maybe"}) is None and two.other(None) is None
+    assert two.other({**x, "waits": {"in_gossip": False, "version": None}}) is None                    # left behind, or off: nothing can go there now
     # a stays with one server, two have the other one in another network of the same country, the last one in another country
     found = two.if_dark([(a, 20.0, None), (a, 5.0, b), (a, 0.5, b), (a, 4.5, c), (b, 0.4, a), (c, 0.3, None), (None, 7.0, None)])
     assert found["providers"] == [{"provider": "A", "validators": 4, "stake_pct": 30.0, "elsewhere": 3, "elsewhere_pct": 10.0}]                       # B has less than 1%

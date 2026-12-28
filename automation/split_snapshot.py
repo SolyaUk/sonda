@@ -64,7 +64,7 @@ def cards(validators, meta):
     commission_next_pct, commission_from_epoch: a commission that has been announced and the first epoch whose rewards pay it.
     net_sol: what an epoch brings to the operator less the admission ticket. lat, lon: the middle of the city; basis: what
     proves the place, as in geolocation. client, version: client_type and version of the validator. other_server: [provider, country code, city]
-    of the server on which it does not run now, null when none is known."""
+    of the server where a node of this validator waits right now, null when none is seen."""
     other = with_analyzer("second_server").other
     rows = []
     for r in validators:

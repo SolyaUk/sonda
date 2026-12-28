@@ -1,5 +1,5 @@
 """
-second_server.py - which server of a validator is the first one, and which is the second (v1.1, 2026-12-28)
+second_server.py - which server of a validator is the first one, and which is the second (v1.2, 2026-12-28)
 
 Many operators have two servers. The node without the stake waits on one of them, and when the other has to be updated, or fails, the identity
 goes over to it. Nobody writes down who has a second one or where it stands. But everybody sees where the identity is, and SONDA has looked once
@@ -8,16 +8,17 @@ a minute since 25 May 2026.
   long       three days and longer at an address
   a visit    shorter than two days. Less than five minutes do not count: two servers that show the same identity by mistake look like that
   main       where it was long for the last time
-  spare      it goes there for a visit and comes back, twice or more; "maybe" with one visit, or when the last one was more than three months
-             ago and nobody waits there now
+  spare      it goes there for a visit and comes back, twice or more
   by_turns   it stays long at one, then long at the other and then at the first again, at least twice: there is no first one
+  maybe      it was there once, or was not there for a month and no node waits there now. Of 402 changes after such a month only 78 went to that
+             server, 82 to another known one and 242 to a new one; of 5,263 changes by validators that had used theirs within a month 87% did
 
-Mainnet on 24 December 2026, 690 validators: 421 went to a spare server twice or more, 80 take turns between two, 62 were at another address once,
-and 127 were never seen anywhere else. That does not say that these have none: it may stand there and nobody has needed it.
+Mainnet on 24 December 2026, 690 validators: 388 have a spare server, 75 take turns between two, 100 are "maybe", and 127 were never seen anywhere
+else. That does not say that these have none: it may stand there and nobody has needed it.
 
 How right it is: with what was known on the first of September, October, November and December, the next change of the address was to a server
-that this rule had named in 79 to 87 of 100 cases, in 3 to 11 to another known one, and in the rest to a new one, nine times in ten for a visit
-too. By network and country it was right in 84 to 91.
+that this rule had named in 81 to 90 of 100 cases, in 3 to 10 to another known one, and in the rest to a new one, nine times in ten for a visit
+too. By network and country it was right in 86 to 95.
 
 epochs.py writes second_server.json at the start of every epoch. It has addresses and is not published. In between the analyzer goes on counting,
 follow(), and says in which place the second server stands, since when the validator runs where it runs, and whether a node waits at the other one.
@@ -32,8 +33,7 @@ LONG_S = 3 * DAY_S
 VISIT_S = 2 * DAY_S
 TURNS_S = 120 * DAY_S              # who takes turns has done it in this time
 SEEN_S = 210 * DAY_S               # a visit longer ago says nothing about today
-LATELY_S = 60 * DAY_S              # a spare server that was used in this time is still the spare server after one visit somewhere else
-IDLE_S = 90 * DAY_S                # not used for so long, and no node there: maybe it is not there any more
+LATELY_S = 30 * DAY_S              # not used for so long, and no node there: the next time it is another one in four of five cases
 
 
 def stays(events, start, end):
@@ -107,7 +107,7 @@ def told(x, row, up, now):
     at, since, more, last = row
     there = at == x["second"]
     times = x["times"] + more + (there and since > x["since"] and now - since >= LEAST_S)
-    idle = x["kind"] == "spare" and not there and not up and now - last > IDLE_S
+    idle = not there and not up and now - last > LATELY_S
     return "spare" if x["kind"] == "maybe" and times > 1 else "maybe" if idle else x["kind"], times, last
 
 
@@ -143,9 +143,10 @@ def apart(main, second):
 
 
 def other(x):
-    """The place of the server on which a validator does not run now, None when it is not known or we are not sure that there is one.
-    x: record.second_server"""
-    if not x or x["kind"] == "maybe":
+    """The place of the server on which a validator does not run now and where a node waits. None when no node is seen there: a server that was left
+    behind is no help, and three validators that had been at Latitude.sh until the break-in of 7 December 2026 looked as if they could go back.
+    Also None when the place is not known, or we are not sure that there is a second server. x: record.second_server"""
+    if not x or x["kind"] == "maybe" or not x["waits"]["in_gossip"]:
         return None
     return x["main"] if x["runs_on"] == "second" else x["second"]
 
@@ -153,7 +154,8 @@ def other(x):
 def if_dark(everybody):
     """What could go somewhere else when a provider, or a country, goes dark: {"providers": [...], "countries": [...]}, those with a hundredth of the
     stake or more. everybody: [(place now, % of the stake, other()), ...] of all validators that vote. elsewhere_pct: how much of all stake runs
-    there and has a second server that is not there. Somebody has to move the identity, so this is the most that would come back, as far as we know"""
+    there while a node of its own waits at a server that is not there. Somebody has to move the identity, so this is the most that would come back
+    at once, as far as we see"""
     out = {}
     for name, key in (("providers", "provider"), ("countries", "country_code")):
         found = defaultdict(lambda: [0, 0.0, 0, 0.0])

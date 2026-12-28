@@ -2,6 +2,13 @@
 
 What has changed for those who use SONDA, the newest first. File names are paths below `https://data.sonda.network/`, and [docs/DATA.md](docs/DATA.md) says what is in them. The number in brackets is the version of the analyzer, `analyzer_version` in every snapshot. The site has a [history of its own](https://github.com/SolyaUk/sonda-network/commits/main).
 
+## 28 December 2026 (3.39.0)
+
+Changed:
+
+- **A second server has to be alive.** `kind` in `second_server` is `maybe` when the validator was not there for a month and no node waits there now, before it took three months. Of 402 changes after such a month only 78 went to that server. By this rule 463 of the 690 validators of 24 December have a second one
+- `if_it_goes_dark` in `metrics.second_servers` and `other_server` in `cards.json` count a second server only while a node waits there. One that was left behind is no place to go to: some validators had theirs at Latitude.sh until the break-in of 7 December and have not been there since
+
 ## 28 December 2026 (3.38.0)
 
 New:

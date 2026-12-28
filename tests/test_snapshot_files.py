@@ -52,9 +52,11 @@ def test_where_it_stands():
 
 def test_the_other_server():
     main, second = ({"provider": p, "country_code": c, "city": t, "basis": "ping"} for p, c, t in (("One", "DE", "Berlin"), ("Two", "NL", "Amsterdam")))
-    table = split_snapshot.cards([record("a", 5, second_server={"kind": "spare", "main": main, "second": second, "runs_on": "main"}), record("b", 4, second_server=None),
-                                  record("c", 3, second_server={"kind": "by_turns", "main": main, "second": second, "runs_on": "second"}), record("d", 2, second_server={"kind": "spare", "main": main, "second": None, "runs_on": "main"})], {})
-    assert [dict(zip(table["fields"], row))["other_server"] for row in table["rows"]] == [["Two", "NL", "Amsterdam"], None, ["One", "DE", "Berlin"], None]
+    def servers(kind, on, second=second, node=True):
+        return {"kind": kind, "main": main, "second": second, "runs_on": on, "waits": {"in_gossip": node, "version": None}}
+    table = split_snapshot.cards([record("a", 5, second_server=servers("spare", "main")), record("b", 4, second_server=None), record("c", 3, second_server=servers("by_turns", "second")),
+                                  record("d", 2, second_server=servers("spare", "main", None)), record("e", 1, second_server=servers("spare", "main", node=False))], {})
+    assert [dict(zip(table["fields"], row))["other_server"] for row in table["rows"]] == [["Two", "NL", "Amsterdam"], None, ["One", "DE", "Berlin"], None, None]
 
 
 def test_between_which_networks_servers_do_not_hear_each_other():
