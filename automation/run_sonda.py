@@ -61,6 +61,7 @@ from pathlib import Path
 import yaml
 
 import heartbeat
+import steward_rules
 
 # Module logger — formatters are set in main() based on config
 logger = logging.getLogger("run_sonda")
@@ -724,10 +725,11 @@ class Maintenance:
 
         # v6.9.3: performance pool ranks and on-chain pool stake into
         # sonda_data/pools_cache.json (pools_fetch.py), every POOLS_INTERVAL,
-        # first run right after start. The mainnet analyzer reads the file
-        # on every cycle; a failed run only leaves the previous cache.
-        if time.time() - float(self.state.get("last_pools_ts") or 0) >= POOLS_INTERVAL:
-            self.state["last_pools_ts"] = time.time()
+        # and at once after an update that gave steward_rules.py something new
+        # to say. The mainnet analyzer reads the file on every cycle; a failed
+        # run only leaves the previous cache.
+        if time.time() - float(self.state.get("last_pools_ts") or 0) >= POOLS_INTERVAL or self.state.get("pools_say") != steward_rules.SAYS:
+            self.state.update(last_pools_ts=time.time(), pools_say=steward_rules.SAYS)
             self._save_state()
             try:
                 paths = self.config.get("paths") or {}
