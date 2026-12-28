@@ -502,6 +502,14 @@ def of_the_way(r, names, homes, between=None):
     return out
 
 
+def of_before(former, total):
+    """What an operator who has changed the identity has to know about money that waits for one of before. former: {identity: amount}, total: of all"""
+    if not former:
+        return ""
+    whole, keys = "It" if sum(former.values()) > 0.99 * total else "A part of it", " and ".join(f"{i[:8]}..." for i in former)
+    return f". {whole} waits for the " + (f"identities that the validator had before, {keys}, so their keys are needed" if len(former) > 1 else f"identity that the validator had before, {keys}, so the key of that one is needed")
+
+
 def of_subsidy(s):
     """{"bam": text}: a part of the subsidy of Jito for BAM that has not been claimed and soon cannot be claimed any more. s: record.bam_subsidy"""
     soon = [x for x in s["unclaimed"] if x[2] <= s["claim_until_epoch"]]
@@ -510,7 +518,8 @@ def of_subsidy(s):
     more = len(s["unclaimed"]) - len(soon)
     day = f", {in_words(s['claim_until'])} about {s['claim_until'][11:16]} UTC" if s.get("claim_until") else ""
     return {"bam": f"{sum(x[1] for x in soon):.2f} JitoSOL of the subsidy for BAM, from epoch {soon[0][0]}, can be claimed until epoch {s['claim_until_epoch']} ends{day}. After that it goes back to Jito"
-                   + (f". {s['unclaimed_jitosol'] - sum(x[1] for x in soon):.2f} JitoSOL more, from {more} later epoch{'s' * (more != 1)}, can be claimed as well" if more else "")}
+                   + (f". {s['unclaimed_jitosol'] - sum(x[1] for x in soon):.2f} JitoSOL more, from {more} later epoch{'s' * (more != 1)}, can be claimed as well" if more else "")
+                   + of_before(s.get("former"), s["unclaimed_jitosol"])}
 
 
 def of_tips(t):
@@ -526,11 +535,11 @@ def of_tips(t):
 def of_doublezero(p):
     """{key: text}: money of DoubleZero that waits for an address, and blocks that do not arrive there. p: record.doublezero_pay"""
     out, name = {}, lambda m: f"{datetime.strptime(m, '%Y-%m'):%B}"
-    if not p["address"] and p["waits_usdc"] >= 1:
+    if p["waits_usdc"] >= 1:
         first, last = p["waits"][0][0], p["waits"][-1][0]
         span = (f"{name(first)}{'' if first[:4] == last[:4] else ' ' + first[:4]} to " if first != last else "") + f"{name(last)} {last[:4]}"
         out[f"doublezero {last}"] = (f"DoubleZero has {p['waits_usdc']:.2f} USDC for its blocks of {span} and cannot pay them out, because nobody has said where to. "
-                                     "One command does that: doublezero-solana feeds publisher-rewards configure. By its code DoubleZero keeps the money for three months")
+                                     "One command does that: doublezero-solana feeds publisher-rewards configure. By its code DoubleZero keeps the money for three months" + of_before(p.get("former"), p["waits_usdc"]))
     if p["silent_epochs"]:
         since = f"since epoch {p['last_epoch']}" if p["last_epoch"] else f"in the last {p['silent_epochs']} epochs"
         out[f"silence {p['last_epoch'] or 0}"] = f"It is set up to send its blocks to DoubleZero, but none of them has arrived there {since}, so it is not paid for them. Every second time that begins with an update of the software"

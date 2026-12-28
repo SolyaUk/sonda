@@ -8,10 +8,12 @@ New:
 
 - `identity_next` of a validator: the identity that its vote account names already while the server still runs under the old one, and the first epoch in which the network wants its blocks. `identity_pubkey` is now always the identity under which the server runs
 - `geolocation.as_of_epoch`: the validator votes and is not in gossip right now, and this is where it was in that epoch. `lines.last_known_stake_pct` in `trends.json`: how much of the stake was in such a place when an epoch began
+- `former` in `bam_subsidy` and `doublezero_pay` of a validator: what waits for an identity that it had before. The line for the operator says so, because it takes the key of that identity
 
 Fixed:
 
 - **A validator that is changing its identity keeps its place.** For one or two epochs the vote account names an identity that nobody in gossip has yet, and in that time SONDA knew neither the place nor the client nor the blocks of such a validator. On 28 December one with 2% of the stake was in that state, and so the share of Frankfurt fell from 35.8% to 34.4% and that of the clients with the code of Firedancer by two points, although nothing had moved. The epochs of the past are corrected as well, 35 of them: in two of these one provider had no stake at all, and now it has 3.0%
+- The income of a validator lost the subsidy of Jito for BAM after a change of its identity, because Jito goes on paying the old one for up to five epochs; the same for what DoubleZero had paid for the blocks of the old identity
 - An outage during a change of the identity was not always counted
 
 ## 28 December 2026 (3.35.0)

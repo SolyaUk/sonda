@@ -1,5 +1,5 @@
 """
-income.py - what every epoch has brought to every validator, source by source (v1.3, 2026-12-28)
+income.py - what every epoch has brought to every validator, source by source (v1.4, 2026-12-28)
 
 earnings.py says whether a validator pays for itself, with one average over ten epochs. This keeps the epochs apart, as far
 back as there are figures, so that an operator sees what has changed and since when:
@@ -22,7 +22,8 @@ server costs.
 
 The blocks: files of source_watch.py, every epoch since 1080 and every fourth one from May 2024 to there. Inflation, stake and
 the commission on MEV: <data_dir>/series/earned.json, written by validator_series.py once an epoch with entries(). The subsidy:
-the open API of Jito, one question per epoch, kept in <data_dir>/income/. A validator has to claim it, and what is not claimed after
+the open API of Jito, one question per epoch, kept in <data_dir>/income/. Jito pays it to the identity, and to the old one for some epochs
+after a change, so every identity that a validator ever had counts (identities.py). A validator has to claim it, and what is not claimed after
 twenty epochs goes back: the last epoch for that stands on the chain, in the account of every epoch (last_claim). Who still has something
 to claim is in <data_dir>/income/waiting.json for the analyzer. Published by source_watch.py:
 
@@ -45,6 +46,7 @@ from pathlib import Path
 import requests
 
 import earnings
+import identities
 import pool_fees
 import steward_rules as chain
 
@@ -197,16 +199,21 @@ class Subsidy:
         return out
 
 
-def waiting(gifts, claims, now):
+def waiting(gifts, claims, now, known):
     """For the analyzer: what every validator got last, and what it still can claim. gifts: by_vote() of amounts(), claims: {epoch: the last
-    epoch for it}, now: the epoch that runs. {vote: {"epoch", "jitosol", "claimed", "waits": [[epoch, JitoSOL, last epoch for it], ...]}}"""
+    epoch for it}, now: the epoch that runs, known: {vote: [[first epoch, last epoch, identity], ...]}. {vote: {"epoch", "jitosol", "claimed",
+    "waits": [[epoch, JitoSOL, last epoch for it], ...], "former": {identity of before: what of it waits for this one}}}"""
     out = {}
     for e in sorted(gifts):
-        for vote, (amount, claimed) in gifts[e].items():
-            row = out.setdefault(vote, {"waits": []})
-            row.update(epoch=e, jitosol=round(amount, 4), claimed=bool(claimed))
-            if not claimed and claims.get(e, 0) >= now:
-                row["waits"].append([e, round(amount, 4), claims[e]])
+        for vote, parts in gifts[e].items():
+            row = out.setdefault(vote, {"waits": [], "former": {}})
+            left = [(amount, who) for amount, claimed, who in parts if not claimed]
+            row.update(epoch=e, jitosol=round(sum(x[0] for x in parts), 4), claimed=not left)
+            if left and claims.get(e, 0) >= now:
+                row["waits"].append([e, round(sum(x[0] for x in left), 4), claims[e]])
+                for amount, who in left:
+                    if who != known[vote][-1][2]:
+                        row["former"][who] = round(row["former"].get(who, 0) + amount, 4)
     return out
 
 
@@ -230,15 +237,15 @@ def blocks(folder, epochs):
             yield epoch, out
 
 
-def by_vote(subsidy, identities):
-    """{epoch: {vote: (SOL, claimed)}}. identities: {vote: [[first epoch, last epoch, identity], ...]}; before the first one it is taken for the same."""
-    out = {}
+def by_vote(subsidy, known):
+    """{epoch: {vote: [(SOL, claimed, identity), ...]}}, mostly one of them. After a change of the identity Jito goes on paying the old one for some
+    epochs, for one or two of them both. known: {vote: [[first epoch, last epoch, identity], ...]}"""
+    out, whose = {}, identities.owners(known)
     for e, rows in subsidy.items():
         out[e] = mine = {}
-        for vote, spans in identities.items():
-            who = next((i for a, b, i in spans if a <= e <= b), spans[0][2] if e < spans[0][0] else spans[-1][2] if e > spans[-1][1] else None)
-            if who in rows:
-                mine[vote] = rows[who]
+        for who, (amount, claimed) in rows.items():
+            if who in whose:
+                mine.setdefault(identities.owner(whose[who], e), []).append((amount, claimed, who))
     return out
 
 
@@ -267,7 +274,7 @@ def build(figures, earned, subsidy, days, price=earnings.PRICE, prices=None, bil
             _, own, rewards, rate, mev = entry.get(vote, {}).get(e) or (e, None, None, None, None)
             voted = rewards is not None
             money = {"commission": rewards * rate / 100 if voted else 0 if alpenglow else None, "fees": fees, "tips": tips * (mev or 0) / 100, **{k: beside.get(k, 0) for k in BESIDE},
-                     "bam": gifts.get(vote, (0, 0))[0] if gifts is not None else None if e >= SUBSIDY_FROM else 0}
+                     "bam": sum(x[0] for x in gifts.get(vote, ())) if gifts is not None else None if e >= SUBSIDY_FROM else 0}
             cost = ticket if voted else None                              # who was admitted and has not voted paid too, but nobody can tell that from here
             net = sum(x or 0 for x in money.values()) - cost if voted else None
             each.append((vote, own if own is not None else stake, slots, skipped, money, cost, net))
@@ -298,8 +305,9 @@ def build(figures, earned, subsidy, days, price=earnings.PRICE, prices=None, bil
     for vote, line in lines.items():
         if line[-1][0] < epochs[-1] - GONE:
             continue
-        waits = [[e, round(subsidy[e][vote][0], 4)] for e in sorted(subsidy) if e > epochs[-1] - CLAIM_EPOCHS and vote in subsidy[e] and not subsidy[e][vote][1]]
-        lost = sum(rows[vote][0] for e, rows in subsidy.items() if e <= epochs[-1] - CLAIM_EPOCHS and vote in rows and not rows[vote][1])
+        left = {e: sum(amount for amount, claimed, _ in rows[vote] if not claimed) for e, rows in subsidy.items() if vote in rows}
+        waits = [[e, round(left[e], 4)] for e in sorted(left) if left[e] and e > epochs[-1] - CLAIM_EPOCHS]
+        lost = sum(x for e, x in left.items() if e <= epochs[-1] - CLAIM_EPOCHS)
         docs[vote] = {"vote": vote, "format": 1, "fields": list(FIELDS), "rows": line, "bam": {"unclaimed": waits, "never_claimed_sol": round(lost, 4)} if any(vote in x for x in subsidy.values()) else None,
                       "pool_fees": by_pool(charged[vote]) if vote in charged else None}
     every = {

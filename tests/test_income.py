@@ -57,7 +57,7 @@ def files(folder):
 
 
 DAYS = {1057: "2026-10-13", 1058: "2026-10-15", LAST_OLD: "2026-10-18", 1064: "2026-10-21", 1065: "2026-10-22", 1066: "2026-10-23"}
-GIFTS = {1064: {"small": (0.3, 1)}, 1065: {"small": (0.31, 0)}, 1066: {"small": (0.32, 0)}}
+GIFTS = {1064: {"small": [(0.3, 1, "s")]}, 1065: {"small": [(0.31, 0, "s")]}, 1066: {"small": [(0.32, 0, "s")]}}
 
 
 @pytest.fixture
@@ -104,9 +104,12 @@ def test_an_epoch_that_the_chain_does_not_have_yet_waits(tmp_path):
     assert every["epochs"] == [1064, 1065]
 
 
-def test_the_identity_of_that_time_counts():
-    found = income.by_vote({1000: {"old": (1, 1), "new": (2, 1)}, 1060: {"new": (3, 0)}, 940: {"old": (4, 1)}}, {"a": [[961, 1010, "old"], [1011, 1066, "new"]]})
-    assert found == {1000: {"a": (1, 1)}, 1060: {"a": (3, 0)}, 940: {"a": (4, 1)}}
+def test_every_identity_counts_and_what_is_left_to_claim(tmp_path):
+    files(tmp_path / "blocks")
+    gifts = {**GIFTS, 1066: {"small": [(0.32, 0, "s"), (0.1, 1, "before"), (0.05, 0, "before")]}}
+    docs, _ = income.build(income.blocks(tmp_path / "blocks", [1064, 1065, 1066]), income.entries(HISTORIES, 1067, FIRST), gifts, DAYS)
+    rows = [dict(zip(docs["small"]["fields"], row)) for row in docs["small"]["rows"]]
+    assert [row["bam_sol"] for row in rows] == [0.3, 0.31, 0.47] and docs["small"]["bam"]["unclaimed"] == [[1065, 0.31], [1066, 0.37]]
 
 
 class Jito:
@@ -158,8 +161,8 @@ def test_until_when_it_can_be_claimed_stands_on_the_chain(tmp_path, monkeypatch)
     subsidy.step(1065, now)
     assert subsidy.claims() == {e: e + 19 for e in range(1046, 1066) if e != 1050}                      # 1050: an account of another program says nothing
     assert subsidy.due(1065, now + 3 * 3600) == [1051, 1049, 1048, 1047]                                # five epochs left or less: asked every two hours
-    gifts = income.by_vote(subsidy.amounts(range(1045, 1066)), {"a": [[1000, 1066, "x"]]})
-    row = income.waiting(gifts, subsidy.claims(), 1067)["a"]
+    known = {"a": [[1000, 1066, "x"]]}
+    row = income.waiting(income.by_vote(subsidy.amounts(range(1045, 1066)), known), subsidy.claims(), 1067, known)["a"]
     assert (row["epoch"], row["jitosol"], row["claimed"], row["waits"][0], len(row["waits"])) == (1065, 2.0, False, [1048, 2.0, 1067], 17)
 
 

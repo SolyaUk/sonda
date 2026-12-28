@@ -63,7 +63,7 @@ def test_what_comes_in():
 
 def test_the_subsidy_of_jito_counts():
     """b lacks 0.5 SOL an epoch for its ticket: with 0.6 in nine epochs of ten it has them."""
-    doc = earnings.build(*network(), price=0.8, subsidy={e: {"b": (0.6, 1)} for e in range(1101, 1110)})
+    doc = earnings.build(*network(), price=0.8, subsidy={e: {"b": [(0.4, 1, "now"), (0.2, 0, "before")]} for e in range(1101, 1110)})
     b = next(dict(zip(doc["fields"], r)) for r in doc["rows"] if r[0] == "b")
     assert (b["bam_sol"], b["net_sol"], b["commission_sol"]) == (0.54, 0.04, 0.3) and doc["covered"] == 3 and doc["covered_by_commission_alone"] == 1
 

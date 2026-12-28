@@ -1740,7 +1740,7 @@ def doublezero_of(row, epoch, set_up):
     if not row["months"] and not row["last"] and not silent:
         return None
     return {"epoch": epoch, "slots": row["slots"], "led": row["led"], "last_epoch": row["last"], "silent_epochs": silent, "address": row["address"], "months": row["months"],
-            "waits": row["waits"], "waits_usdc": round(sum(x for _, x in row["waits"]), 2)}
+            "waits": row["waits"], "waits_usdc": round(sum(x for _, x in row["waits"]), 2), "former": row["former"] or None}
 
 
 def ticket_of(vote, doc):
@@ -4119,11 +4119,11 @@ class SolanaNetworkAnalyzer:
                 return
             rows = []
             for r in self.records:
-                row = doc["rows"].get(r.identity_pubkey) if r.is_validator and r.vote_account else None
+                row = (doc.get("votes") or {}).get(r.vote_account) if r.is_validator and r.vote_account else None
                 r.doublezero_pay = doublezero_of(row, doc["epoch"], bool(r.dz_multicast_publisher)) if row else None
                 if r.doublezero_pay:
                     rows.append(r.doublezero_pay)
-            without, silent = [x for x in rows if not x["address"] and x["waits"]], [x for x in rows if x["silent_epochs"]]
+            without, silent = [x for x in rows if x["waits"]], [x for x in rows if x["silent_epochs"]]
             self.doublezero_pay = {"epoch": doc["epoch"], "slots_pct": doc["all"]["slots_pct"], "validators": doc["all"]["validators"], "no_address": len(without),
                                    "waits_usdc": round(sum(x["waits_usdc"] for x in without)), "silent": len(silent), "months": doc["all"]["months"]}
         except FileNotFoundError:
@@ -4149,7 +4149,8 @@ class SolanaNetworkAnalyzer:
                 waits = [x for x in row["waits"] if x[2] >= self.current_epoch]
                 until = min((x[2] for x in waits), default=None)
                 r.bam_subsidy = {"epoch": row["epoch"], "jitosol": row["jitosol"], "claimed": row["claimed"], "unclaimed": waits, "unclaimed_jitosol": round(sum(x[1] for x in waits), 4),
-                                 "claim_until_epoch": until, "claim_until": self._epoch_begins(until + 1) if until else None, "epochs_left": until - self.current_epoch if until else None}
+                                 "claim_until_epoch": until, "claim_until": self._epoch_begins(until + 1) if until else None, "epochs_left": until - self.current_epoch if until else None,
+                                 "former": row.get("former") or None if waits else None}
                 rows.append(r.bam_subsidy)
             first = min((x["claim_until_epoch"] for x in rows if x["claim_until_epoch"]), default=None)
             ends = [w[1] for x in rows for w in x["unclaimed"] if w[2] == first]

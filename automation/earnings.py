@@ -95,7 +95,7 @@ def build(paid, kept, price=PRICE, part=None, continent=lambda vote: None, subsi
         sums = [0.0] * 7
         for e, stake, rewards, rate, mev in line:
             slots, _, fees, tips, others, _ = figures[e].get(vote) or (0, 0, 0, 0, 0, False)
-            for i, x in enumerate((stake, slots, rewards * rate / 100, fees, others, tips * mev / 100, (subsidy or {}).get(e, {}).get(vote, (0,))[0])):
+            for i, x in enumerate((stake, slots, rewards * rate / 100, fees, others, tips * mev / 100, sum(x[0] for x in (subsidy or {}).get(e, {}).get(vote, ())))):
                 sums[i] += x / len(line)
         rows.append([vote, len(line), *sums, sum(sums[2:]) - price])
     if not rows:

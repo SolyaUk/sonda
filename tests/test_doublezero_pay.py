@@ -168,7 +168,7 @@ def test_leader_slots_by_identity():
 
 
 def row(**more):
-    return {"slots": 0, "led": 40, "last": None, "address": True, "months": [], "waits": [], "silent": None, **more}
+    return {"slots": 0, "led": 40, "last": None, "address": True, "months": [], "waits": [], "silent": None, "former": {}, **more}
 
 
 def test_what_the_operator_hears():
@@ -197,7 +197,8 @@ def test_one_validator_in_its_file():
 def test_all_together(monkeypatch, tmp_path):
     """From the kept files to now.json, as source_watch.py does it."""
     p, (exports, blocks, ledger) = dz.Payments(tmp_path), network()
-    assert p.count({}, blocks) == (None, {})
+    known = {i.lower(): [[129, 131, i]] for i in (A, B, C, D)}
+    assert p.count({}, blocks, known) == (None, {})
     for e, rows in exports.items():
         p.folder.mkdir(exist_ok=True)
         p.path(e).write_bytes(gzip.compress(json.dumps(rows).encode()))
@@ -209,9 +210,9 @@ def test_all_together(monkeypatch, tmp_path):
     p.look(133)
     assert p.load("set_up.json", {}) == {A: [132, 133], C: [132, 133]}       # since the first time
     p.keep("set_up.json", {A: [128, 133], C: [129, 133]})
-    every, rows = p.count({129: "2026-11-28", 130: "2026-11-29", 131: "2026-11-30", 132: "2026-12-01"}, blocks, 1_796_500_000)
+    every, rows = p.count({129: "2026-11-28", 130: "2026-11-29", 131: "2026-11-30", 132: "2026-12-01"}, blocks, known, 1_796_500_000)
     doc = p.load("now.json", {})
-    assert doc["epoch"] == 131 and doc["all"]["slots_pct"] == 66.67 and doc["rows"][C]["silent"] == 2 and set(doc["rows"]) == {A, B, C, E} == set(rows)
+    assert doc["epoch"] == 131 and doc["all"]["slots_pct"] == 66.67 and doc["votes"][C.lower()]["silent"] == 2 and set(doc["votes"]) == {A.lower(), B.lower(), C.lower()} == set(rows)      # E is no validator any more
     assert every["epochs"] == [129, 130, 131]
 
 
@@ -224,9 +225,9 @@ def test_on_the_record_and_in_the_summary(tmp_path):
     a._attach_doublezero_pay()
     assert a.doublezero_pay is None                                          # not written yet
     (tmp_path / "doublezero").mkdir()
-    doc = {"at": time.time(), "epoch": 1125, "all": {"slots_pct": 41.5, "validators": 315, "months": [{"month": "2026-11"}]}, "rows": {
+    doc = {"at": time.time(), "epoch": 1125, "all": {"slots_pct": 41.5, "validators": 315, "months": [{"month": "2026-11"}]}, "votes": {f"vote {i}": x for i, x in {
         A: row(slots=40, last=1125, months=[["2026-11", 90, 23.34]]), B: row(address=False, last=1120, months=[["2026-11", 9, 2.34]], waits=[["2026-11", 2.34]]),
-        C: row(silent=7, last=1118, months=[["2026-11", 9, 2.34]]), D: row(silent=7), E: row(silent=7)}}
+        C: row(silent=7, last=1118, months=[["2026-11", 9, 2.34]]), D: row(silent=7), E: row(silent=7)}.items()}}
     (tmp_path / "doublezero" / "now.json").write_text(json.dumps(doc))
     a._attach_doublezero_pay()
     assert a.doublezero_pay == {"epoch": 1125, "slots_pct": 41.5, "validators": 315, "no_address": 1, "waits_usdc": 2, "silent": 1, "months": [{"month": "2026-11"}]}

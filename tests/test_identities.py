@@ -6,10 +6,13 @@ import threading
 from collections import defaultdict
 from pathlib import Path
 
+import doublezero_pay as dz
 import epochs
 import identities
+import income
 import pytest
 import solana_analyzer
+import timeline
 from solana_analyzer import NodeInfo
 from tip_watch import PROGRAM, TipWatch, address
 
@@ -196,6 +199,42 @@ def test_blocks_of_the_old_identity_count(tmp_path):
     w.rpc = rpc
     w.step()
     assert w.missing[vote][0] == 12
+
+
+KNOWN = {"a": [[961, 1010, OLD], [1011, 1066, NEW]], "b": [[961, 1066, OTHER]]}
+
+
+def test_jito_goes_on_paying_the_old_identity():
+    found = income.by_vote({1000: {OLD: (1, 1)}, 1012: {OLD: (2, 0), OTHER: (5, 1)}, 1013: {OLD: (0.5, 1), NEW: (0.25, 0)}, 1014: {NEW: (3, 1), "nobody": (9, 1)}}, KNOWN)
+    assert found == {1000: {"a": [(1, 1, OLD)]}, 1012: {"a": [(2, 0, OLD)], "b": [(5, 1, OTHER)]}, 1013: {"a": [(0.5, 1, OLD), (0.25, 0, NEW)]}, 1014: {"a": [(3, 1, NEW)]}}
+    rows = income.waiting(found, {e: e + 19 for e in range(1000, 1015)}, 1020, KNOWN)
+    assert rows["a"] == {"waits": [[1012, 2, 1031], [1013, 0.25, 1032]], "former": {OLD: 2}, "epoch": 1014, "jitosol": 3, "claimed": True} and rows["b"]["former"] == {}
+
+
+def subsidy(**more):
+    return {"unclaimed": [[1107, 0.3, 1126], [1110, 0.2, 1129]], "unclaimed_jitosol": 0.5, "claim_until_epoch": 1126, "claim_until": "2026-12-28T04:31:00+00:00", "epochs_left": 1, "former": None, **more}
+
+
+def test_whose_key_is_needed():
+    plain = timeline.of_subsidy(subsidy())["bam"]
+    assert timeline.of_subsidy(subsidy(former={OLD: 0.3}))["bam"] == plain + ". A part of it waits for the identity that the validator had before, OOOOOOOO..., so the key of that one is needed"
+    assert timeline.of_subsidy(subsidy(former={OLD: 0.3, OTHER: 0.2}))["bam"] == plain + ". It waits for the identities that the validator had before, OOOOOOOO... and XXXXXXXX..., so their keys are needed"
+
+
+def row(**more):
+    return {"slots": 0, "led": None, "last": None, "address": False, "months": [], "waits": [], "silent": None, **more}
+
+
+def test_the_money_of_doublezero_for_all_its_identities():
+    rows = {OLD: row(slots=8, last=1066, months=[["2026-10", 80, 20.0], ["2026-11", 40, 10.5]], waits=[["2026-10", 20.0], ["2026-11", 10.5]]), "gone": row(months=[["2026-10", 8, 2.0]]),
+            NEW: row(led=16, address=True, months=[["2026-11", 10, 2.5], ["2026-12", 50, 12.0]], silent=3), OTHER: row(slots=4, led=4, last=1066, months=[["2026-10", 4, 1.0]], waits=[["2026-10", 1.0]])}
+    found = dz.by_validator(rows, KNOWN)
+    assert set(found) == {"a", "b"} and found["b"]["former"] == {} and found["b"]["waits"] == [["2026-10", 1.0]]
+    assert found["a"] == {"slots": 8, "led": 16, "last": 1066, "address": True, "months": [["2026-10", 80, 20.0], ["2026-11", 50, 13.0], ["2026-12", 50, 12.0]], "waits": [["2026-10", 20.0], ["2026-11", 10.5]],
+                          "silent": 3, "former": {OLD: 30.5}}
+    said = timeline.of_doublezero(solana_analyzer.doublezero_of(found["a"], 1066, False))
+    assert list(said) == ["doublezero 2026-11"] and said["doublezero 2026-11"].startswith("DoubleZero has 30.50 USDC for its blocks of October to November 2026 and cannot pay them out")
+    assert said["doublezero 2026-11"].endswith(". It waits for the identity that the validator had before, OOOOOOOO..., so the key of that one is needed")
 
 
 def test_an_outage_at_the_end_of_an_identity():

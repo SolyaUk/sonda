@@ -129,7 +129,7 @@ The identity is the key of the server. An operator can change it, and the vote a
 
 Who votes and is out of gossip for another reason keeps the last known place for ten epochs, and `geolocation.as_of_epoch` says of when it is. From April to December 2026 the validator was back in the same place 34 times out of 36, and the other two had moved.
 
-The method: [`automation/identities.py`](automation/identities.py).
+Jito and DoubleZero pay the identity, not the vote account. After a change Jito went on paying the old one for up to five epochs, and what DoubleZero has for the old one waits for a command signed with the old key. So the income of a validator counts all identities that it has had, and its operator reads for which of them something is left. The method: [`automation/identities.py`](automation/identities.py).
 
 ### Decentralization Metrics
 

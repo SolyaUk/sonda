@@ -68,7 +68,7 @@ class SourceWatch(threading.Thread):
         self.data, self.folder = Path(data_dir), Path(data_dir) / "stake_sources"
         self.stop, self.publish, self.poll_s = stop, publish, poll_s
         self.subsidy, self.send = income.Subsidy(data_dir), send            # send: series_upload.send() without the config
-        self.doublezero, self.shares = doublezero_pay.Payments(data_dir), {}  # shares: {identity: what DoubleZero pays it}
+        self.doublezero, self.shares = doublezero_pay.Payments(data_dir), {}  # shares: {vote account: what DoubleZero pays it}
         self.bills = pool_fees.Bills(data_dir)
         self.refused, self.published, self.sent = {}, 0, None
 
@@ -181,7 +181,7 @@ class SourceWatch(threading.Thread):
         if ran.get("identities"):
             gifts = income.by_vote(self.subsidy.amounts(range(have[-1] - income.CLAIM_EPOCHS, have[-1] + 1)), ran["identities"])
             part = self.subsidy.folder / "waiting.part"
-            part.write_text(json.dumps({"at": time.time(), "epoch": have[-1] + 1, "votes": income.waiting(gifts, self.subsidy.claims(), have[-1] + 1)}, separators=(",", ":")))
+            part.write_text(json.dumps({"at": time.time(), "epoch": have[-1] + 1, "votes": income.waiting(gifts, self.subsidy.claims(), have[-1] + 1, ran["identities"])}, separators=(",", ":")))
             part.replace(self.subsidy.folder / "waiting.json")
 
     def incomes(self, have):
@@ -196,9 +196,8 @@ class SourceWatch(threading.Thread):
         docs, every = income.build(income.blocks(self.folder, [e for e in have if e in days]), earned, self.gifts(), days, prices={int(e): x for e, x in prices.items()}, bills=self.bills.read())
         if not every:
             return True
-        for vote, spans in self.identities().items():
-            if vote in docs and spans:
-                docs[vote]["doublezero"] = doublezero_pay.of_one(self.shares.get(spans[-1][2]))
+        for vote in docs:
+            docs[vote]["doublezero"] = doublezero_pay.of_one(self.shares.get(vote))
         sent, failed = self.send(docs, f"epochs/{CLUSTER}/income/", folder / "uploaded.json")
         _, more = self.send({"income": every}, f"epochs/{CLUSTER}/", folder / "uploaded_all.json")
         logger.info(f"income: {sent} of {len(docs)} files, epochs {every['meta']['from_epoch']}..{every['meta']['to_epoch']}" + (f", {len(failed + more)} not uploaded ({(failed + more)[0]})" if failed or more else ""))
@@ -214,7 +213,8 @@ class SourceWatch(threading.Thread):
     def paid_by_doublezero(self, have):
         """What DoubleZero pays, see doublezero_pay.py: doublezero.json, or None while something is missing"""
         led = {e: {vote: row[1] for vote, row in rows.items() if row[1]} for e, rows in income.blocks(self.folder, [e for e in have if e >= doublezero_pay.FROM])}
-        every, self.shares = self.doublezero.count(self.days(), doublezero_pay.by_epoch(led, self.identities()))
+        known = self.identities()
+        every, self.shares = self.doublezero.count(self.days(), doublezero_pay.by_epoch(led, known), known)
         return {"meta": {"cluster": CLUSTER, "sources": ["DoubleZero Foundation", "Solana", "Trillium"], "updated": datetime.now(timezone.utc).isoformat(timespec="seconds")}, **every} if every else None
 
     def tell(self, have):
@@ -261,7 +261,7 @@ class SourceWatch(threading.Thread):
         waits = False
         if have:
             try:
-                if self.subsidy.step(have[-1]) or not (self.subsidy.folder / "waiting.json").exists():
+                if self.subsidy.step(have[-1]) or self.sent is None or not (self.subsidy.folder / "waiting.json").exists():
                     self.claims(have)
                 waits = bool(self.subsidy.due(have[-1], time.time()))
             except Exception as e:                                         # Jito is not there: everything else goes on without it
