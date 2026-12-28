@@ -190,13 +190,14 @@ def back_to(history, epoch, now):
 
 def standings(histories, cluster, rules, listed, epoch):
     """The scoring of `epoch`: {"judged": {vote: judge()}, "rank": {vote: n}, "in": who has a place, "eligible": n,
-    "last": judge() of the last place, None when there are more places than validators}. listed: who is in the pool's list."""
+    "last": judge() of the last place, "last_vote": whose it is, both None when there are more places than validators}. listed: who is in the pool's list."""
     judged = {v: judge(h, cluster, rules, epoch) for v, h in histories.items()}
     judged = {v: j for v, j in judged.items() if j}
     order = sorted((v for v in listed if v in judged), key=lambda v: (bool(judged[v]["failed"]), -judged[v]["raw"], v))
     eligible = sum(not judged[v]["failed"] for v in order)
     return {"judged": judged, "rank": {v: i for i, v in enumerate(order, 1)}, "in": set(order[:min(eligible, rules["places"])]),
-            "eligible": eligible, "last": judged[order[rules["places"] - 1]] if eligible >= rules["places"] else None}
+            "eligible": eligible, "last": judged[order[rules["places"] - 1]] if eligible >= rules["places"] else None,
+            "last_vote": order[rules["places"] - 1] if eligible >= rules["places"] else None}
 
 
 def line(j):
@@ -301,14 +302,14 @@ def forecast(histories, cluster, rules, cycle, epoch, pool=None):
 
     tables = [scoring(n) for n in range(TABLES)]
     then = tables[0][1]
-    scorings = [(to, t["last"]) for to, t in tables]
     people = {}
     for v, j in then["judged"].items():
         row = {"rank": then["rank"].get(v), "place": v in then["in"], "failed": j["failed"]}
         row.update({k: j[k] for k in ("commission_max", "mev_commission_avg", "age", "bam_epochs")})
         people[v] = {"at_scoring": row}
         if v not in then["in"]:
-            way = way_in(histories[v], cluster, rules, epoch, scorings)
+            # nobody has to be better than itself: who has the last place at one of them has a place
+            way = way_in(histories[v], cluster, rules, epoch, [(to, None if t["last_vote"] == v else t["last"]) for to, t in tables])
             if way:
                 best = way.pop("best")
                 table = dict(tables)[way["epoch"]]
