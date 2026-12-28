@@ -139,6 +139,16 @@ def test_what_the_two_servers_share():
                                          place("B", "DE", "Berlin"), place("B", "US", "Frankfurt am Main"), None)] == ["same_place", "same_provider", "same_city", "same_country", "elsewhere", None]
 
 
+def test_what_could_go_somewhere_else():
+    a, b, c = place("A", "DE", "Frankfurt am Main"), place("B", "DE", "Berlin"), place("B", "NL", "Amsterdam")
+    x = {"kind": "spare", "main": a, "second": c, "runs_on": "main"}
+    assert two.other(x) == c and two.other({**x, "runs_on": "second"}) == a and two.other({**x, "kind": "maybe"}) is None and two.other(None) is None
+    # a stays with one server, two have the other one in another network of the same country, the last one in another country
+    found = two.if_dark([(a, 20.0, None), (a, 5.0, b), (a, 0.5, b), (a, 4.5, c), (b, 0.4, a), (c, 0.3, None), (None, 7.0, None)])
+    assert found["providers"] == [{"provider": "A", "validators": 4, "stake_pct": 30.0, "elsewhere": 3, "elsewhere_pct": 10.0}]                       # B has less than 1%
+    assert found["countries"] == [{"country_code": "DE", "validators": 5, "stake_pct": 30.4, "elsewhere": 1, "elsewhere_pct": 4.5}]
+
+
 def analyzer(tmp_path, records, doc):
     folder = tmp_path / "epochs" / "mainnet-beta"
     folder.mkdir(parents=True, exist_ok=True)
@@ -167,6 +177,7 @@ def test_the_snapshot_tells_the_place_and_not_the_address(tmp_path):
     assert d["waits"] == {"in_gossip": True, "version": "4.5.2"} and HOME not in json.dumps(d) and SPARE not in json.dumps(d)
     assert a._build_record(a.records[2])["second_server"] is None                                # nothing seen, nothing said
     assert a.second_servers["kinds"]["spare"] == {"validators": 1, "stake_pct": 0.5} and a.second_servers["on_the_second_now"]["validators"] == 0
+    assert a.second_servers["if_it_goes_dark"] == {"providers": [], "countries": []}               # half a per cent of the stake: too little to speak of
     nodes = json.loads((tmp_path / "epochs" / "mainnet-beta" / "second_nodes.json").read_text())["records"]
     assert [(n["ip_address"], n["name"], n["gossip_port"], n["geolocation"]["city"]) for n in nodes] == [(SPARE, "Solya", 8001, "Amsterdam")]
 

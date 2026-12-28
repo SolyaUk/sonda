@@ -2,6 +2,13 @@
 
 What has changed for those who use SONDA, the newest first. File names are paths below `https://data.sonda.network/`, and [docs/DATA.md](docs/DATA.md) says what is in them. The number in brackets is the version of the analyzer, `analyzer_version` in every snapshot. The site has a [history of its own](https://github.com/SolyaUk/sonda-network/commits/main).
 
+## 28 December 2026 (3.38.0)
+
+New:
+
+- **What could go somewhere else.** `metrics.second_servers.if_it_goes_dark`: of the stake at every large provider and in every large country, how much has a second server that is not there. A third of the stake at the largest provider does, for the others it is between nothing and nearly all
+- `other_server`, the last field in `cards.json`: provider, country and city of the server on which a validator does not run now
+
 ## 28 December 2026 (3.37.0)
 
 New:

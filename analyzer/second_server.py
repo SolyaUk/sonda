@@ -1,5 +1,5 @@
 """
-second_server.py - which server of a validator is the first one, and which is the second (v1.0, 2026-12-28)
+second_server.py - which server of a validator is the first one, and which is the second (v1.1, 2026-12-28)
 
 Many operators have two servers. The node without the stake waits on one of them, and when the other has to be updated, or fails, the identity
 goes over to it. Nobody writes down who has a second one or where it stands. But everybody sees where the identity is, and SONDA has looked once
@@ -142,8 +142,34 @@ def apart(main, second):
     return "same_place" if provider and city else "same_provider" if provider else "same_city" if city else "same_country" if country else "elsewhere"
 
 
-def summary(rows):
-    """metrics.second_servers. rows: [(record.second_server, % of the stake), ...] of the validators that have one and vote right now"""
+def other(x):
+    """The place of the server on which a validator does not run now, None when it is not known or we are not sure that there is one.
+    x: record.second_server"""
+    if not x or x["kind"] == "maybe":
+        return None
+    return x["main"] if x["runs_on"] == "second" else x["second"]
+
+
+def if_dark(everybody):
+    """What could go somewhere else when a provider, or a country, goes dark: {"providers": [...], "countries": [...]}, those with a hundredth of the
+    stake or more. everybody: [(place now, % of the stake, other()), ...] of all validators that vote. elsewhere_pct: how much of all stake runs
+    there and has a second server that is not there. Somebody has to move the identity, so this is the most that would come back, as far as we know"""
+    out = {}
+    for name, key in (("providers", "provider"), ("countries", "country_code")):
+        found = defaultdict(lambda: [0, 0.0, 0, 0.0])
+        for here, stake, away in everybody:
+            if here and here[key]:
+                x = found[here[key]]
+                x[0], x[1] = x[0] + 1, x[1] + stake
+                if away and away[key] and away[key] != here[key]:
+                    x[2], x[3] = x[2] + 1, x[3] + stake
+        out[name] = [{key: k, "validators": n, "stake_pct": round(stake, 2), "elsewhere": m, "elsewhere_pct": round(gone, 2)}
+                     for k, (n, stake, m, gone) in sorted(found.items(), key=lambda x: (-x[1][1], x[0])) if stake >= 1]
+    return out
+
+
+def summary(rows, everybody):
+    """metrics.second_servers. everybody: see if_dark(). rows: [(record.second_server, % of the stake), ...] of the validators that have one and vote right now"""
     def of(some):
         some = list(some)
         return {"validators": len(some), "stake_pct": round(sum(stake for _, stake in some), 2)}
@@ -153,4 +179,4 @@ def summary(rows):
             "apart": {k: of(r for r in sure if r[0]["apart"] == k) for k in APART},
             "on_the_second_now": of(r for r in rows if r[0]["kind"] == "spare" and r[0]["runs_on"] == "second"),
             "waits_in_gossip": of(r for r in sure if r[0]["waits"]["in_gossip"]),
-            "providers": [{"provider": name, "validators": n} for name, n in where.most_common(15)]}
+            "providers": [{"provider": name, "validators": n} for name, n in where.most_common(15)], "if_it_goes_dark": if_dark(everybody)}

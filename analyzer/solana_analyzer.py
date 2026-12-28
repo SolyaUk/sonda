@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """
-Solana Network Decentralization Analyzer v3.37
+Solana Network Decentralization Analyzer v3.38
 ==============================================
+Changes in v3.38.0 (2026-12-28):
+- metrics.second_servers.if_it_goes_dark: of the stake at every large provider,
+  and in every large country, how much has a second server somewhere else.
+  cards.json: other_server, the place where a validator does not run now
+
 Changes in v3.37.0 (2026-12-28):
 - The second server of a validator, record.second_server: where its identity
   goes when the first one is updated or fails, how often it has done that, in
@@ -648,7 +653,7 @@ DZ_LIST_TIMEOUT = 25
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.37.0"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.38.0"   # published in every snapshot; raise it with every change of the data
 
 # v3.29: the price of a SOL in US dollars, an account that Pyth keeps on mainnet (https://docs.pyth.network/price-feeds)
 PRICE_ACCOUNT = "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE"
@@ -5797,10 +5802,14 @@ class SolanaNetworkAnalyzer:
                 g = self.geo_data.get(ip)
                 known = g and g.country_code and g.country_code != "??"
                 return {"provider": g.provider, "country_code": g.country_code, "city": g.metro or normalize_city(g.city), "basis": basis_of(g)} if known else None
-            state, nodes, rows = {}, [], []
+            state, nodes, rows, everybody = {}, [], [], []
             for r in self.records:
-                x = self.second.get(r.vote_account) if r.is_validator and r.vote_account else None
+                if not r.is_validator or not r.vote_account:
+                    continue
+                x = self.second.get(r.vote_account)
                 if not x:
+                    if not r.delinquent:
+                        everybody.append((place(r.ip_address), r.stake_percentage or 0, None))
                     continue
                 here = r.ip_address if r.seen_epoch is None else None
                 state[r.vote_account] = row = second_server.follow(x, before.get(r.vote_account), here, now)
@@ -5812,10 +5821,11 @@ class SolanaNetworkAnalyzer:
                                    "runs_on": on, "since": row[1] if here else None, "waits": {"in_gossip": waits is not None, "version": waits.version if waits else None}}
                 if not r.delinquent:
                     rows.append((r.second_server, r.stake_percentage or 0))
+                    everybody.append((place(r.ip_address), r.stake_percentage or 0, second_server.other(r.second_server)))
                 if waits is not None and self.geo_data.get(waits.ip_address):
                     nodes.append({"ip_address": waits.ip_address, "identity_pubkey": waits.identity_pubkey, "name": r.name, "gossip_port": waits.gossip_port,
                                   "activated_stake_lamports": r.activated_stake_lamports, "geolocation": self._build_record(waits)["geolocation"]})
-            self.second_servers = second_server.summary(rows)
+            self.second_servers = second_server.summary(rows, everybody)
             for name, doc in (("switched.json", {"written": self.second_written, "votes": state}), ("second_nodes.json", {"records": nodes})):
                 with open(os.path.join(folder, name + ".tmp"), "w") as f:
                     json.dump(doc, f, separators=(",", ":"))

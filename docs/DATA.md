@@ -208,7 +208,15 @@ Many validators have a second server. Their identity goes over to it when the fi
 }
 ```
 
-It is null when SONDA has not seen the validator at a second server since 25 May 2026. That does not say that there is none: maybe nobody has needed it. The address of a server that waits is not published. `metrics.second_servers` counts the validators that vote right now: `kinds` and `apart` (without the ones that are `maybe`) with `validators` and `stake_pct`, `on_the_second_now` those that run on their spare server at this moment, `waits_in_gossip`, and the `providers` with the most second servers.
+It is null when SONDA has not seen the validator at a second server since 25 May 2026. That does not say that there is none: maybe nobody has needed it. The address of a server that waits is not published. `metrics.second_servers` counts the validators that vote right now: `kinds` and `apart` (without the ones that are `maybe`) with `validators` and `stake_pct`, `on_the_second_now` those that run on their spare server at this moment, `waits_in_gossip`, and the `providers` with the most second servers. `if_it_goes_dark` says what could go somewhere else: for every provider and every country with 1% of the stake or more
+
+```json
+"if_it_goes_dark": {
+  "providers": [{ "provider": "TeraSwitch", "validators": 95, "stake_pct": 31.2, "elsewhere": 36, "elsewhere_pct": 9.7 }],     // elsewhere: of these, who has a second server at another provider
+  "countries": [{ "country_code": "DE", "validators": 199, "stake_pct": 36.0, "elsewhere": 75, "elsewhere_pct": 13.8 }] }       // or in another country; percent of all stake
+```
+
+That is what we know of, and somebody has to move the identity. For questions about several places at once `cards.json` has `other_server` for every validator, `[provider, country code, city]` of the server on which it does not run now.
 
 What is about to be switched on is in `metrics.upgrades`, on every cluster, and what a validator is missing in `upgrades` of its record:
 
