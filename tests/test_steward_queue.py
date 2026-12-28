@@ -29,6 +29,16 @@ def test_a_place_won_back_in_time_saves_the_stake():
     # c is in again before its turn comes; b had a place at the next scoring and loses it at the one after
     assert who == {"e": [1130, 1130], "b": [1140, 1140], "d": [1150, 1150]}
     assert [c["validators"] for c in cycles] == [1, 1, 1]
+    assert R.saved(pool, who, [(1130, table(first, 2)), (1140, table(then, 2))]) == {"c": 1140}
+
+
+def test_who_has_nothing_from_the_pool_neither_loses_nor_saves_it():
+    first, then = {"a": 9, "b": 8, "c": 3, "d": 2, "e": 1}, {"a": 9, "b": 1, "c": 8, "d": 2, "e": 0}
+    pool = {"stake": {"a": 300 * SOL, "b": 300 * SOL, "c": 40 * SOL, "d": 300 * SOL, "e": 60 * SOL}, "spread": 1000 * SOL, "taken": 0}
+    scorings = [(1130, table(first, 2))] + [(1140 + 10 * n, table(then, 2)) for n in range(5)]
+    who, cycles = R.queue(pool, {"unstake_cap_bps": 2000}, scorings)                      # 200 SOL a scoring
+    assert who == {"d": [1130, 1160], "b": [1140, 1150]} and cycles[0] == {"scoring_epoch": 1130, "validators": 1, "sol": 140}   # 60 of the 200 were those of e
+    assert R.saved(pool, who, scorings) == {}
 
 
 def test_what_was_taken_goes_to_the_best_whose_part_is_not_full():

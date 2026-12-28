@@ -2,6 +2,16 @@
 
 What has changed for those who use SONDA, the newest first. File names are paths below `https://data.sonda.network/`, and [docs/DATA.md](docs/DATA.md) says what is in them. The number in brackets is the version of the analyzer, `analyzer_version` in every snapshot. The site has a [history of its own](https://github.com/SolyaUk/sonda-network/commits/main).
 
+## 28 December 2026 (3.34.0)
+
+New:
+
+- **Who wins a place in the Jito pool back in time.** Not everybody that loses a place loses stake: of the 63 that the forecast sees without one after 31 December, 34 lose their stake in one of five scorings, 13 have a place again before their turn comes, and 16 have nothing from the pool that the score could take. `back` in the rows of `current/mainnet-beta/jito.json`, the three numbers in `leaving.lose`, and a line for the operator
+
+Fixed:
+
+- `leaving.cycles` of `jito.json` counted also validators with less than 100 SOL from the pool: 18 instead of 13 for the next scoring
+
 ## 28 December 2026 (3.33.0)
 
 New:

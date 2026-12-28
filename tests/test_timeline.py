@@ -120,6 +120,7 @@ def test_when_the_stake_of_a_lost_place_goes():
         return timeline.warnings([r], None, (1010, 250))["late"]["jito 1010"].partition("250 places")[2]
     assert told() == "" and told(leaves=[1010, 1020]) == ". Its stake would go right after it"
     assert told(leaves=[1030, 1030]) == ". Its stake would follow after the scoring of epoch 1030, because every time only the lowest scores give theirs back"
+    assert told(back=1140) == ". It would win one back at the scoring of epoch 1140, before its stake is taken"
 
 
 def test_what_the_provider_has_announced():

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-steward_rules.py - the rules by which the steward of the Jito pool scores validators (v1.2, 2026-12-27)
+steward_rules.py - the rules by which the steward of the Jito pool scores validators (v1.3, 2026-12-28)
 
 Once in ten epochs the steward scores the validators of the pool, zeroes everybody who fails one of
 its rules and gives a share of the pool to the best of the rest. The scores stay on chain, the reasons
@@ -13,7 +13,8 @@ Config, the ValidatorHistory of every validator, the ClusterHistory. So SONDA ca
   - the smallest change that gives a place, and in which epoch (v1.1),
   - when the stake of those without a place goes (v1.2). A lost place is not a lost stake: after every
     scoring the program takes back at most unstake_cap_bps of what it spreads itself, from the lowest
-    raw score up (decrease_stake_calculation() in delegation.rs), see queue().
+    raw score up (decrease_stake_calculation() in delegation.rs), see queue(),
+  - who wins a place back before that (v1.3), see saved().
 
 It proves itself. The last scoring is repeated as well and compared with the scores on chain; on
 2026-12-24 all 627 came out the same, to the last bit. The queue was compared with what the program did
@@ -36,6 +37,7 @@ MATCH_MIN_PCT = 98.0
 TABLES = 4                        # scorings ahead that are always worked out
 QUEUE_CYCLES = 12                 # and so many while there is stake waiting to be taken back
 DUST = 10**9                      # the program does not move less than the minimum delegation, 1 SOL
+SMALL = 100 * 10**9               # who has less than this from the pool has nothing to lose that is worth a word
 LINE_EPOCHS = 14                  # so far back goes the history of the last place
 AUTHORITY_OK = (2, 3, 255)        # OldJitoLabs, TipRouter, unset
 
@@ -245,11 +247,12 @@ def queue(pool, rules, scorings):
     as unstake_cap_bps says. The lowest raw score gives first, whoever has a place gives what is above its part. That happens
     in the last tenth of the epoch of the scoring, so the stake is gone with the epoch after it. What was taken goes to those
     whose part is not full, the highest score first.
-    Returns ({vote: [first, last] scoring after which its stake is taken}, [{"scoring_epoch", "validators", "sol"}])."""
+    Returns ({vote: [first, last] scoring after which its stake is taken}, [{"scoring_epoch", "validators", "sol"}]), without what is SMALL."""
     left, who, cycles = dict(pool["stake"]), {}, []
+    small = {v for v, lamports in left.items() if lamports < SMALL}
     free = max(0, pool["spread"] - sum(left.values()))
     for n, (epoch, t) in enumerate(scorings):
-        if n >= TABLES and not any(left[v] > DUST for v in left if v in t["judged"] and v not in t["in"]):
+        if n >= TABLES and not any(left[v] > DUST for v in left if v in t["judged"] and v not in t["in"] and v not in small):
             break
         room, part, taken, count = pool["spread"] * rules["unstake_cap_bps"] // 10**4, pool["spread"] // max(1, len(t["in"])), 0, 0
         order = sorted((v for v in left if v in t["judged"]), key=lambda v: (t["judged"][v]["raw"], v))
@@ -259,7 +262,7 @@ def queue(pool, rules, scorings):
             if above <= DUST or take <= 0:
                 continue
             left[v], room, free = left[v] - take, room - take, free + take
-            if v not in t["in"]:
+            if v not in t["in"] and v not in small:
                 taken, count = taken + take, count + 1
                 who.setdefault(v, [epoch, epoch])[1] = epoch
         for v in reversed(order):
@@ -269,6 +272,19 @@ def queue(pool, rules, scorings):
         if count:
             cycles.append({"scoring_epoch": epoch, "validators": count, "sol": taken // 10**9})
     return who, cycles
+
+
+def saved(pool, who, scorings):
+    """{vote: epoch}: who has no place at the first of these scorings and has one again at the one of this epoch, before its stake was taken.
+    pool, scorings: see queue(), who: what it returned."""
+    (_, first), *later_on = scorings
+    out = {}
+    for v, lamports in pool["stake"].items():
+        if lamports >= SMALL and v in first["judged"] and v not in first["in"] and v not in who:
+            again = next((epoch for epoch, t in later_on if v in t["in"]), None)
+            if again:
+                out[v] = again
+    return out
 
 
 def forecast(histories, cluster, rules, cycle, epoch, pool=None):
@@ -305,6 +321,8 @@ def forecast(histories, cluster, rules, cycle, epoch, pool=None):
     who, cycles = queue(pool, rules, (scoring(n) for n in range(QUEUE_CYCLES))) if pool else ({}, None)
     for v, epochs in who.items():
         people[v]["at_scoring"]["leaves"] = epochs
+    for v, again in (saved(pool, who, sorted(known.items())) if pool else {}).items():
+        people[v]["at_scoring"]["back"] = again
 
     # the same forecast, made as many epochs before the last scoring, against what the rules said then
     was, seen = cycle["epoch"], cycle["epoch"] - ahead

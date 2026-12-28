@@ -1,7 +1,15 @@
 #!/usr/bin/env python3
 """
-Solana Network Decentralization Analyzer v3.33
+Solana Network Decentralization Analyzer v3.34
 ==============================================
+Changes in v3.34.0 (2026-12-28):
+- jito.json: back, the last field of a row, is the scoring at which a validator
+  has a place again before its stake was taken; the same in pool_ranks.jito.next
+  .at_scoring.back. leaving.lose: how many of those that lose their place at the
+  next scoring lose the stake too, how many win a place back in time, and how
+  many have nothing that the program could take. Who has less than 100 SOL from
+  the pool is not counted as somebody who loses stake.
+
 Changes in v3.33.0 (2026-12-28):
 - record.sfdp.official.skipped_pct and metrics.sfdp.rules.skipped_pct: who has
   skipped too many blocks in five epochs gets nothing for the stake of others.
@@ -615,7 +623,7 @@ DZ_LIST_TIMEOUT = 25
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.33.0"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.34.0"   # published in every snapshot; raise it with every change of the data
 
 # v3.29: the price of a SOL in US dollars, an account that Pyth keeps on mainnet (https://docs.pyth.network/price-feeds)
 PRICE_ACCOUNT = "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE"
@@ -1335,7 +1343,7 @@ POOLS_CACHE_MAX_AGE_S = 4 * 3600         # older than this = reported as stale i
 POOL_KEYS = ("jito", "shinobi", "solstrategies", "jpool_perf", "jagpool")
 # v3.20: one row of jito.json, see _jito_pool()
 JITO_FIELDS = ("vote", "name", "logo_v", "stake_sol", "pool_sol", "has_share", "commission_pct", "mev_commission_pct", "rank_today", "place_today",
-               "rank", "place", "failed", "commission_max", "mev_commission_avg", "age", "bam_epochs", "way", "leaves")
+               "rank", "place", "failed", "commission_max", "mev_commission_avg", "age", "bam_epochs", "way", "leaves", "back")
 POOL_STAKE_KEY = {"jito": "jito", "shinobi": "shinobi", "solstrategies": "solstrategies", "jpool_perf": "jpool"}   # jagpool says it itself
 POOL_DUST_SOL = 1.5                      # v3.13 step 6: up to this much a pool only keeps the stake account open
 
@@ -4469,7 +4477,7 @@ class SolanaNetworkAnalyzer:
                 if then:                                                # v3.20: all of the forecast is in jito.json
                     d["next"] = {k: v for k, v in then.items() if k not in ("at_scoring", "way")}
                     if then.get("at_scoring"):
-                        d["next"]["at_scoring"] = {k: then["at_scoring"][k] for k in ("rank", "place", "failed", "leaves") if k in then["at_scoring"]}
+                        d["next"]["at_scoring"] = {k: then["at_scoring"][k] for k in ("rank", "place", "failed", "leaves", "back") if k in then["at_scoring"]}
                 if pool == "shinobi" and e:
                     d["in_pool"] = e.get("in_pool"); d["pool_rank"] = e.get("pool_rank")
                     d["noneligibility"] = e.get("noneligibility") or []
@@ -6463,10 +6471,13 @@ class SolanaNetworkAnalyzer:
             rows.append((r.vote_account, r.name, (r.logo or "").partition("?v=")[2] or None, round((r.activated_stake_lamports or 0) / 1e9),
                          round(mine.get("stake_sol") or 0), bool(mine.get("in_set")), r.commission, None if mev is None else mev / 100,
                          x["rank"], x["place"], then["rank"], then["place"], then["failed"], then["commission_max"],
-                         then["mev_commission_avg"], then["age"], then["bam_epochs"], x.get("way"), then.get("leaves")))
+                         then["mev_commission_avg"], then["age"], then["bam_epochs"], x.get("way"), then.get("leaves"), then.get("back")))
         rows.sort(key=lambda row: (row[10] is None, row[10], -row[3]))
         share, place = JITO_FIELDS.index("has_share"), JITO_FIELDS.index("place")
         count = lambda a, b: sum(row[share] == a and row[place] == b for row in rows)
+        gone, again = (JITO_FIELDS.index(k) for k in ("leaves", "back"))
+        lose = [row for row in rows if row[share] and not row[place]]
+        lose = {"leaves": sum(bool(row[gone]) for row in lose), "back": sum(bool(row[again]) for row in lose), "nothing": sum(not row[gone] and not row[again] for row in lose)}
         # every place gets the same part; a few validators have much more, stake that holders of the token direct themselves
         gets = [row[JITO_FIELDS.index("pool_sol")] for row in rows if row[share] and row[JITO_FIELDS.index("pool_sol")] > POOL_DUST_SOL]
         worth = statistics.median(gets) if gets else None
@@ -6477,7 +6488,7 @@ class SolanaNetworkAnalyzer:
                 "today": {k: outlook.get(k) for k in ("eligible", "last_place")} if rows else None,
                 "forecast": {**{k: ahead[k] for k in ("eligible", "last_place", "later")}, "keep": count(True, True), "lose": count(True, False),
                              "come": count(False, True)} if rows else None,
-                "leaving": ahead.get("leaving"),                         # v3.30: when the stake of those without a place goes
+                "leaving": {**ahead["leaving"], "lose": lose} if ahead.get("leaving") else None,      # v3.30: when the stake of those without a place goes; lose: v3.34
                 "history": ahead.get("history"), "tried": ahead.get("tried"),
                 "proof": {"scoring_epoch": check.get("cycle"), "compared": check.get("compared"), "match_pct": check.get("match_pct")},
                 "fields": JITO_FIELDS, "rows": rows}
