@@ -45,6 +45,7 @@ import block_income                                                       # noqa
 import doublezero_pay                                                     # noqa: E402
 import earnings                                                           # noqa: E402
 import income                                                             # noqa: E402
+import pool_fees                                                          # noqa: E402
 import stake_sources                                                      # noqa: E402
 from solana_analyzer import continent_from_code                           # noqa: E402
 
@@ -68,6 +69,7 @@ class SourceWatch(threading.Thread):
         self.stop, self.publish, self.poll_s = stop, publish, poll_s
         self.subsidy, self.send = income.Subsidy(data_dir), send            # send: series_upload.send() without the config
         self.doublezero, self.shares = doublezero_pay.Payments(data_dir), {}  # shares: {identity: what DoubleZero pays it}
+        self.bills = pool_fees.Bills(data_dir)
         self.refused, self.published, self.sent = {}, 0, None
 
     def have(self):
@@ -191,7 +193,7 @@ class SourceWatch(threading.Thread):
             folder.mkdir(parents=True, exist_ok=True)
             (folder / "prices.json").write_text(json.dumps(prices))
         earned = json.loads((self.data / "series" / "earned.json").read_text())
-        docs, every = income.build(income.blocks(self.folder, [e for e in have if e in days]), earned, self.gifts(), days, prices={int(e): x for e, x in prices.items()})
+        docs, every = income.build(income.blocks(self.folder, [e for e in have if e in days]), earned, self.gifts(), days, prices={int(e): x for e, x in prices.items()}, bills=self.bills.read())
         if not every:
             return True
         for vote, spans in self.identities().items():
@@ -269,8 +271,12 @@ class SourceWatch(threading.Thread):
                     self.paid_by_doublezero(have)                          # now.json for the analyzer, at once
             except Exception as e:                                         # nor for DoubleZero
                 logger.warning(f"DoubleZero: {type(e).__name__}")
+            try:
+                self.bills.step(have[-1])
+            except Exception as e:
+                logger.warning(f"bills of the pools: {type(e).__name__}")
         others = [p.stat().st_mtime_ns for p in (self.data / "epochs" / CLUSTER / "software.json", self.data / "series" / "paid.json", *sorted(self.subsidy.folder.glob("bam_*.gz")),
-                                              self.doublezero.folder / "pay.json", *sorted(self.doublezero.folder.glob("slots_*.gz"))) if p.exists()]
+                                              self.doublezero.folder / "pay.json", *sorted(self.doublezero.folder.glob("slots_*.gz")), self.bills.folder / "known.json") if p.exists()]
         files = [(e, (self.folder / f"{e}.json.gz").stat().st_mtime_ns) for e in have] + others
         if have and files != self.sent and (not todo and not waits or time.time() - self.published >= PUBLISH_S):
             if self.tell(have):

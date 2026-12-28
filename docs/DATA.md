@@ -265,13 +265,15 @@ What an epoch brings to the operator is in `earnings` of the validator (averages
 
 ```json
 { "vote": "...", "format": 1,
-  "fields": ["epoch", "stake_sol", "slots", "skipped", "commission_sol", "fees_sol", "tips_sol", "gravity_sol", "rakurai_sol", "landx_sol", "preconf_sol", "bam_sol", "cost_sol", "net_sol"],
-  "rows": [[613, 80000, 84, 1, null, 4.1, 0.5, 0, 0, 0, 0, 0, null, null], [1125, 130000, 155, 0, 0.0, 1.8, 0.0, 0.04, 0, 0.02, 0, 0.25, 0.8, 1.31]],
+  "fields": ["epoch", "stake_sol", "slots", "skipped", "commission_sol", "fees_sol", "tips_sol", "gravity_sol", "rakurai_sol", "landx_sol", "preconf_sol", "bam_sol", "cost_sol", "net_sol", "pool_fees_sol"],
+  "rows": [[613, 80000, 84, 1, null, 4.1, 0.5, 0, 0, 0, 0, 0, null, null, 0], [1125, 130000, 155, 0, 0.0, 1.8, 0.0, 0.04, 0, 0.02, 0, 0.25, 0.8, 1.31, 0.12]],
   "bam": { "unclaimed": [[1124, 0.32], [1125, 0.25]], "never_claimed_sol": 0 },
   "doublezero": { "fields": ["month", "slots", "usdc"], "months": [["2026-10", 3704, 22.08], ["2026-11", 1680, 9.28]], "address": true, "waits_usdc": 0 } }
 ```
 
 The rows are the epochs since 1080 and every fourth one from 613 (May 2024) to there. `fees_sol` is what the operator keeps of the fees in its blocks, `gravity`, `rakurai`, `landx` and `preconf` are paid next to the block. null = not known: before Alpenglow (epoch 1064) the commission on inflation and the cost of voting, and in an epoch without votes whether a ticket was paid. `net_sol` is all of it less `cost_sol`, the ticket. `bam` is null for a validator that never got the subsidy; `unclaimed` is what still waits, [epoch, SOL], for `claim_epochs` epochs of `income.json`.
+
+`pool_fees_sol` is what stake pools have charged the validator for their stake in this epoch, all of them together. It is not taken off `net_sol`. 0 = no bill, null = the bills are not there yet (they come one to five hours after the end of the epoch), were never published, or were more than the bond of the validator held in an auction of the past, and nobody knows whether they were paid. Counted are the two pools whose bills are public, The Vault and Marinade; another agreement between a pool and a validator cannot be seen from here. In `income.json` the sum of the network is `all.pool_fees_sol`.
 
 What of the subsidy waits for its operator is in `bam_subsidy` of the validator, null for one that does not get it:
 

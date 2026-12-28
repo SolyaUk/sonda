@@ -42,7 +42,10 @@ output, uploads to R2, sends Telegram alerts.
   **`earnings.py`** with `earnings.json`: does a validator pay for its admission ticket. What the chain says about that is
   kept by `validator_series.py` in `sonda_data/series/paid.json`. **`income.py`** keeps the epochs apart: a file for every
   validator, `income/<vote>.json`, and `income.json` for all of them. It also asks the open API of Jito for the subsidy for
-  BAM, an epoch at a time, and keeps the answers in `sonda_data/income/`.
+  BAM, an epoch at a time, and keeps the answers in `sonda_data/income/`. **`pool_fees.py`** adds what the stake pools charge
+  for their stake: every three hours one question to the chain, where a bill of the auction of Marinade stands for three
+  days, and per epoch one file of The Vault and one answer of Marinade Select, kept in `sonda_data/pool_fees/`. The first time
+  it reads all epochs of Select, about five minutes. The auctions of the past are in `past/pool_fees.json.gz`.
 
 - **`program_stake.py`** - what the Solana Foundation does with the stake of its delegation program. One small question every
   five minutes; the accounts, one request for all of them, only when the key that delegates has signed something. The first

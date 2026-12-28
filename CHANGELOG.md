@@ -6,6 +6,7 @@ What has changed for those who use SONDA, the newest first. File names are paths
 
 New:
 
+- **What stake costs.** `pool_fees_sol`, the last field of a row in `epochs/mainnet-beta/income/{vote}.json`: what stake pools have charged the validator for their stake in this epoch, since August 2024. In epoch 1125 it was 142 SOL for 166 validators. `net_sol` is what it was, before these bills; the sum of the network is `all.pool_fees_sol` in `income.json`
 - **Who wins a place in the Jito pool back in time.** Not everybody that loses a place loses stake: of the 63 that the forecast sees without one after 31 December, 34 lose their stake in one of five scorings, 13 have a place again before their turn comes, and 16 have nothing from the pool that the score could take. `back` in the rows of `current/mainnet-beta/jito.json`, the three numbers in `leaving.lose`, and a line for the operator
 - `offline_180d_min` and `outages_180d` in `uptime` of a validator: the last half year beside the last month and quarter
 

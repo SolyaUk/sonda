@@ -1,5 +1,5 @@
 """
-income.py - what every epoch has brought to every validator, source by source (v1.1, 2026-12-27)
+income.py - what every epoch has brought to every validator, source by source (v1.2, 2026-12-28)
 
 earnings.py says whether a validator pays for itself, with one average over ten epochs. This keeps the epochs apart, as far
 back as there are figures, so that an operator sees what has changed and since when:
@@ -15,8 +15,9 @@ back as there are figures, so that an operator sees what has changed and since w
   cost         the admission ticket, one for every epoch in which the validator was admitted and voted. Before Alpenglow every
                vote was a transaction and had its own fee, which we have not counted: then there is no cost and no net
 
-What DoubleZero pays comes once a month and stands beside the epochs, see doublezero_pay.py. A private agreement is not in it, nor
-what the server costs.
+What the stake pools charge for their stake stands behind the net, as pool_fees_sol, and is not taken off it: see pool_fees.py. What
+DoubleZero pays comes once a month and stands beside the epochs, see doublezero_pay.py. A private agreement is not in it, nor what the
+server costs.
 
 The blocks: files of source_watch.py, every epoch since 1080 and every fourth one from May 2024 to there. Inflation, stake and
 the commission on MEV: <data_dir>/series/earned.json, written by validator_series.py once an epoch with entries(). The subsidy:
@@ -43,6 +44,7 @@ from pathlib import Path
 import requests
 
 import earnings
+import pool_fees
 import steward_rules as chain
 
 logger = logging.getLogger("source_watch")
@@ -59,7 +61,7 @@ NODES = ("https://api.mainnet-beta.solana.com", "https://solana-rpc.publicnode.c
 PAST_FROM, PAST_EVERY = 613, 4             # which epochs before Alpenglow source_watch.py has
 BESIDE = {"gravity": "gravity_payments", "rakurai": "total_rakurai_tips", "landx": "landx_fees", "preconf": "bam_preconf_fees"}
 SOURCES = ("commission", "fees", "tips", *BESIDE, "bam")
-FIELDS = ("epoch", "stake_sol", "slots", "skipped", *(f"{k}_sol" for k in SOURCES), "cost_sol", "net_sol")
+FIELDS = ("epoch", "stake_sol", "slots", "skipped", *(f"{k}_sol" for k in SOURCES), "cost_sol", "net_sol", "pool_fees_sol")
 GONE = 10                                  # epochs without stake, then a validator has no file any more
 
 
@@ -239,12 +241,15 @@ def by_vote(subsidy, identities):
     return out
 
 
-def build(figures, earned, subsidy, days, price=earnings.PRICE, prices=None):
+def build(figures, earned, subsidy, days, price=earnings.PRICE, prices=None, bills=None):
     """({vote: document}, the document of all). figures: blocks(), earned: entries(), subsidy: by_vote(), days: {epoch: date},
-    prices: {epoch: SOL} of a ticket where it was another one than price."""
+    prices: {epoch: SOL} of a ticket where it was another one than price. bills: {epoch: {vote: SOL or None}} of the stake pools, read()
+    of pool_fees.py; an epoch that is not there is not known yet."""
     entry = {vote: {row[0]: row for row in line} for vote, line in earned.items()}
     lines, epochs, sums, middle = defaultdict(list), [], defaultdict(list), defaultdict(list)
     first = min((e for line in entry.values() for e, row in line.items() if row[2] is not None), default=None)          # of Alpenglow
+    bills = bills or {}
+    billed = lambda e, vote: bills[e].get(vote, 0) if e in bills else 0 if e < pool_fees.FROM else None
     for e, rows in figures:
         alpenglow = first is not None and e >= first
         if alpenglow and sum(e in line and line[e][2] is not None for line in entry.values()) <= len(rows) / 2:
@@ -264,6 +269,7 @@ def build(figures, earned, subsidy, days, price=earnings.PRICE, prices=None):
             known = [x[4][k] for x in each if x[4][k] is not None]
             sums[k].append(round(sum(known), 2) if known else None)
         sums["cost"].append(round(sum(x[5] for x in each if x[5]), 1) if alpenglow else None)
+        sums["pool_fees"].append(round(sum(x or 0 for x in bills[e].values()), 2) if e in bills else billed(e, None))
         for low, high in zip(earnings.BANDS, earnings.BANDS[1:]):
             inside = [x for x in each if low <= x[1] and (high is None or x[1] < high) and (x[6] is not None if alpenglow else x[2])]
             put = lambda name, values: middle[name, low].append(round(statistics.median(values), 3) if values else None)
@@ -271,7 +277,8 @@ def build(figures, earned, subsidy, days, price=earnings.PRICE, prices=None):
             put("net", [x[6] for x in inside if x[6] is not None])
             middle["validators", low].append(len(inside))
         for vote, stake, slots, skipped, money, cost, net in each:
-            lines[vote].append([e, round(stake), slots, skipped, *(None if x is None else round(x, 4) for x in money.values()), cost, None if net is None else round(net, 4)])
+            fees = billed(e, vote)
+            lines[vote].append([e, round(stake), slots, skipped, *(None if x is None else round(x, 4) for x in money.values()), cost, None if net is None else round(net, 4), None if fees is None else round(fees, 4)])
     if not epochs:
         return {}, None
     docs = {}
@@ -284,7 +291,7 @@ def build(figures, earned, subsidy, days, price=earnings.PRICE, prices=None):
     every = {
         "meta": {"cluster": "mainnet-beta", "format": 1, "from_epoch": epochs[0], "to_epoch": epochs[-1], "ticket_sol": price, "subsidy_from_epoch": SUBSIDY_FROM, "claim_epochs": CLAIM_EPOCHS,
                  "not_counted": ["doublezero"], "sources": ["ValidatorHistory of Jito", "Trillium", "Jito"]},
-        "epochs": epochs, "dates": [days[e][:10] for e in epochs], "all": {f"{k}_sol": sums[k] for k in (*SOURCES, "cost")},
+        "epochs": epochs, "dates": [days[e][:10] for e in epochs], "all": {f"{k}_sol": sums[k] for k in (*SOURCES, "cost", "pool_fees")},
         "by_stake": [{"from_sol": low, "to_sol": high, "validators": middle["validators", low], "median_income_sol": middle["income", low], "median_net_sol": middle["net", low]}
                      for low, high in zip(earnings.BANDS, earnings.BANDS[1:])]}
     return docs, every

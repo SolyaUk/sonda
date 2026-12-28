@@ -195,6 +195,12 @@ Per validator `earnings`, for the network `metrics.earnings`, and all of it in `
 
 An average hides when something has changed. So every validator has a file with a row per epoch, `epochs/mainnet-beta/income/{vote account}.json`: each source by itself, the slots that it led and skipped, the ticket and what is left. It has every epoch since November 2026 and every fourth one since May 2024; before Alpenglow only the blocks and the tips, because the chain did not write down the rest. The subsidy has to be claimed within twenty epochs, and one JitoSOL of six never is: `bam_subsidy` of a validator says what waits and until when, and five epochs before the end its operator reads it in `todo.json` and in the feed. `income.json` has the sums of the network by source, and the validator in the middle among those with as much stake. What DoubleZero pays comes once a month and stands beside it. The method: [`automation/income.py`](automation/income.py).
 
+### What stake costs
+
+Not all stake is a gift. The Vault sends a validator a bill for a quarter of what its stake brings, Marinade sells its stake in an auction and lets validators hand on to institutions what is above an agreed part, and both keep their bills where everybody can read them. For epoch 1125 there were bills for 166 validators, 142 SOL together, half of them below 0.14 SOL. Since August 2024 it was more than 200,000 SOL, and the most in one epoch 2,357 SOL, at the end of January 2025.
+
+`pool_fees_sol`, the last field of a row in `income/{vote account}.json`, is what all of them together have charged a validator for this epoch. It is not taken off `net_sol`, and it is null until the bills are there, a few hours after the end of the epoch, and where nobody can tell: for an auction of the past we have what it asked for, and a bond that did not hold that much has sometimes paid and sometimes not. What it asked for agrees with the bills that still stand on the chain, 152 of three epochs, to 0.4%. The method: [`automation/pool_fees.py`](automation/pool_fees.py).
+
 ### What DoubleZero pays
 
 DoubleZero sells a feed of fresh blocks. A validator that sends its blocks there gets a part of what the customers pay, by the number of its leader slots that arrive, and since August 2026 a program on Solana pays that once a month. For November it was 28,796 USDC for 386 validators, 22 USDC for the one in the middle. SONDA reads the program and the public export of the DoubleZero Foundation, which has the slots of every epoch. The two agree to the slot: for each of the four months the slots of the export are the weights on the chain.
@@ -520,6 +526,7 @@ sonda/
 │   ├── block_income.py             What a leader slot brings, by place and by software
 │   ├── earnings.py                 Does a validator pay for its admission ticket, and out of what
 │   ├── income.py                   The same epoch by epoch, source by source, with the subsidy of Jito
+│   ├── pool_fees.py                What the stake pools charge a validator for their stake
 │   ├── doublezero_pay.py           What DoubleZero pays for the blocks of a validator, and whose money waits for an address
 │   ├── survival.py                 Who is still there after 90, 180 and 365 days, by stake and by place
 │   ├── what_followed.py            What became of the stake after a move, a new commission or an outage

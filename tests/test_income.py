@@ -70,7 +70,7 @@ def made(tmp_path):
 def test_every_source_has_its_own_column(made):
     rows, _, _ = made
     assert rows["big"][-2] == {"epoch": 1065, "stake_sol": 400_000, "slots": 100, "skipped": 1, "commission_sol": 3.0, "fees_sol": 1.0, "tips_sol": 0.2, "gravity_sol": 0.2, "rakurai_sol": 0.05,
-                               "landx_sol": 0, "preconf_sol": 0, "bam_sol": 0, "cost_sol": 0.8, "net_sol": 3.65}
+                               "landx_sol": 0, "preconf_sol": 0, "bam_sol": 0, "cost_sol": 0.8, "net_sol": 3.65, "pool_fees_sol": None}
     assert (rows["small"][-2]["fees_sol"], rows["small"][-2]["bam_sol"], rows["small"][-2]["net_sol"]) == (0.04, 0.31, -0.45)
 
 
