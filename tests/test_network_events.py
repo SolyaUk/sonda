@@ -1,5 +1,7 @@
 """What the public channel is told: when something begins and when it is over, and nothing in between."""
 
+import json
+
 import network_events
 
 FRANKFURT, TOKYO = ("Example Host", "DE", "Frankfurt am Main"), ("Another Host", "JP", "Tokyo")
@@ -75,3 +77,17 @@ def test_the_message_of_an_epoch_counts_the_pairs_that_do_not_hear_each_other():
     said = lambda turns: network_events.epoch_begins({"figures": network_events.facts(snapshot(1125, turns), [row], ())}, network_events.facts(snapshot(1126, turns), [row], ()))[0]
     assert "131 pairs of servers do not hear each other, which cost them 42 SOL of vote rewards." in said(86000)       # two servers once
     assert "hear each other" not in said(5000)                                                     # the service was off for most of the epoch
+
+
+def test_who_goes_over_to_its_other_server_has_not_moved():
+    two = {"kind": "spare", "main": {"provider": "A", "country_code": "DE", "city": "Berlin"}, "second": {"provider": "B", "country_code": "NL", "city": "Amsterdam"}}
+
+    def snapshot(epoch, *homes):
+        rows = [{"vote_account": f"V{i}", "identity_pubkey": f"I{i}", "role": "validator", "activated_stake_lamports": 10, "stake_percentage": 1.0, "second_server": known,
+                 "geolocation": {"provider": provider, "country_code": country, "city": "City"}} for i, (provider, country, known) in enumerate(homes)]
+        return network_events.facts({"epoch": epoch, "metrics": {}}, rows, ())
+    memory = {"figures": snapshot(1125, ("A", "DE", two), ("A", "DE", None), ("A", "DE", {**two, "kind": "maybe"}))}
+    memory = json.loads(json.dumps(memory))                                                        # the memory is a file
+    said = network_events.epoch_begins(memory, snapshot(1126, ("B", "NL", two), ("B", "DE", None), ("B", "NL", {**two, "kind": "maybe"})))[0]
+    assert "Moved: 2 to another host and 1 to another country.\n1 went over to its other server, in another place." in said and "pairs" not in memory["figures"]
+    assert "went over" not in network_events.epoch_begins({"figures": snapshot(1125, ("A", "DE", two))}, snapshot(1126, ("C", "FR", two)))[0]      # a third one: that is a move

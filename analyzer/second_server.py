@@ -16,7 +16,8 @@ Mainnet on 24 December 2026, 690 validators: 421 went to a spare server twice or
 and 127 were never seen anywhere else. That does not say that these have none: it may stand there and nobody has needed it.
 
 How right it is: with what was known on the first of September, October, November and December, the next change of the address was to a server
-that this rule had named in 79 to 87 of 100 cases, in 3 to 11 to another known one, and in the rest to a new one.
+that this rule had named in 79 to 87 of 100 cases, in 3 to 11 to another known one, and in the rest to a new one, nine times in ten for a visit
+too. By network and country it was right in 84 to 91.
 
 epochs.py writes second_server.json at the start of every epoch. It has addresses and is not published. In between the analyzer goes on counting,
 follow(), and says in which place the second server stands, since when the validator runs where it runs, and whether a node waits at the other one.

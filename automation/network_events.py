@@ -545,7 +545,7 @@ def epoch_begins(memory, now):
     before = memory.get("figures")
     if before and before["epoch"] == now["epoch"]:
         return []
-    memory["figures"] = now
+    memory["figures"] = {k: x for k, x in now.items() if k != "pairs"}
     if not before:
         return []
     was = lambda key: before.get(key) if before["epoch"] == now["epoch"] - 1 else None
@@ -553,9 +553,13 @@ def epoch_begins(memory, now):
     came, left = len(set(now["votes"]) - then), len(then - set(now["votes"]))
     people = [f"{came} joined"] * bool(came) + [f"{left} left"] * bool(left)
     lines = [f"🏁 *Mainnet, epoch {now['epoch']}*", "", f"{now['voting']} validators vote{': ' + both(people) if people else ''}."]
-    moved = [(sum(1 for v, p in now["homes"].items() if v in before["homes"] and before["homes"][v][k] != p[k]), what) for k, what in ((0, "another host"), (1, "another country"))]
+    ways = {v: (list(before["homes"][v]), list(p)) for v, p in now["homes"].items() if v in before["homes"] and list(before["homes"][v]) != list(p)}
+    own = {v for v, (a, b) in ways.items() if v in (now.get("pairs") or {}) and a in now["pairs"][v] and b in now["pairs"][v]}       # from one of its two servers to the other
+    moved = [(sum(a[k] != b[k] for v, (a, b) in ways.items() if v not in own), what) for k, what in ((0, "another host"), (1, "another country"))]
     if any(n for n, _ in moved):
         lines.append(f"Moved: {both([f'{n} to {what}' for n, what in moved if n])}.")
+    if own:
+        lines.append(f"{len(own)} went over to {'its' if len(own) == 1 else 'their'} other server, in another place.")
     if now.get("missed"):
         lines.append(f"In the last epoch {now['missed'][0]} missed no votes and {now['missed'][1]} missed more than 1%.")
     if now.get("unheard"):
@@ -588,6 +592,12 @@ def home(r):
     return (g.get("provider") or g.get("asn_name"), g.get("country_code"), g.get("metro") or g.get("city")) if g.get("country_code") and (g.get("provider") or g.get("asn_name")) else None
 
 
+def two_homes(r):
+    """[provider, country] of the two servers of a validator, see second_server.py; None when we are not sure that it has two"""
+    x = r.get("second_server") or {}
+    return [[x[k]["provider"], x[k]["country_code"]] for k in ("main", "second")] if x.get("kind") in ("spare", "by_turns") and x["main"] and x["second"] else None
+
+
 def checks(snapshot):
     rows = {}
     for r in snapshot.get("records") or []:
@@ -617,6 +627,7 @@ def facts(snapshot, validators, firedancer):
     missed = [p["missed_own_pct"] for p in missed if p.get("missed_own_pct") is not None]
     way = ((metrics.get("votes") or {}).get("previous") or {}).get("on_the_way") or {}          # see unheard.py; of a whole epoch only
     return {"epoch": snapshot["epoch"], "votes": sorted(r["vote_account"] for r in validators), "homes": {r["vote_account"]: home(r)[:2] for r in validators if home(r)},
+            "pairs": {r["vote_account"]: two_homes(r) for r in validators if two_homes(r)},
             "fees": {r["vote_account"]: [r["commission"], round(r.get("stake_percentage") or 0, 4)] for r in validators if r.get("commission") is not None},
             "voting": sum(not r.get("delinquent") for r in validators), "missed": [sum(x == 0 for x in missed), sum(x > 1 for x in missed)] if len(missed) >= 100 else None,
             "unheard": [way["couples"], way["cost_sol"]] if way.get("turns", 0) >= WAY_TURNS and way.get("couples", 0) > 1 and way.get("cost_sol") else None,

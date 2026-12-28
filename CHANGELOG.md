@@ -13,6 +13,7 @@ New:
 Changed:
 
 - **Two of three moves are a way back.** 671 of the 1,024 moves since 25 May 2026 went to a place where the validator had been before, mostly between two servers that it has. The history and the feed of a validator say "Went back" then, no longer "Moved". `returns` in `moves.json` and `week.json` marks them, now also when it was there before April 2026, back to May 2024
+- The message about a new epoch in the public channel no longer counts those as moved that only went over to their other server
 
 ## 28 December 2026 (3.36.0)
 
