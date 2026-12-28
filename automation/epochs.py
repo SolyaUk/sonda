@@ -116,6 +116,7 @@ import host_feeds
 import proven_places
 import provider_series
 import release_history
+import second_server
 import series_upload
 import skipped_slots
 import stake_sources
@@ -1077,6 +1078,12 @@ def main():
     save(out / "since.json", {"meta": cluster.meta(),             # for the analyzer, geolocation.since; not published
                               "validators": here_since(cluster, moves, past("stays") if args.cluster == "mainnet-beta" else None)})
     save(out / "last_seen.json", {"meta": cluster.meta(), "validators": last_seen(cluster)})
+    try:
+        known = {vote: spans for vote, spans in software(cluster)["identities"].items() if vote in cluster.rows[-1]}
+        save(out / "second_server.json", {"meta": cluster.meta(), "written": round(time.time()),                 # with addresses: not published
+                                          "validators": second_server.of_database(conn, args.cluster, known, time.time())})
+    except Exception as e:
+        logger.warning(f"{args.cluster}: nothing about second servers: {type(e).__name__}: {e}")
     on_map(moves["places"], spots)
     chain = {}
     if args.cluster == "mainnet-beta":

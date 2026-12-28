@@ -2,6 +2,14 @@
 
 What has changed for those who use SONDA, the newest first. File names are paths below `https://data.sonda.network/`, and [docs/DATA.md](docs/DATA.md) says what is in them. The number in brackets is the version of the analyzer, `analyzer_version` in every snapshot. The site has a [history of its own](https://github.com/SolyaUk/sonda-network/commits/main).
 
+## 28 December 2026 (3.37.0)
+
+New:
+
+- **The second server of a validator.** `second_server`: where the server stands to which its identity goes when the first one is updated or fails, how often it was there and when for the last time, what the two share (the data centre, the provider, the city, the country or nothing), on which one it runs right now and since when, and whether a node waits on the other. SONDA reads it from the addresses that it has seen once a minute since 25 May 2026: 421 of 690 validators have a spare server, 80 take turns between two. `metrics.second_servers` has the sums, and the README what the figures say
+- SONDA pings the servers on which a validator waits as well, so their places are proven like all others
+- `place` in `sfdp.testnet` of a validator: provider, country and city of its node on testnet
+
 ## 28 December 2026 (3.36.0)
 
 New:

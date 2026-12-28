@@ -243,6 +243,23 @@ So it does little in a common year, and a lot in a bad one. Part of the differen
 
 All of it by month, with the last updates of every validator: `epochs/mainnet-beta/updates.json`. The method: [`automation/update_cost.py`](automation/update_cost.py).
 
+### Where the second server stands
+
+Nobody writes down who has a second server. But everybody can see at which address the identity of a validator is, and a server to which it goes and from which it comes back, again and again, is the one that waits. The 690 validators of 24 December 2026, since 25 May:
+
+| | Validators | Share of the stake |
+|---|---|---|
+| Went to a spare server twice or more, and came back | 421 | 58% |
+| Take turns: long at one server, then long at the other | 80 | 24% |
+| Were at another server once | 62 | 4% |
+| Were never seen anywhere else | 127 | 14% |
+
+The last line does not say that they have none: maybe nobody has needed it. In the middle a validator went to its spare server 15 times in these seven months and stayed for 26 minutes. How right the rule is can be tested on the past: with what was known on the first day of September, October, November and December, the next change of the address was to a server that it had named in 79 to 87 of 100 cases.
+
+Of the 501 validators in the first two lines 116 have both servers in the same network and the same country, and 226 in different networks and different countries. That matters when a whole data centre goes dark, but only if somebody moves the identity. On 12 August 88 validators in the network of TeraSwitch were dark together for 31 minutes. Of those that still run today 32 had a second server in another network: 11 went over to it, the first ones after 18 minutes and four when it was over already, and 21 waited. And once dark for ten minutes or longer, validators with a second server did not come back sooner than the others in these months: after 21 to 34 minutes in the middle, by where it stands, and after 24 without one.
+
+`second_server` of a validator says where its second server stands, what the two share, how often it was there, on which one it runs right now and whether a node waits on the other. The address of that node is left out. For the network `metrics.second_servers`. The method: [`analyzer/second_server.py`](analyzer/second_server.py).
+
 ### The program of the Foundation
 
 Half of the validators get stake from the Solana Foundation, and its [delegation program](https://solana.org/delegation-criteria) takes it back from everybody who does not meet its rules. SONDA tells an operator in time. A part of the rules can be compared from outside, minutes after something has changed. The other part only the Foundation can see. It judges every epoch about a day after its end and writes the result on a page for each validator, and SONDA reads all of these pages.
@@ -481,6 +498,7 @@ sonda/
 │   ├── stake_sources.py            On how few decisions the stake hangs: the Foundation, pools, all others
 │   ├── delegation_program.py       What the delegation program of the Foundation asks for, and who passes
 │   ├── unheard.py                  Which leaders do not get whose votes
+│   ├── second_server.py            Which server of a validator is its spare one, and on which it runs
 │   ├── bam_registry.py             Where the BAM nodes are, and which software finds them after 1 February 2027
 │   ├── shared_fate.py              How much of the stake would go dark together
 │   └── README.md                   Detailed usage and reference

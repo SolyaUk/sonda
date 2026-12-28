@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-geo_watch.py - is a node where the databases say it is? Checked by ping (v1.2, 2026-12-25)
+geo_watch.py - is a node where the databases say it is? Checked by ping (v1.3, 2026-12-28)
 
 No answer comes back faster than light travels in fiber: 1 ms means that a node is
 at most 102 km away from the probe. So a short answer proves a place, and an answer
@@ -9,7 +9,7 @@ nothing: detours are common, even inside one city. That is why only the shortest
 answers count, never the average, and a crooked route cannot make up a wrong place:
 in the worst case the place stays unproven.
 
-For every address of a validator, and again every RECHECK_DAYS:
+For every address of a validator, of the server on which it waits, and of an RPC node, and again every RECHECK_DAYS:
   1. probes of different networks near the place that SONDA shows now, or those that
      were close to another node of the same provider in the same city;
   2. if they are not close (NEAR_MS), more networks there, then one probe in each big
@@ -449,9 +449,9 @@ class GeoWatch(threading.Thread):
         """{ip: {"name", "cluster", "stake", "at", "city", "country_code", "port"}} from the published files, and the names of places."""
         nodes, known = {}, Counter()
         for rank, cluster in enumerate(self.clusters):
-            for kind in ("validators", "rpc"):
-                try:
-                    with open(os.path.join(self.data_dir, "current", cluster, f"{kind}.json")) as f:
+            for kind, path in enumerate((("current", cluster, "validators.json"), ("epochs", cluster, "second_nodes.json"), ("current", cluster, "rpc.json"))):
+                try:                          # the second ones: servers on which a validator waits, see second_server.py
+                    with open(os.path.join(self.data_dir, *path)) as f:
                         records = json.load(f)["records"]
                 except FileNotFoundError:
                     continue
@@ -464,7 +464,7 @@ class GeoWatch(threading.Thread):
                         known[(g["city"], g.get("region") or "", g["country_code"], *at)] += 1
                     node = {"name": r.get("name") or r.get("identity_pubkey", "")[:8], "cluster": cluster, "at": at, "port": r.get("gossip_port"),
                             "city": g.get("city"), "country_code": g.get("country_code"), "asn": g.get("asn"), "provider": g.get("provider"),
-                            "order": (kind == "rpc", rank, -(r.get("activated_stake_lamports") or 0))}
+                            "order": (kind, rank, -(r.get("activated_stake_lamports") or 0))}
                     if ip not in nodes or node["order"] < nodes[ip]["order"]:
                         nodes[ip] = node
         return nodes, known

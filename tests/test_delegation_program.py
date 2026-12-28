@@ -212,10 +212,12 @@ def test_the_node_on_testnet():
     needs = {"900": {**NOW, "firedancer": "26.12.0"}, "901": {**NOW, "firedancer": "26.12.0"}, "902": {**THEN, "firedancer": "26.12.0"}}
     nodes = {"T1": ("Agave", "4.5.2", False), "T2": ("Agave", "4.5.0-rc.1", False), "T3": ("Firedancer", "26.11.4", True), "T4": ("Jito", "4.5.1", False)}
     people = [{**person(f"m{i}"), "testnet": f"T{i}"} for i in range(1, 6)] + [person("m6")]
-    metrics, rows = program.report(VERSIONS, 1125, people, "2026-12-26", BEGINS.get, {"epoch": 900, "versions": needs, "nodes": nodes})
+    at = {"provider": "Hetzner", "country_code": "DE", "city": "Falkenstein"}
+    metrics, rows = program.report(VERSIONS, 1125, people, "2026-12-26", BEGINS.get, {"epoch": 900, "versions": needs, "nodes": nodes, "places": {"T1": at}})
     there = metrics["testnet"]
     assert [(v["epoch"], v["not_ready"]) for v in there["versions"]] == [(900, 2), (902, 3)] and (there["not_seen"], there["delinquent"]) == (1, 1)
-    assert rows["m1"]["testnet"] == {"seen": True, "client": "Agave", "version": "4.5.2", "delinquent": False, "version_from_epoch": None, "version_needed": None}
+    assert rows["m1"]["testnet"] == {"seen": True, "client": "Agave", "version": "4.5.2", "delinquent": False, "version_from_epoch": None, "version_needed": None, "place": at}
+    assert rows["m3"]["testnet"]["place"] is None
     assert (rows["m3"]["testnet"]["version_from_epoch"], rows["m3"]["testnet"]["version_needed"]) == (900, "26.12.0")
     assert rows["m5"]["testnet"]["seen"] is False and rows["m6"]["testnet"] is None and not any(r["fails"] for r in rows.values())
     said = timeline.warnings([{"vote_account": v, "client_type": "JitoBAM", "version": "4.5.2", "sfdp": r} for v, r in rows.items()], None, None, program=metrics)

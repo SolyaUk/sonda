@@ -36,6 +36,11 @@ from Solana clusters and produces JSON snapshots.
   functions: `automation/vote_watch.py` counts with them every 20 seconds, the analyzer makes
   `votes.unheard` and `votes.leaves_out` of the count.
 
+- **`second_server.py`**: which server of a validator is its spare one, from the addresses of the last
+  seven months. `automation/epochs.py` judges once an epoch (`second_server.json`, with addresses, not
+  published), the analyzer goes on counting in between and publishes the place: `record.second_server`,
+  `metrics.second_servers`. `second_nodes.json` tells `automation/geo_watch.py` which of them to ping.
+
 - **`delegation_program.py`**: the rules of the delegation program of the Solana Foundation, and who
   meets them. The lowest releases for the running epoch and the next five come from
   `api.solana.org`, read by `upgrades.py`; the other limits, and what only the Foundation knows,

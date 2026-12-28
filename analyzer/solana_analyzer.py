@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
 """
-Solana Network Decentralization Analyzer v3.36
+Solana Network Decentralization Analyzer v3.37
 ==============================================
+Changes in v3.37.0 (2026-12-28):
+- The second server of a validator, record.second_server: where its identity
+  goes when the first one is updated or fails, how often it has done that, in
+  which place it stands, whether the validator runs on it right now, and whether
+  the one that waits is in gossip, with which release. From the addresses of the
+  last seven months (automation/second_server.py); metrics.second_servers
+
 Changes in v3.36.0 (2026-12-28):
 - A validator that is changing its identity keeps its place, its client and its
   blocks. The operator writes the new identity into the vote account first, and
@@ -551,6 +558,7 @@ try:
 except ImportError:
     upgrades = None
 import delegation_program         # v3.28: the rules of the Foundation's program, analyzer/delegation_program.py
+import second_server              # v3.37: which server of a validator is its second one, analyzer/second_server.py
 import unheard                    # v3.28: which leader leaves out whose votes, analyzer/unheard.py
 import bam_registry               # v3.31: where the BAM nodes are and who finds them after 1 February 2027, analyzer/bam_registry.py
 import random
@@ -640,7 +648,7 @@ DZ_LIST_TIMEOUT = 25
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.36.0"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.37.0"   # published in every snapshot; raise it with every change of the data
 
 # v3.29: the price of a SOL in US dollars, an account that Pyth keeps on mainnet (https://docs.pyth.network/price-feeds)
 PRICE_ACCOUNT = "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE"
@@ -1006,6 +1014,7 @@ class NodeInfo:
     is_offline: bool = False
     identity_next: Optional[Dict] = None    # v3.36: the vote account names another identity than the one under which the server runs
     seen_epoch: Optional[int] = None        # v3.36: not in gossip, its place and its software are those of this epoch
+    second_server: Optional[Dict] = None    # v3.37: where its identity goes when the first server is updated or fails
     is_co_hosted: bool = False
     co_hosted_with: Optional[List[str]] = None
     multi_ip_count: int = 1
@@ -2464,6 +2473,8 @@ class SolanaNetworkAnalyzer:
         self.bam_subsidy = None                  # v3.30: metrics.bam_subsidy, mainnet
         self.tip_accounts = None                 # v3.31: metrics.tip_accounts, mainnet
         self.doublezero_pay = None               # v3.32: metrics.doublezero_pay, mainnet
+        self.second, self.second_written = {}, None                 # v3.37: second_server.json
+        self.second_servers = None               # v3.37: metrics.second_servers
         self.jito_check = None                   # v3.20: the rules of the Jito steward applied by us (mainnet)
         self.records: List[NodeInfo] = []
         self.all_ips: Set[str] = set()
@@ -2555,6 +2566,7 @@ class SolanaNetworkAnalyzer:
         # v3.10: BLS pubkeys on every cluster (VAT is active on mainnet and
         # testnet as well). Cached per vote account, see _fetch_bls_pubkeys.
         self._fetch_bls_pubkeys()
+        self._read_second_servers()  # v3.37: epochs/<cluster>/second_server.json, non-critical
         try: self._process_geolocation()
         except DBIPQuotaError as e:
             logger.warning(f"⚠️  DB-IP quota exhausted: {e}, secondary sources used for new IPs")
@@ -2563,6 +2575,7 @@ class SolanaNetworkAnalyzer:
         self._apply_geo_overrides()
         self._apply_measured_locations()  # v3.13.8
         self._canonicalize_asn_names()  # v3.11: one name per ASN, provider level
+        self._attach_second_servers()  # v3.37
         self._detect_co_hosted(); self._determine_version_status(); self._calculate_superminority()
         self._judge_validators()     # v3.16
         self._attach_stake_sources()  # v3.26, needs the places; non-critical
@@ -5317,7 +5330,9 @@ class SolanaNetworkAnalyzer:
             if (now - datetime.fromisoformat(doc["meta"]["timestamp"])).total_seconds() > 7200:
                 return None
             return {"epoch": doc["meta"]["epoch"], "versions": self.upgrades_doc["program"].get("testnet"),
-                    "nodes": {r["identity_pubkey"]: (r.get("client_type"), r.get("version"), bool(r.get("delinquent"))) for r in doc["records"]}}
+                    "nodes": {r["identity_pubkey"]: (r.get("client_type"), r.get("version"), bool(r.get("delinquent"))) for r in doc["records"]},
+                    "places": {r["identity_pubkey"]: {"provider": g.get("provider"), "country_code": g["country_code"], "city": g.get("metro") or g.get("city")}
+                               for r in doc["records"] for g in [r.get("geolocation") or {}] if g.get("country_code") not in (None, "", "??")}}        # v3.37
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
             logger.debug(f"testnet nodes of the program: {type(e).__name__}")
             return None
@@ -5750,6 +5765,64 @@ class SolanaNetworkAnalyzer:
         if moved or basis:
             logger.info(f"Locations corrected: {moved} by ping, " + ", ".join(f"{n} by {k}" for k, n in basis.items()))
 
+    def _read_second_servers(self):
+        """v3.37: the two servers of every validator that has been seen at two, from second_server.json (second_server.py, once an epoch). It has
+        their addresses, which are looked up together with all others."""
+        self.second, self.second_written = {}, None
+        try:
+            with open(os.path.join(self.data_dir or "", "epochs", self.cluster, "second_server.json")) as f:
+                doc = json.load(f)
+            if not self.genesis_hash or doc["meta"]["genesis"] == self.genesis_hash:
+                self.second, self.second_written = doc["validators"], doc["written"]
+                self.all_ips.update(x[k] for x in self.second.values() for k in ("main", "second"))
+        except FileNotFoundError:
+            return
+        except Exception as e:                    # the snapshot does not wait for it
+            logger.warning(f"⚠️  Second servers: {type(e).__name__}: {e}")
+
+    def _attach_second_servers(self):
+        """v3.37: record.second_server and metrics.second_servers. switched.json remembers where everybody was a minute ago, and second_nodes.json
+        tells geo_watch.py which addresses to ping. Both have addresses and stay here."""
+        self.second_servers = None
+        if not self.second:
+            return
+        try:
+            folder, now, before = os.path.join(self.data_dir, "epochs", self.cluster), time.time(), {}
+            path = os.path.join(folder, "switched.json")
+            if os.path.exists(path):
+                with open(path) as f:
+                    doc = json.load(f)
+                before = doc["votes"] if doc["written"] == self.second_written else {}
+            def place(ip):
+                g = self.geo_data.get(ip)
+                known = g and g.country_code and g.country_code != "??"
+                return {"provider": g.provider, "country_code": g.country_code, "city": g.metro or normalize_city(g.city), "basis": basis_of(g)} if known else None
+            state, nodes, rows = {}, [], []
+            for r in self.records:
+                x = self.second.get(r.vote_account) if r.is_validator and r.vote_account else None
+                if not x:
+                    continue
+                here = r.ip_address if r.seen_epoch is None else None
+                state[r.vote_account] = row = second_server.follow(x, before.get(r.vote_account), here, now)
+                on = {x["main"]: "main", x["second"]: "second"}.get(here, "another") if here else None
+                waits = next((n for n in self.ip_to_records.get(x["main"] if on == "second" else x["second"], ()) if not n.is_validator), None)
+                kind, times, last = second_server.told(x, row, waits is not None, now)
+                main, second = place(x["main"]), place(x["second"])
+                r.second_server = {"kind": kind, "times": times, "last": last, "second": second, "main": main, "apart": second_server.apart(main, second),
+                                   "runs_on": on, "since": row[1] if here else None, "waits": {"in_gossip": waits is not None, "version": waits.version if waits else None}}
+                if not r.delinquent:
+                    rows.append((r.second_server, r.stake_percentage or 0))
+                if waits is not None and self.geo_data.get(waits.ip_address):
+                    nodes.append({"ip_address": waits.ip_address, "identity_pubkey": waits.identity_pubkey, "name": r.name, "gossip_port": waits.gossip_port,
+                                  "activated_stake_lamports": r.activated_stake_lamports, "geolocation": self._build_record(waits)["geolocation"]})
+            self.second_servers = second_server.summary(rows)
+            for name, doc in (("switched.json", {"written": self.second_written, "votes": state}), ("second_nodes.json", {"records": nodes})):
+                with open(os.path.join(folder, name + ".tmp"), "w") as f:
+                    json.dump(doc, f, separators=(",", ":"))
+                os.replace(os.path.join(folder, name + ".tmp"), os.path.join(folder, name))
+        except Exception as e:                    # the snapshot does not wait for it
+            logger.warning(f"⚠️  Second servers: {type(e).__name__}: {e}")
+
     def _detect_co_hosted(self):
         c = 0
         for ip, nodes in self.ip_to_records.items():
@@ -5951,6 +6024,7 @@ class SolanaNetworkAnalyzer:
             "bam_subsidy": self.bam_subsidy,       # v3.30 (mainnet, null elsewhere)
             "tip_accounts": self.tip_accounts,     # v3.31 (mainnet, null elsewhere and while tip_watch.py is not running)
             "doublezero_pay": self.doublezero_pay,  # v3.32 (mainnet, null elsewhere)
+            "second_servers": self.second_servers,  # v3.37 (every cluster; null while epochs.py has not run)
             "upgrades": self.upgrades,             # v3.21 (every cluster; null while upgrades.py has not run)
             "sfdp": self.sfdp,                     # v3.28 (mainnet, null elsewhere)
             "post_quantum": self._pq_metrics(),    # v3.13 step 7 (null without version 2 transactions)
@@ -6461,6 +6535,7 @@ class SolanaNetworkAnalyzer:
             d.update({
                 "vote_account": rec.vote_account,
                 "identity_next": rec.identity_next,                      # v3.36
+                "second_server": rec.second_server,                      # v3.37
                 "commission": rec.commission,
                 "epoch_credits": rec.epoch_credits,
                 "activated_stake_lamports": rec.activated_stake_lamports,

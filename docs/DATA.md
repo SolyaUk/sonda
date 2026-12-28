@@ -192,6 +192,24 @@ Structured JSON with predictable field schemas per node role.
 
 `identity_pubkey` is the identity under which the server of a validator runs. When its vote account names another one already, that one is in `identity_next`, `{ "identity": "...", "from_epoch": 1128 }`, with the first epoch in which the network wants its blocks (null = not known); otherwise `identity_next` is null. A validator that votes while nobody in gossip has its identity keeps the last known place and software for ten epochs: then `role` is `validator-hidden`, `ip_address` is null, and `geolocation.as_of_epoch` says of which epoch they are.
 
+Many validators have a second server. Their identity goes over to it when the first one is updated or fails, and later it comes back. SONDA sees at which address every identity is once a minute, so it can tell the two apart. `second_server` of a validator, on every cluster:
+
+```json
+"second_server": {
+  "kind": "spare",                   // spare: it went there twice or more and came back; by_turns: it stays long at one, then long at the other, there is no first one;
+                                     // maybe: it was there once, or for the last time three months ago and nobody waits there now
+  "times": 17, "last": 1797973016,   // how often it was there in the last seven months, and until when for the last time (Unix time)
+  "second": { "provider": "...", "country_code": "DE", "city": "Frankfurt am Main", "basis": "ping" },       // null = the place is not known; basis as in geolocation
+  "main": { "provider": "...", "country_code": "HK", "city": "Hong Kong", "basis": "ping" },                 // where it stayed for three days or longer for the last time
+  "apart": "elsewhere",              // what the two share: same_place (provider and city), same_provider, same_city, same_country, elsewhere = none of these
+  "runs_on": "main",                 // main, second, another; null = it is not in gossip
+  "since": 1797973016,               // since when it runs there
+  "waits": { "in_gossip": true, "version": "4.5.2" }      // the node without stake on the other server; false = none is in gossip there right now
+}
+```
+
+It is null when SONDA has not seen the validator at a second server since 25 May 2026. That does not say that there is none: maybe nobody has needed it. The address of a server that waits is not published. `metrics.second_servers` counts the validators that vote right now: `kinds` and `apart` (without the ones that are `maybe`) with `validators` and `stake_pct`, `on_the_second_now` those that run on their spare server at this moment, `waits_in_gossip`, and the `providers` with the most second servers.
+
 What is about to be switched on is in `metrics.upgrades`, on every cluster, and what a validator is missing in `upgrades` of its record:
 
 ```json
@@ -348,8 +366,9 @@ Who is in the delegation program of the Solana Foundation has `sfdp`, everybody 
   "votes_below": 0, "votes_of": 10,  // in how many of the epochs that the Foundation has judged, ten at most, it was under 95
   "votes_count": true,               // it has 25,000 SOL or more, so the rule about votes is for it
   "others_sol": 70912,               // stake that is not from the Foundation: with more than 1,000,000 a validator leaves the program
-  "testnet": { "seen": true, "client": "JitoBAM", "version": "4.5.1", "delinquent": false, "version_from_epoch": null, "version_needed": null },
-                                     // its node on testnet, by the epochs of testnet; null when testnet could not be read
+  "testnet": { "seen": true, "client": "JitoBAM", "version": "4.5.1", "delinquent": false, "version_from_epoch": null, "version_needed": null,
+               "place": { "provider": "...", "country_code": "DE", "city": "Frankfurt am Main" } },
+                                     // its node on testnet, by the epochs of testnet; null when testnet could not be read; place: null when it is not in gossip
   "place": { "provider_pct": 0.92, "site_pct": 0.06, "over": null },
                                      // how much of all stake is at its provider and in its data centre; over: "provider" (25%) or "site" (15%)
   "official": {                      // how the Foundation has judged the epoch metrics.sfdp.official.epoch, null = it has no page for this validator

@@ -159,7 +159,8 @@ def on_testnet(testnet, keys, passes):
         client, text, dark = testnet["nodes"].get(key) or (None, None, None)
         first, need, taken = judged(plan, client, text) if key in testnet["nodes"] else (None, None, [])
         late.update(e for e, ok in taken if ok is False)
-        out[key] = {"seen": key in testnet["nodes"], "client": client, "version": text, "delinquent": dark, "version_from_epoch": first, "version_needed": need}
+        out[key] = {"seen": key in testnet["nodes"], "client": client, "version": text, "delinquent": dark, "version_from_epoch": first, "version_needed": need,
+                    "place": (testnet.get("places") or {}).get(key)}
     return {"epoch": testnet["epoch"], "versions": [{"epoch": e, "agave": need["agave"], "firedancer": need["firedancer"], "not_ready": late[e]} for e, need in plan],
             "not_seen": sum(not r["seen"] for r in out.values()), "delinquent": sum(bool(r["delinquent"]) for r in out.values()),
             "passes": passes, "of": TESTNET_OF}, out
