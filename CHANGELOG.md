@@ -11,6 +11,7 @@ New:
 Fixed:
 
 - `bls_pubkey`, the key with which a validator signs its votes, was up to a week old: we took it for something that never changes, and it changes together with the authorized voter. On 29 December two of 648 were old. Now it is read from the vote accounts every hour, for validators that do not vote too
+- `features.pending` had accounts that are no features. Anybody can make an account of the feature program, and it waits forever: two on mainnet, one on testnet, five on devnet, none of them in any release of Agave or Firedancer. They are in `features.unknown` now and do not count
 
 ## 29 December 2026 (3.40.0)
 

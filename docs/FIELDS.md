@@ -159,7 +159,7 @@ Records of `infrastructure.json` have `endpoint`: `provider` (`jito`, `harmonic`
 | `cluster`, `epoch`, `slot`, `epoch_completed_percent` | Where the chain stands |
 | `genesis_hash`, `genesis_cached` | Which chain it is; true = nobody could be asked this time, and it is the last known one |
 | `analyzer_version` | The release of SONDA, see [CHANGELOG.md](../CHANGELOG.md) |
-| `features` | Feature gates of the runtime: `total_count`, `active_count`, `pending_count`, and the `pending` ones |
+| `features` | Feature gates of the runtime: `total_count`, `active_count`, `pending_count`, and the `pending` ones, which open with the next epoch. `unknown`: accounts of the feature program that no release of Agave or Firedancer knows. Anybody can make one, it waits forever and nothing depends on it |
 | `consensus` | `mode`: `alpenglow` or `tower`; the state of the gate that switches, `simd_0326`, its `feature_id`, and when it did: `activation_slot`, `activation_epoch` |
 | `record_counts` | How many nodes there are of every `role` |
 

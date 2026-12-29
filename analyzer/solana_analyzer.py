@@ -3,6 +3,8 @@
 Solana Network Decentralization Analyzer v3.40
 ==============================================
 Changes in v3.40.1 (2026-12-29):
+- features.unknown: accounts of the feature program that no release knows, two on
+  mainnet, one on testnet, five on devnet. They were in features.pending.
 - record.bls_pubkey comes straight from the vote accounts, for all of them every
   hour, also for validators that do not vote. It was kept for a week as if it
   could not change; it does, together with the authorized voter.
@@ -5101,7 +5103,8 @@ class SolanaNetworkAnalyzer:
 
         Output structure (v6.3 — removed `inactive` field):
           self.features = {total_count, active_count, pending_count,
-                           pending: [{id, description, activation_epoch}, ...]}
+                           pending: [{id, description, activation_epoch}, ...],
+                           unknown: [id, ...]}   # v3.40.1
         """
         # Steps 1 and 2: the gates themselves. Step 3: descriptions, from the
         # CLI. Without the gates its status column tells the consensus mode, so
@@ -5149,12 +5152,18 @@ class SolanaNetworkAnalyzer:
 
         self.gate_epochs = {f["id"]: self._epoch_of_slot(f["activation_slot"]) if f["status"] == "active" else None for f in features_raw}
         # Step 4 — categorize and enrich
+        # v3.40.1: anybody can make an account of the feature program with a key of his own. No software knows it, so it waits forever and nothing
+        # depends on it. Until now every one of them was counted as pending. The fork of the community cluster has gates that are in no catalog.
+        texts = (self.upgrades_doc or {}).get("texts") or {}                      # of every release and of the development branches
+        judge = self.cluster in GENESIS_FIXED and len(descriptions) + len(texts) >= AGAVE_FEATURE_NAMES_MIN
         active_count = 0
-        pending = []
+        pending, unknown = [], []
         for f in features_raw:
-            f["description"] = descriptions.get(f["id"])  # may be None
+            f["description"] = descriptions.get(f["id"]) or texts.get(f["id"])    # may be None
             if f["status"] == "active":
                 active_count += 1
+            elif judge and not f["description"]:
+                unknown.append(f["id"])
             else:  # pending
                 # Compute activation_epoch placeholder — pending features have
                 # no activation slot yet, so we don't know when they'll activate
@@ -5185,8 +5194,9 @@ class SolanaNetworkAnalyzer:
             "active_count": active_count,
             "pending_count": len(pending),
             "pending": pending,
+            "unknown": unknown,
         }
-        logger.info(f"✅ Features: {active_count} active, {len(pending)} pending (total {total})")
+        logger.info(f"✅ Features: {active_count} active, {len(pending)} pending (total {total}), {len(unknown)} accounts that no release knows")
         self.consensus = self._derive_consensus(features_raw, descriptions)
         self.api_cache.set("consensus", chain_key, self.consensus)
         logger.info(f"🏔  Consensus: {self.consensus['mode']} (SIMD-0326 {self.consensus['simd_0326']}, id {self.consensus['feature_id']})")
