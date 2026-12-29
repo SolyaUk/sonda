@@ -70,7 +70,7 @@ data.sonda.network/
 │   │   ├── closed_accounts.json     Mainnet only: vote accounts that had stake once and are closed today, to complete the past
 │   │   ├── block_income.json        ~40 KB, mainnet only: what a leader slot brings, by place and by software
 │   │   ├── earnings.json            ~65 KB, mainnet only: what an epoch brings to every validator, next to the price of its ticket
-│   │   ├── income.json              ~40 KB, mainnet only: what the epochs since May 2024 have brought to all validators, by source and by stake
+│   │   ├── income.json              ~65 KB, mainnet only: what the epochs since May 2024 have brought to all validators, by source and by stake
 │   │   ├── income/{vote}.json       ~10 KB, mainnet only: the same for one validator, a row per epoch
 │   │   ├── doublezero.json          ~5 KB, mainnet only: how many of the blocks arrive at DoubleZero, and what it pays for them month by month
 │   │   ├── after_move.json          ~15 KB, mainnet only: what validators earned before and after they moved, and those who stayed
@@ -325,6 +325,12 @@ The old addresses of BAM go away on 1 February 2027, and from then on a validato
 `ready` and `not_ready` do not always add up to `validators`: some builds do not tell their release.
 
 `epochs/mainnet-beta/income.json` has the sums of all validators by source (`all`, one number for each of `epochs`) and for every group of stake how many validators voted, their income and what was left for the one in the middle (`by_stake`). `free` and `paid` in a group are those that took no commission of the rewards in that epoch and those that did, `{ validators, median_income_sol }`, null before Alpenglow: most of the difference between two validators of the same size comes from there.
+
+`epochs` has every fourth epoch until 1080. What the fees in all blocks have brought is there without a gap, one number for every epoch from `from_epoch` to `to_epoch`:
+
+```json
+"blocks": { "from_epoch": 613, "to_epoch": 1127, "fees_sol": [10247.7, 11578.8], "fees_sol_a_day": [4569.8, 5222.5] }      // a day: an epoch took more than two of them in 2024 and takes one since October 2026
+```
 
 What that is in dollars: `metrics.sol_usd` (mainnet), the price of a SOL that Pyth writes to an account on the chain about once a minute, null when it is older than half an hour:
 

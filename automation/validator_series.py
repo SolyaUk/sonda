@@ -215,6 +215,7 @@ def publish(raws, cluster, migration, epoch, config):
         with gzip.open(part, "wt", compresslevel=6) as f:
             json.dump({"docs": {**kept["docs"], **docs}, "starts": kept["starts"]}, f, separators=(",", ":"))
         part.replace(store)
+    (path.parent / "starts.json").write_text(json.dumps(kept["starts"]))         # {epoch: unix time}, for income.py
     earned = {vote: [max(FIRST_SNAPSHOT, d["from_epoch"]), d["performance_pct"][max(0, FIRST_SNAPSHOT - d["from_epoch"]):]] for vote, d in docs.items()}
     (path.parent / "performance.json").write_text(json.dumps(earned, separators=(",", ":")))
     rewards = staker_rewards(docs, cluster, migration)

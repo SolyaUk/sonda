@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-source_watch.py - how much of the stake of mainnet the Foundation and the pools gave, epoch by epoch (v1.3, 2026-12-28)
+source_watch.py - how much of the stake of mainnet the Foundation and the pools gave, epoch by epoch (v1.4, 2026-12-29)
 
 Trillium keeps for every finished epoch since May 2024 how much of the stake of each validator came from the Solana
 Foundation and from the stake pools (see analyzer/stake_sources.py for how this is read). One file per epoch is kept in
@@ -193,15 +193,29 @@ class SourceWatch(threading.Thread):
             folder.mkdir(parents=True, exist_ok=True)
             (folder / "prices.json").write_text(json.dumps(prices))
         earned = json.loads((self.data / "series" / "earned.json").read_text())
-        docs, every = income.build(income.blocks(self.folder, [e for e in have if e in days]), earned, self.gifts(), days, prices={int(e): x for e, x in prices.items()}, bills=self.bills.read())
+        docs, every = income.build(income.blocks(self.folder, [e for e in have if e in days]), earned, self.gifts(), days, prices={int(e): x for e, x in prices.items()}, bills=self.bills.read(),
+                                   starts=self.starts(), past=income.past_blocks())
         if not every:
             return True
+        own = self.data / "epochs" / CLUSTER / "income.json"               # for datasets.py
+        own.parent.mkdir(parents=True, exist_ok=True)
+        own.write_text(json.dumps(every, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
         for vote in docs:
             docs[vote]["doublezero"] = doublezero_pay.of_one(self.shares.get(vote))
         sent, failed = self.send(docs, f"epochs/{CLUSTER}/income/", folder / "uploaded.json")
         _, more = self.send({"income": every}, f"epochs/{CLUSTER}/", folder / "uploaded_all.json")
         logger.info(f"income: {sent} of {len(docs)} files, epochs {every['meta']['from_epoch']}..{every['meta']['to_epoch']}" + (f", {len(failed + more)} not uploaded ({(failed + more)[0]})" if failed or more else ""))
         return not failed and not more
+
+    def starts(self):
+        """{epoch: unix time at which it began}, written by validator_series.py once an epoch; until then they are in what it keeps for itself"""
+        folder = self.data / "series"
+        for read in (lambda: json.loads((folder / "starts.json").read_text()), lambda: json.loads(gzip.decompress((folder / "kept.json.gz").read_bytes()))["starts"]):
+            try:
+                return {int(e): t for e, t in read().items()}
+            except (OSError, ValueError, KeyError):
+                continue
+        return {}
 
     def identities(self):
         """{vote: [[first epoch, last epoch, identity], ...]}, written by epochs.py"""
