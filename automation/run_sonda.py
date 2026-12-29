@@ -43,7 +43,6 @@ Typical config.yaml clusters section:
 """
 
 import argparse
-import gzip
 import json
 import logging
 import os
@@ -105,6 +104,8 @@ CARDS_INTERVAL = 3600           # v6.14: link_cards.py draws what has changed, i
 POOLS_TIMEOUT = 900
 
 BACKUP_RETENTION_DAYS = 7       # How long to keep local backups
+BACKUP_RETRY = 3600             # v6.23: after a backup that failed; the main loop comes by every 30 seconds
+DISK_INTERVAL = 3600            # v6.23: is there room for the next backup, and for much more than the workers need
 PRUNE_DATA_KEEP_DAYS = 0        # 0 = never prune. SONDA is an accumulating archive (CHARTER).
 
 
@@ -615,6 +616,7 @@ class Maintenance:
         self.state = self._load_state()
 
         self.last_wal_checkpoint = 0
+        self.backup_again = self.disk_again = 0
 
         self.backups_dir = Path(paths.get("backups_dir",
                                           Path(paths["data_dir"]) / "backups"))
@@ -663,21 +665,34 @@ class Maintenance:
             except Exception as e:
                 logger.warning(f"daily summary failed: {e}")
 
+        # v6.23: a disk that gets full is told days before the workers stop at MIN_DISK_FREE_MB
+        if time.monotonic() >= self.disk_again:
+            self.disk_again = time.monotonic() + DISK_INTERVAL
+            try:
+                self._watch_disk(today)
+            except Exception as e:
+                logger.warning(f"disk check failed: {type(e).__name__}")
+
         # SQLite backup at BACKUP_HOUR:00 UTC
         if (now.hour >= BACKUP_HOUR
-                and self.state.get("last_backup_date") != today):
+                and self.state.get("last_backup_date") != today
+                and time.monotonic() >= self.backup_again):
             try:
                 self._do_backup()
                 self.state["last_backup_date"] = today
                 self._save_state()
             except Exception as e:
                 logger.warning(f"backup failed: {e}")
-                try:
-                    self.notifier.send_data_quality_warning(
-                        "maintenance", f"SQLite backup failed: {str(e)[:200]}"
-                    )
-                except Exception:
-                    pass
+                self.backup_again = time.monotonic() + BACKUP_RETRY
+                if self.state.get("backup_failed") != today:      # v6.23: once a day, not with every try
+                    self.state["backup_failed"] = today
+                    self._save_state()
+                    try:
+                        self.notifier.send_data_quality_warning(
+                            "maintenance", f"SQLite backup failed: {str(e)[:200]}. The next try is in an hour"
+                        )
+                    except Exception:
+                        pass
 
         # Weekly prune on Sunday PRUNE_HOUR:00 UTC. Disabled when
         # PRUNE_DATA_KEEP_DAYS is 0 (v6.9): the 90-day prune deleted a month
@@ -784,20 +799,18 @@ class Maintenance:
             except Exception as e:
                 logger.debug(f"WAL checkpoint: {e}")
 
+    def _watch_disk(self, today):
+        """One message a day to the private bot as long as there is less room than two backups take."""
+        free, needs = shutil.disk_usage(self.ts.data_dir).free, self.ts.backup_room()
+        if free < 2 * needs and self.state.get("disk_told") != today:
+            self.state["disk_told"] = today
+            self._save_state()
+            self.notifier.send_data_quality_warning(
+                "maintenance", f"The disk gets full: {free / 1e9:.0f} GB free. The nightly copy of the database needs {needs / 1e9:.0f} GB for some minutes, and below 0.5 GB SONDA stops")
+
     def _do_backup(self):
         """Create a gzipped SQLite backup and try to upload to R2."""
-        # Use timeseries' own backup_db to get a consistent copy
-        try:
-            # Prefer the method built into timeseries if available
-            backup_path = self.ts.backup_db()
-        except Exception:
-            # Fallback: gzip-copy the DB file directly
-            db_src = self.ts.db_path
-            ts_stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-            backup_path = self.backups_dir / f"timeseries-{ts_stamp}.db.gz"
-            with open(db_src, "rb") as src, gzip.open(backup_path, "wb") as dst:
-                shutil.copyfileobj(src, dst)
-
+        backup_path = self.ts.backup_db()
         logger.info(f"💾 backup saved: {backup_path}")
 
         # Retention: remove backups older than BACKUP_RETENTION_DAYS

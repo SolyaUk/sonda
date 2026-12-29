@@ -47,6 +47,7 @@ Usage CLI (for testing):
 import argparse
 import json
 import logging
+import shutil
 import subprocess
 import threading
 import time
@@ -546,6 +547,12 @@ class Notifier:
             lines.append(f"  IP changes: {ip_changes}")
             lines.append(f"  New entities seen: {new_ents}")
             lines.append("")
+
+        try:
+            disk = shutil.disk_usage(self.ts.data_dir)
+            lines.append(f"Disk: {disk.free // 10**9} GB free of {disk.total // 10**9}")
+        except OSError as e:
+            logger.warning(f"daily summary, disk: {type(e).__name__}")
 
         self.debug_bot.send("\n".join(lines))
         self.state["last_daily_summary"] = today

@@ -51,6 +51,7 @@ def confirmed_genesis(snapshot):
     return None if snapshot.get("genesis_cached") else snapshot.get("genesis_hash")
 
 
+BACKUP_LEAVES = 2 * 10**9             # bytes that a backup leaves free while it runs
 OLD_CHAINS = "before-2026-12-25"      # epochs recorded without a genesis hash, see _add_genesis_to_epochs
 
 SCHEMA = """
@@ -1611,26 +1612,41 @@ class TimeSeries:
     # -----------------------------------------------------------------------
 
     def backup_db(self) -> str:
-        """Create a gzipped backup of the DB. Returns path."""
+        """Create a gzipped backup of the DB. Returns path.
+        v6.11: for some minutes the copy takes as much room as the database. So it asks for the room first, and whatever
+        happens, neither the copy nor half an archive stays on the disk."""
         backup_dir = self.data_dir / "backups"
         backup_dir.mkdir(parents=True, exist_ok=True)
         today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         backup_path = backup_dir / f"timeseries-{today}.db.gz"
-
-        with self._conn() as c:
-            # Ensure consistent backup via SQLite backup API
-            tmp_db = backup_dir / f"timeseries-{today}.db.tmp"
-            bck = sqlite3.connect(str(tmp_db))
-            c.backup(bck)
-            bck.close()
-
-        with open(tmp_db, "rb") as src, gzip.open(backup_path, "wb") as dst:
-            shutil.copyfileobj(src, dst)
-        tmp_db.unlink()
+        tmp_db, part = backup_dir / f"timeseries-{today}.db.tmp", backup_dir / f"timeseries-{today}.part"
+        for old in (*backup_dir.glob("timeseries-*.db.tmp"), *backup_dir.glob("timeseries-*.part")):
+            old.unlink(missing_ok=True)                          # the service was stopped in the middle of an earlier one
+        needs, free = self.backup_room(), shutil.disk_usage(backup_dir).free
+        if free < needs:
+            raise OSError(f"no room for the copy: {free / 1e9:.1f} GB free, it needs {needs / 1e9:.1f}")
+        try:
+            with self._conn() as c:
+                # Ensure consistent backup via SQLite backup API
+                bck = sqlite3.connect(str(tmp_db))
+                try:
+                    c.backup(bck)
+                finally:
+                    bck.close()
+            with open(tmp_db, "rb") as src, gzip.open(part, "wb") as dst:
+                shutil.copyfileobj(src, dst)
+            part.replace(backup_path)
+        finally:
+            tmp_db.unlink(missing_ok=True)
+            part.unlink(missing_ok=True)
 
         size_mb = backup_path.stat().st_size / 1024 / 1024
         logger.info(f"💾 Backup: {backup_path.name} ({size_mb:.1f}MB)")
         return str(backup_path)
+
+    def backup_room(self) -> int:
+        """So many bytes have to be free for a backup: the copy, the archive made of it, and something for all the others."""
+        return int(self.db_path.stat().st_size * 1.15) + BACKUP_LEAVES
 
     def prune_old_data(self, days_keep: int = 90) -> dict:
         """Delete rows older than N days. Returns counts of deleted rows."""
