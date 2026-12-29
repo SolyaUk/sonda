@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
 """
-Solana Network Decentralization Analyzer v3.40
+Solana Network Decentralization Analyzer v3.41
 ==============================================
+Changes in v3.41.0 (2026-12-29):
+- metrics.chain.finality_lag_slots_avg and finality_ms_avg: finality on average
+  over the last hour. One moment says 0 or 1, and which of the two is chance.
+- pool_ranks.solstrategies: score_30d, days_30d and rank_30d, the average of 30
+  days by which that pool chooses.
+
 Changes in v3.40.1 (2026-12-29):
 - features.unknown: accounts of the feature program that no release knows, two on
   mainnet, one on testnet, five on devnet. They were in features.pending.
@@ -675,7 +681,7 @@ DZ_LIST_TIMEOUT = 25
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.40.1"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.41.0"   # published in every snapshot; raise it with every change of the data
 
 # v3.29: the price of a SOL in US dollars, an account that Pyth keeps on mainnet (https://docs.pyth.network/price-feeds)
 PRICE_ACCOUNT = "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE"
@@ -1477,6 +1483,8 @@ DZ_TENANT_MAP_TTL_S = 3600          # `doublezero user list --json` map (tenant,
 # v3.13e: typical slot time = median of our own slot_time_ms samples
 CHAIN_TYPICAL_WINDOW_S = 24 * 3600
 CHAIN_TYPICAL_MIN_SAMPLES = 10
+CHAIN_FINALITY_WINDOW_S = 3600        # v3.41: finality on average over so long
+CHAIN_FINALITY_MIN_SAMPLES = 10
 
 # Trillium "Name (N)" → SONDA canonical mapping. When Trillium is used as a
 # fallback (e.g. if RPC didn't provide clientId for a validator), strip the
@@ -4951,6 +4959,25 @@ class SolanaNetworkAnalyzer:
             logger.warning(f"⚠️  typical slot time: {e}")
         return out
 
+    def _chain_finality(self, lag, passed_s, slot_ms):
+        """v3.41: finality_lag_slots is one moment, 0 or 1 under Alpenglow, and which of the two is chance. This is the average of the last hour,
+        without the tenth at either end. passed_s: the time between the two answers, in which the chain has moved on. None until there are ten
+        scans. Non-critical."""
+        out = {"finality_lag_slots_avg": None, "finality_ms_avg": None}
+        try:
+            now, hist = time.time(), self.api_cache.get("chain_lag_hist", self.cluster, 10**9) or []
+            hist = [h for h in hist if len(h) == 3 and h[0] >= now - CHAIN_FINALITY_WINDOW_S]
+            if lag is not None and slot_ms:
+                hist.append([int(now), round(lag - passed_s * 1000 / slot_ms, 3), round(slot_ms, 1)])
+                self.api_cache.set("chain_lag_hist", self.cluster, hist)
+            if len(hist) >= CHAIN_FINALITY_MIN_SAMPLES:
+                cut = len(hist) // 10
+                average = lambda values: max(0, statistics.mean(sorted(values)[cut:len(hist) - cut]))
+                out = {"finality_lag_slots_avg": round(average(h[1] for h in hist), 1), "finality_ms_avg": round(average(h[1] * h[2] for h in hist))}
+        except Exception as e:
+            logger.warning(f"finality on average: {e}")
+        return out
+
     def _fetch_chain_vitals(self):
         """v3.11: metrics.chain for the homepage top cards (frontend note
         2026-09-07b). Non-critical: any failure leaves self.chain = None and
@@ -4968,8 +4995,8 @@ class SolanaNetworkAnalyzer:
                 except Exception:
                     time.sleep(1)
                     return self._rpc_json(method, [param])
-            slot_f = ask("getSlot", {"commitment": "finalized"})
-            slot_p = ask("getSlot", {"commitment": "processed"})
+            slot_f = ask("getSlot", {"commitment": "finalized"}); answered = time.time()
+            slot_p = ask("getSlot", {"commitment": "processed"}); passed = time.time() - answered
             slot_c = ask("getSlot", {"commitment": "confirmed"})
             height = ask("getBlockHeight", {"commitment": "confirmed"})
             samples = ask("getRecentPerformanceSamples", CHAIN_PERF_SAMPLES) or []
@@ -5009,6 +5036,7 @@ class SolanaNetworkAnalyzer:
                 "source": source,
             }
             self.chain.update(self._chain_typical(self.chain["slot_time_ms"]))  # v3.13e
+            self.chain.update(self._chain_finality(lag, passed, slot_ms))       # v3.41
             logger.info(f"✅ Chain: slot {slot_c}, {self.chain['slot_time_ms']} ms/slot, "
                         f"tps {self.chain['tps']}, finality lag {lag} slots")
         except Exception as e:
@@ -5017,6 +5045,7 @@ class SolanaNetworkAnalyzer:
                                             "tps_non_vote", "tx_per_slot", "finality_lag_slots", "finality_ms",
                                             "cu_per_block_avg", "source")}
             self.chain.update(self._chain_typical(None))  # v3.13e: the typical value survives a bad cycle
+            self.chain.update(self._chain_finality(None, 0, None))
         shred = (self._load_watch("snapshots") or {}).get("shred") or {}      # v3.24
         since = shred.get("since")
         self.chain.update(shred_version=shred.get("version"),

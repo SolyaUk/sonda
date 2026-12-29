@@ -174,7 +174,8 @@ Everything else is in `metrics`. `upgrades`, `rewards`, `earnings`, `commission_
 | `slot`, `block_height` | The newest ones |
 | `slot_time_ms`, `tps`, `tps_non_vote`, `tx_per_slot` | Over the last `window_s` seconds |
 | `slot_time_ms_typical` | The middle of `slot_time_ms_typical_samples` readings in the last `slot_time_ms_typical_window_h` hours |
-| `finality_lag_slots`, `finality_ms` | How far the newest final slot is behind the newest slot |
+| `finality_lag_slots`, `finality_ms` | How far the newest final slot is behind the newest slot at one moment. Under Alpenglow that is 0 or 1, and which of the two is chance |
+| `finality_lag_slots_avg`, `finality_ms_avg` | The same on average over the last hour, without the time that passes between the two questions; null until there are ten scans |
 | `stake_in_gossip_pct`, `delinquent_stake_pct` | The stake that is in gossip, and the stake that does not vote |
 | `shred_version`, `shred_since` | What a node has to know to join, and since when it is this one |
 | `configured_rpcs`, `active_rpc`, `checked_rpcs`, `stale_rpcs`, `rpc_disagreement`, `snapshot_rpc_stale`, `source` | How SONDA has asked: 1 = the first of its servers. A server that stands still while others go on does not make a halt |
@@ -252,7 +253,7 @@ Everything else is in `metrics`. `upgrades`, `rewards`, `earnings`, `commission_
 | `bam.registry` | From 1 February 2027 on, `until`, only a release that knows the list of nodes on the chain finds them: which one it `needs`, who is `ready` and who is not |
 | `bam.ibrl_summary` | The cluster by the same score as `ibrl`: `scored` validators, `ibrl_score` weighted by slots, `median_slot_time_ms`; `flagged`, `flagged_stake_pct` and `slow_windows_pct` only from the explorer |
 | `bam.ibrl_aggregates`, `ibrl_total_validators` | `avg_ibrl_score`, `avg_slot_time_score` and the other figures of `ibrl`, `by_country`, `by_asn`, `by_city` |
-| `rakurai` | The same for Rakurai; null while its list is empty |
+| `rakurai` | The same for Rakurai: the validators on its list that run now (`matched_validators` of `total_validators`, `validators_percent`), their stake (`total_stake_lamports`, `stake_percent`) and where they stand (`country_distribution`, `city_distribution`, `asn_distribution`, `provider_distribution`, `stake_by_country`, `stake_by_provider`); null while its list is empty |
 
 ### Stake and money, summed up
 

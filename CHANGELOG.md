@@ -2,6 +2,19 @@
 
 What has changed for those who use SONDA, the newest first. File names are paths below `https://data.sonda.network/`, and [docs/DATA.md](docs/DATA.md) says what is in them. The number in brackets is the version of the analyzer, `analyzer_version` in every snapshot. The site has a [history of its own](https://github.com/SolyaUk/sonda-network/commits/main).
 
+## 29 December 2026 (3.41.0)
+
+New:
+
+- What the fees in all blocks have brought, for every single epoch since May 2024 and as a figure for a day: `blocks` in `epochs/mainnet-beta/income.json`. Until now it was every fourth epoch, and the second and the third best day of these years fell in between. The table [`datasets/network.csv`](https://data.sonda.network/datasets/network.csv) has both as its last columns
+- The pool of SOL Strategies chooses by the average score of 30 days, and we only had the score of the moment: `score_30d`, `days_30d` and `rank_30d` in `pool_ranks` and in `pools/sol-strategies.json`, `cut` there is the average at the last place. The first hours after the start the ranks are null, until the past of all validators is there
+- `finality_lag_slots_avg` and `finality_ms_avg` in `metrics.chain`: finality on average over an hour. One moment says 0 or 1, and which of the two is chance
+- `todo.json` and the feeds also say when a provider has announced work in the city where the other server of a validator stands. It has to be there when it is needed
+
+Changed:
+
+- `place` in `pools/xshin.json` is true for a validator that is `joining`: the pool has chosen it and the stake comes with the next epoch. `waits` says so, as for JPool
+
 ## 29 December 2026 (3.40.1)
 
 New:
