@@ -1026,15 +1026,17 @@ def told(conn, cluster, trends, moves, record, outages, data_dir, out, analyzer,
         notes = json.loads((out / "timeline_notes.json").read_text())
     except FileNotFoundError:                 # a file that cannot be read stays as it is, and no timeline is written until it is repaired
         notes = {}
+    own = ()
     try:
         now, metrics = json.loads((current / "validators.json").read_text()), json.loads((current / "network_summary.json").read_text())["metrics"]
         today, said = now["meta"]["timestamp"][:10], series_upload.remembered(Path(data_dir) / "notices" / "notices.json").get("notices") or ()
         notes = timeline.noted(notes, today, now["meta"]["epoch"], timeline.of_today(now["records"], metrics, said, today))
         save(out / "timeline_notes.json", notes)
+        own = {r["vote_account"] for r in now["records"] if (x := r.get("second_server")) and x["kind"] != "maybe" and x["runs_on"] in ("main", "second")}
     except (OSError, ValueError, KeyError) as e:
         logger.warning(f"{cluster.cluster}: no new warnings in the timeline: {type(e).__name__}")
     events = timeline.build(cluster, dates, after_move.chains(before, moves), record, outages, past("outages"), states, given, notes,
-                            {code: name for code, (name, _) in analyzer.COUNTRY_INFO.items()}, cluster.shared(analyzer), connections(conn, cluster, up))
+                            {code: name for code, (name, _) in analyzer.COUNTRY_INFO.items()}, cluster.shared(analyzer), connections(conn, cluster, up), own)
     docs = timeline.documents(events, weeks.names(current / "cards.json"))
     return docs, {vote: timeline.feed(doc, dates) for vote, doc in docs.items()}
 

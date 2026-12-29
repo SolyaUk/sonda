@@ -47,6 +47,16 @@ def test_who_goes_back_has_not_moved():
         "Changed the host in Tokyo, from Host 2 to Host 3", "Went back to Host 2 in Tokyo, from Host 3", "Went back from Host 2 in Tokyo to Host 1 in Warsaw"]
 
 
+def test_the_first_epoch_on_the_other_server_is_not_a_move_yet():
+    here = {"a": [(1000, 1008, WARSAW), (1009, 1009, TOKYO)]}
+    assert story(stays=here)[0] == (1009, "moved", "Moved from Host 1 in Warsaw to Host 2 in Tokyo")
+    assert story(stays=here, on_its_own={"a"})[0] == (1009, "moved", "Went over to its other server, at Host 2 in Tokyo")
+    settled = {"a": [(1000, 1007, WARSAW), (1008, 1009, TOKYO)]}
+    assert story(stays=settled, on_its_own={"a"})[0] == (1008, "moved", "Moved from Host 1 in Warsaw to Host 2 in Tokyo")
+    back = {"a": [(1000, 1003, TOKYO), (1004, 1008, WARSAW), (1009, 1009, TOKYO)]}
+    assert story(stays=back, on_its_own={"a"})[0] == (1009, "moved", "Went back from Host 1 in Warsaw to Host 2 in Tokyo")
+
+
 def test_a_newcomer():
     assert story(stays={"a": [(1004, 1009, TOKYO)]}) == [(1004, "first", "Seen for the first time, at Host 2 in Tokyo")]
 

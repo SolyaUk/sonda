@@ -8,7 +8,7 @@ Used by epochs.py at the beginning of every epoch. Results, only what has change
 
   kind             from
   first            the first epoch in which it was there, if that was after the record began
-  moved            moves.json and past_stays.json; visits to a spare server are left out. "Went back" when it had been there before: two of
+  moved            moves.json and past_stays.json; visits to a spare server are left out, and in its first epoch there it "went over". "Went back" when it had been there before: two of
                    three moves since May 2026, because many have two servers and stay on each of them for weeks. Whether it was the only validator in the
                    country then, and, since April 2026, what the move did to its shared risk
   risk             others have changed its shared risk by RISK_STEP points or more, while it stayed where it was, and that has lasted for
@@ -90,9 +90,10 @@ def named(country):
 
 # ----- one kind after the other -----
 
-def moved(chain, record_from, only=lambda epoch, country: None, shares=None):
+def moved(chain, record_from, only=lambda epoch, country: None, shares=None, over=None):
     """chain: [(first epoch, last epoch, (provider, country code, city)), ...], only(epoch, country code): the name of the country when no other
-    validator stood there, shares: {epoch: per cent of all stake that shared its provider or country}"""
+    validator stood there, shares: {epoch: per cent of all stake that shared its provider or country}, over: the running epoch, when the validator
+    is on one of its two servers right now. In the first epoch on the other one nobody knows yet whether it stays"""
     (first, _, (provider, country, city)), out, shares = chain[0], [], shares or {}
     alone = lambda epoch, place: f", the only validator in {name} then" if (name := only(epoch, place)) else ""
     if first > record_from:
@@ -105,6 +106,8 @@ def moved(chain, record_from, only=lambda epoch, country: None, shares=None):
             text = f"Went back to {new[0]} in {new[2]}, from {old[0]}" if back else f"Changed the host in {new[2]}, from {old[0]} to {new[0]}"
         else:
             text = f"{'Went back' if back else 'Moved'} from {old[0]} in {old[2]} to {new[0]} in {new[2]}"
+        if epoch == over and not back:
+            text = f"Went over to its other server, at {new[0]} in {new[2]}"
         text += alone(epoch, new[1]) if new[1] != old[1] else ""
         before, after = next((shares[e] for e in range(epoch - 1, epoch - 6, -1) if e in shares), None), shares.get(epoch)
         if before is not None and after is not None and abs(after - before) >= 1:
@@ -649,10 +652,11 @@ def homes_of(cluster, stays):
     return lambda ts: cluster.epochs[max(0, bisect_right(starts, ts) - 1)], homes
 
 
-def build(cluster, dates, stays, record, outages, before=None, states=None, given=None, notes=None, countries=None, shared=None, links=None):
+def build(cluster, dates, stays, record, outages, before=None, states=None, given=None, notes=None, countries=None, shared=None, links=None, on_its_own=()):
     """{vote: [[date, epoch, kind, text], ...]}, the newest first, for everybody in the current set.
     cluster: Cluster of epochs.py, dates: {epoch: date}, stays: after_move.chains(), before: past_outages.json, states: {identity: [(time, state)]},
-    given: stake_sources.of_foundation(), notes: noted(), countries: {code: name}, shared: {vote: rows of risk()}, links: {identity: states of network()}"""
+    given: stake_sources.of_foundation(), notes: noted(), countries: {code: name}, shared: {vote: rows of risk()}, links: {identity: states of network()},
+    on_its_own: votes that run on one of their two servers right now, see second_server.py"""
     epochs = sorted(dates)
     at = lambda date: next((e for e in reversed(epochs) if dates[e] <= date), epochs[0])
     common, seen, known = Outages(outages, before), defaultdict(list), {}
@@ -671,7 +675,7 @@ def build(cluster, dates, stays, record, outages, before=None, states=None, give
         r, found = record["validators"].get(vote) or {}, []
         own, uptime = r.get("outages") or [], r.get("uptime") or {}
         if stays.get(vote):
-            found += moved(stays[vote], epochs[0], map_of.alone(vote), {row[0]: row[1] for row in shared.get(vote, ())}) + map_of.left(vote, stays[vote])
+            found += moved(stays[vote], epochs[0], map_of.alone(vote), {row[0]: row[1] for row in shared.get(vote, ())}, epochs[-1] if vote in on_its_own else None) + map_of.left(vote, stays[vote])
         found += risk(shared.get(vote, ()), names, largest) + common.stood(vote, own) + network((links or {}).get(row.identity) or [])
         if uptime.get("since"):
             found += steady(own, datetime.fromisoformat(uptime["since"]).replace(tzinfo=timezone.utc).timestamp(), until)
