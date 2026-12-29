@@ -4656,6 +4656,7 @@ class SolanaNetworkAnalyzer:
                     d["target_sol"] = round(float(e.get("target_pool_stake_sol") or 0), 2)
                 elif pool == "solstrategies" and e:
                     d["location_penalty"] = e.get("location_penalty"); d["components"] = e.get("components")
+                    d.update({k: e.get(k) for k in ("rank_30d", "score_30d", "days_30d")})          # v3.41: what the pool goes by
                 elif pool == "jpool_perf" and e:
                     d["has_perf_stake"] = bool(e.get("has_perf_stake")); d["perf_stake_sol"] = e.get("perf_stake_sol") or 0  # v3.13 step 4
                 elif pool == "jagpool" and e:                           # v3.18.1: the rank is a rank in the region

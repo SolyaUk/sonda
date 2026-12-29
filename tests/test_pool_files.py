@@ -14,7 +14,7 @@ def validator(n, stake, fate, **ranks):
 
 PEOPLE = [
     validator(1, 300, 10.0, shinobi={"rank": 2, "score": 0.81234, "in_pool": True, "status": "staked", "has_stake": True, "stake_sol": 30000, "noneligibility": []},
-              solstrategies={"rank": 1, "score": 97.94, "has_stake": True, "stake_sol": 7000, "location_penalty": -0.541,
+              solstrategies={"rank": 1, "score": 97.94, "rank_30d": 3, "score_30d": 91.27, "days_30d": 30, "has_stake": True, "stake_sol": 7000, "location_penalty": -0.541,
                              "components": {"asn_concentration_score": -0.28, "city_concentration_score": -0.2, "asncity_concentration_score": -0.061, "tpu_ip_concentration_score": 0}},
               jpool_perf={"rank": 3, "score": None, "has_stake": True, "stake_sol": 9000, "has_perf_stake": True, "perf_stake_sol": 3500}),
     validator(2, 100, 30.0, shinobi={"rank": 1, "score": 0.9, "in_pool": False, "status": "not_eligible", "has_stake": False, "stake_sol": 0, "noneligibility": ["Blacklisted: some story", "In superminority"]},
@@ -22,7 +22,7 @@ PEOPLE = [
     validator(3, 0, None, jpool_perf={"rank": 2, "score": None, "has_stake": False, "stake_sol": 0, "has_perf_stake": True, "perf_stake_sol": 1.5}),
 ]
 ABOUT = {"shinobi": {"updated": "now", "source_epoch": 7, "pool_stake_sol": 1.5e6, "validators_with_stake": 40, "total_eligible": 354, "cutoff_score": 0.808014},
-         "solstrategies": {"updated": "now", "source_epoch": 7, "pool_stake_sol": 5e5, "validators_with_stake": 75}, "jpool_perf": {"updated": "now", "source_epoch": 7, "validators_with_stake": 108}}
+         "solstrategies": {"updated": "now", "source_epoch": 7, "pool_stake_sol": 5e5, "validators_with_stake": 75, "cutoff_score": 87.74}, "jpool_perf": {"updated": "now", "source_epoch": 7, "validators_with_stake": 108}}
 
 
 def made():
@@ -44,8 +44,10 @@ def test_who_is_on_the_way_out_of_xshin_has_no_place_and_who_comes_has_one():
 
 
 def test_sol_strategies():
-    _, rows = made()
+    docs, rows = made()
     assert rows["pools/sol-strategies.json"][0]["cost"] == {"all": 0.54, "network": 0.28, "city": 0.2, "both": 0.06} and rows["pools/sol-strategies.json"][0]["score"] == 97.9
+    assert [rows["pools/sol-strategies.json"][0][k] for k in ("rank_30d", "score_30d", "days_30d")] == [3, 91.27, 30] and docs["pools/sol-strategies.json"]["pool"]["cut"] == 87.7
+    assert rows["pools/xshin.json"][0]["rank_30d"] is None and docs["pools/jpool.json"]["pool"]["cut"] is None
 
 
 def test_a_place_in_jpool_is_stake_for_the_rank():

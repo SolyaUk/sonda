@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-pools_fetch.py - performance stake pool ranks and pool stake for SONDA (v1.7, 2026-12-27)
+pools_fetch.py - performance stake pool ranks and pool stake for SONDA (v1.8, 2026-12-29)
 
 Writes <paths.data_dir>/pools_cache.json, which the analyzer (v3.13 step 3)
 glues onto validator records as `pool_ranks` and into `metrics.pools`.
@@ -75,6 +75,9 @@ v1.2:
   solstrategies location_penalty and components are null when Stakewiz counted
                 nothing (score 0 and every component 0: validators that are
                 down came out with a penalty of 0).
+                v1.8: score_30d, days_30d, rank_30d, the average of 30 days by
+                which the pool chooses (wiz_days.py); cutoff_score = that of
+                the last place.
   stake         with_stake counts validators holding more than POOL_DUST_SOL:
                 Jito and JPool keep about 1 SOL on accounts they do not fund.
 
@@ -110,6 +113,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 import steward_rules
 import validator_series
 import validator_age
+import wiz_days
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("pools_fetch")
@@ -661,7 +665,7 @@ def fetch_shinobi(prev, force):
     return out
 
 
-def fetch_solstrategies(prev, force):
+def fetch_solstrategies(prev, force, data_dir=None):
     r = requests.get(STAKEWIZ_URL, timeout=120, headers=UA)
     r.raise_for_status()
     rows = r.json()
@@ -685,7 +689,16 @@ def fetch_solstrategies(prev, force):
         }
         if v.get("epoch") is not None:
             epochs.add(int(v["epoch"]))
-    logger.info(f"solstrategies: {len(ranked)} ranked (Stakewiz epoch {max(epochs) if epochs else None})")
+    months = {}
+    if data_dir:                                      # v1.8: the pool itself goes by the average of 30 days
+        try:
+            months = wiz_days.Days(data_dir).read({vote: e["score"] for vote, e in ranked.items()})
+        except Exception as e:                        # the scores of this moment do not depend on it
+            logger.warning(f"scores of 30 days: {clean(e)}")
+    rank = wiz_days.places(months) if len(months) >= len(ranked) * 0.98 else {}     # a rank among a part of them says nothing
+    for vote, e in ranked.items():
+        (e["score_30d"], e["days_30d"]), e["rank_30d"] = months.get(vote, (None, None)), rank.get(vote)
+    logger.info(f"solstrategies: {len(ranked)} ranked (Stakewiz epoch {max(epochs) if epochs else None}), {len(months)} with the scores of 30 days")
     return {"source": "api.stakewiz.com/validators", "source_epoch": max(epochs) if epochs else None,
             "updated": now_iso(), "total_ranked": len(ranked), "ranked": ranked}
 
@@ -860,7 +873,7 @@ def main():
 
     run("jito", fetch_jito, rpc)
     run("shinobi", fetch_shinobi)
-    run("solstrategies", fetch_solstrategies)
+    run("solstrategies", fetch_solstrategies, data_dir)
     if epoch is not None:
         run("jpool_perf", fetch_jpool, epoch)
     run("jagpool", fetch_jagpool)
@@ -876,6 +889,8 @@ def main():
     # solstrategies funds whoever is in its on-chain list; that count is its live number of places
     if pools.get("solstrategies") and (stake.get("solstrategies") or {}).get("meta", {}).get("with_stake") is not None:
         pools["solstrategies"]["places"] = stake["solstrategies"]["meta"]["with_stake"]
+        last = [e["score_30d"] for e in pools["solstrategies"]["ranked"].values() if e.get("rank_30d") == pools["solstrategies"]["places"]]
+        pools["solstrategies"]["cutoff_score"] = last[0] if last else None      # v1.8: with so many places this is the last one, by the average of 30 days
 
     def write():
         doc = {"version": CACHE_VERSION, "generated": now_iso(), "epoch": epoch, "pools": pools, "stake": stake}
@@ -902,6 +917,12 @@ def main():
         return
     if "check" in only:
         write()
+        try:                                  # v1.8: a minute while there is somebody left to ask about, then nothing
+            ranked = (pools.get("solstrategies") or {}).get("ranked") or {}
+            left = wiz_days.Days(data_dir).fill(sorted(ranked, key=lambda vote: ranked[vote]["rank"]))
+            logger.info(f"scores of 30 days: {left} validators left to ask about") if left else None
+        except Exception as e:
+            logger.warning(f"scores of 30 days: {clean(e)}")
     if kept:                                  # v1.5: the same accounts once more, as files for the site
         try:
             validator_series.publish(kept["raws"], kept["cluster"], steward_rules.ALPENGLOW_MIGRATION_EPOCH, epoch, cfg)

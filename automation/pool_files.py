@@ -1,5 +1,5 @@
 """
-pool_files.py - the stake pools with a public ranking, one small file each (v1.0, 2026-12-27)
+pool_files.py - the stake pools with a public ranking, one small file each (v1.1, 2026-12-29)
 
   current/mainnet-beta/pools/xshin.json, pools/sol-strategies.json, pools/jpool.json
 
@@ -15,9 +15,10 @@ import statistics
 
 POOLS = {"xshin": "shinobi", "sol-strategies": "solstrategies", "jpool": "jpool_perf"}
 FIELDS = ("vote", "identity", "name", "logo_v", "rank", "score", "place", "status", "member", "waits", "why", "cost", "country_code", "city", "provider", "lat", "lon",
-          "shared_fate_pct", "stake_sol", "delinquent", "commission_pct", "mev_commission_pct", "kept_pct")
+          "shared_fate_pct", "stake_sol", "delinquent", "commission_pct", "mev_commission_pct", "kept_pct", "rank_30d", "score_30d", "days_30d")
+MONTH = ("rank_30d", "score_30d", "days_30d")                              # SOL Strategies: what the pool goes by, see wiz_days.py
 FROM_CARD = ("country_code", "metro", "provider", "lat", "lon", "shared_fate_pct", "stake_sol", "delinquent", "commission_pct", "mev_commission_pct", "kept_pct")
-WAITS_SOL = 2                              # JPool: a place with less than that behind it is still waiting for its stake
+WAITS_SOL = 2                              # JPool and xSHIN: a place with less than that behind it is still waiting for its stake
 COUNTS_SOL = 1000                          # what a place is worth: without those whose stake is only coming or going
 COSTS = {"network": "asn_concentration_score", "city": "city_concentration_score", "both": "asncity_concentration_score"}
 
@@ -66,12 +67,12 @@ def tables(validators, pools, cards, meta):
             if place and given >= COUNTS_SOL:
                 shares.append(given)
             rows.append([vote, card["identity"], card["name"], card["logo_v"], entry.get("rank"), score_of(name, entry), place, entry.get("status") if name == "xshin" else None,
-                         bool(entry.get("has_stake")), place and given < WAITS_SOL if name == "jpool" else None, why_not(entry) if name == "xshin" else None,
-                         cost_of(entry) if name == "sol-strategies" else None, *(card[k] for k in FROM_CARD)])
+                         bool(entry.get("has_stake")), place and given < WAITS_SOL if name in ("jpool", "xshin") else None, why_not(entry) if name == "xshin" else None,
+                         cost_of(entry) if name == "sol-strategies" else None, *(card[k] for k in FROM_CARD), *(entry.get(k) for k in MONTH)])
         out[f"pools/{name}.json"] = {
             "meta": {**meta, "count": len(rows), "source_epoch": about.get("source_epoch"), "updated": about["updated"]},
             "pool": {"stake_sol": about.get("pool_stake_sol"), "share_sol": round(statistics.median(shares)) if shares else None, "members": about.get("validators_with_stake"),
                      "places": sum(row[6] for row in rows), "eligible": about.get("total_eligible") if name == "xshin" else None,
-                     "cut": round(about["cutoff_score"] * 100, 1) if name == "xshin" and about.get("cutoff_score") is not None else None, "network_risk_pct": risk},
+                     "cut": None if about.get("cutoff_score") is None or name == "jpool" else round(about["cutoff_score"] * (100 if name == "xshin" else 1), 1), "network_risk_pct": risk},
             "fields": FIELDS, "rows": rows}
     return out

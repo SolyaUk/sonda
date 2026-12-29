@@ -100,6 +100,7 @@ Every record has `identity_pubkey`, `role`, `name`, the address with its ports, 
 | `eligible`, `in_set`, `failed`, `validator_age` | Jito: it keeps all rules, it had a place at the last scoring, the rules that it missed, its age by the count of Jito |
 | `next` | Jito: the same rules today and, in `at_scoring`, at the coming scoring if everybody goes on as now: `rank`, `place`, `failed`, `leaves` and `back` (see `jito.json`). `commission_max`, `mev_commission_avg`, `age`, `bam_epochs` and `votes_ratio_pct` are what the rules look at |
 | `status`, `in_pool`, `pool_rank`, `rank_eligible`, `noneligibility`, `target_sol` | xSHIN: what the pool does with it, whether it is in, its rank among those in the pool and among those that qualify, why it does not qualify, the stake that it is to get |
+| `score_30d`, `days_30d`, `rank_30d` | SOL Strategies: the average of 30 days, by which the pool chooses, over how many days it is, and the rank by it. null as long as we do not have the 30 days, the rank until we have them of all |
 | `location_penalty`, `components` | SOL Strategies: what its place costs, made of `asn_concentration_score`, `city_concentration_score`, `asncity_concentration_score` and `tpu_ip_concentration_score` |
 | `has_perf_stake`, `perf_stake_sol` | JPool: the stake that it has for its yield |
 | `region`, `region_validators`, `target_sol`, `parts` | JagPool: the region and how many are ranked there, the stake that it is to get and what it is made of by the words of the pool: `perf`, `directed`, `goods` and so on |
