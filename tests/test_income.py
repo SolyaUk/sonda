@@ -98,6 +98,13 @@ def test_the_subsidy_that_waits_and_all_together(made):
     assert low["validators"] == [0, 0, 2, 2, 1] and low["median_net_sol"][:4] == [None, None, -0.63, -0.625]
 
 
+def test_who_takes_a_commission_and_who_does_not(made):
+    _, _, every = made
+    low, high = (next(b for b in every["by_stake"] if b["from_sol"] == start) for start in (0, 250_000))
+    assert low["free"] == {"validators": [None, None, 2, 2, 1], "median_income_sol": low["median_income_sol"]} and low["paid"] == {"validators": [None, None, 0, 0, 0], "median_income_sol": [None] * 5}
+    assert high["paid"]["validators"] == [None, None, 1, 1, 1] and high["paid"]["median_income_sol"][2:] == [4.45] * 3 and high["free"]["validators"] == [None, None, 0, 0, 0]
+
+
 def test_an_epoch_that_the_chain_does_not_have_yet_waits(tmp_path):
     files(tmp_path / "blocks")
     _, every = income.build(income.blocks(tmp_path / "blocks", [1064, 1065, 1066]), income.entries(HISTORIES, 1066, FIRST), {}, DAYS)

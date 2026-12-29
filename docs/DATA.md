@@ -343,7 +343,7 @@ The old addresses of BAM go away on 1 February 2027, and from then on a validato
 
 `ready` and `not_ready` do not always add up to `validators`: some builds do not tell their release.
 
-`epochs/mainnet-beta/income.json` has the sums of all validators by source (`all`, one number for each of `epochs`) and for every group of stake how many validators voted, their income and what was left for the one in the middle (`by_stake`).
+`epochs/mainnet-beta/income.json` has the sums of all validators by source (`all`, one number for each of `epochs`) and for every group of stake how many validators voted, their income and what was left for the one in the middle (`by_stake`). `free` and `paid` in a group are those that took no commission of the rewards in that epoch and those that did, `{ validators, median_income_sol }`, null before Alpenglow: most of the difference between two validators of the same size comes from there.
 
 What that is in dollars: `metrics.sol_usd` (mainnet), the price of a SOL that Pyth writes to an account on the chain about once a minute, null when it is older than half an hour:
 

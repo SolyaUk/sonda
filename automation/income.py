@@ -290,6 +290,9 @@ def build(figures, earned, subsidy, days, price=earnings.PRICE, prices=None, bil
             put("income", [sum(y or 0 for y in x[4].values()) for x in inside])
             put("net", [x[6] for x in inside if x[6] is not None])
             middle["validators", low].append(len(inside))
+            for name, some in (("free", [x for x in inside if x[4]["commission"] == 0]), ("paid", [x for x in inside if x[4]["commission"]])):      # most of the difference between two of the same size
+                put(f"{name}_income", [sum(y or 0 for y in x[4].values()) for x in some])
+                middle[f"{name}_validators", low].append(len(some) if alpenglow else None)
         for vote, stake, slots, skipped, money, cost, net in each:
             fees = billed(e, vote)
             lines[vote].append([e, round(stake), slots, skipped, *(None if x is None else round(x, 4) for x in money.values()), cost, None if net is None else round(net, 4), None if fees is None else round(fees, 4)])
@@ -314,6 +317,7 @@ def build(figures, earned, subsidy, days, price=earnings.PRICE, prices=None, bil
         "meta": {"cluster": "mainnet-beta", "format": 1, "from_epoch": epochs[0], "to_epoch": epochs[-1], "ticket_sol": price, "subsidy_from_epoch": SUBSIDY_FROM, "claim_epochs": CLAIM_EPOCHS,
                  "pools": pool_fees.POOLS, "not_counted": ["doublezero"], "sources": ["ValidatorHistory of Jito", "Trillium", "Jito"]},
         "epochs": epochs, "dates": [days[e][:10] for e in epochs], "all": {f"{k}_sol": sums[k] for k in (*SOURCES, "cost", "pool_fees")},
-        "by_stake": [{"from_sol": low, "to_sol": high, "validators": middle["validators", low], "median_income_sol": middle["income", low], "median_net_sol": middle["net", low]}
+        "by_stake": [{"from_sol": low, "to_sol": high, "validators": middle["validators", low], "median_income_sol": middle["income", low], "median_net_sol": middle["net", low],
+                      **{k: {"validators": middle[f"{k}_validators", low], "median_income_sol": middle[f"{k}_income", low]} for k in ("free", "paid")}}
                      for low, high in zip(earnings.BANDS, earnings.BANDS[1:])]}
     return docs, every
