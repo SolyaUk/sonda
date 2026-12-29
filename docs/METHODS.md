@@ -141,6 +141,7 @@ A list sorted by stake or by a performance score puts exchanges and private node
 | **Time offline** | Minutes and outages in the last 30 and 90 days and since May 2026, from snapshots taken every minute. Checked against vote credits on the chain over 52,000 pairs of validator and epoch |
 | **Record of commission** | When a validator raised its commission or its share of MEV, on mainnet from the chain for up to 512 epochs |
 | **Commission ahead** | Since June 2026 ([SIMD-0249](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0249-delay-commission-updates.md)) the rewards of an epoch are paid with the commission that stood on chain when the epoch before began. So a raise is there to be seen at least one full epoch before it costs anything, and stake that is deactivated in that time does not pay it. SONDA shows it within a minute |
+| **Slots in time** | How long a validator holds its leader slots, the IBRL score. 100 when a slot lasts up to 203.5 ms, half of that with every 20 ms more, times the part of its slots that it has filled. The score comes from the explorer of BAM; the formula we have read from its numbers, and it gives every score of epoch 1124 to four digits. When the explorer stops, as it did after that epoch, SONDA counts the same score from the slot times of Trillium (`ibrl.source`): nine of ten are then within 4 points of what the explorer says |
 | **Checks** | Misses less than 1% of votes, at least 99.9% online in 90 days, does not hold its leader slots for too long, takes 10% or less, has a name. Each one is passed, failed, or left open when there is nothing to judge by |
 
 Published per validator (`shared_fate`, `uptime`, `commission_record`, `commission_ahead`, `checks`), per cluster (`metrics.validators.decentralization.shared_fate`, `metrics.validators.checks`) and per epoch since April 2026 (`trends.json`), where every change of shared fate is split into three parts: validators that moved, stake that was delegated somewhere else, validators that came and left.
@@ -381,7 +382,7 @@ A node on testnet can cost the stake on mainnet. On 27 December 2026 three valid
 | Source | Data |
 |---|---|
 | **DoubleZero** | Device locations, validator connections, multicast groups; the leader slots that have arrived there, from the public export of the DoubleZero Foundation, and what they are paid, from its program on Solana |
-| **BAM** | Node topology, validator mapping, stake %; IBRL: how long every validator holds its leader slots |
+| **BAM** | Node topology, validator mapping, stake %; IBRL: how long every validator holds its leader slots, see [Slots in time](#what-a-validator-does-for-the-network) |
 | **Rakurai** | MEV-optimized validator detection, geo distribution |
 | **Trillium** | Client types, vote latency, slot duration, SFDP status, stake accounts sorted by who delegates them |
 | **Endpoints** | 90+ infrastructure endpoints with per-service reachability checks |
@@ -441,6 +442,7 @@ An outside source can stop without an error: it keeps answering, with the figure
 | `max_epochs`, `max_days` | The age that is still accepted |
 | `stale` | Older than that |
 | `hidden` | Fields of the validators that are not published until the source is back |
+| `instead` | Only for `ibrl`: the source that stands in while the explorer of BAM is two epochs behind or more, and `explorer_epoch`, where that one stands |
 
 ## What it was checked against
 
@@ -456,4 +458,5 @@ A figure that is counted from outside should be the same as the one of those who
 | Whose stake that pool takes back first | 92 decreases on the chain, 21 December 2026 | The queue stopped at the same validator |
 | Whose stake the Foundation takes back for an old release | What it did on 26 December 2026 | All 18 that SONDA had named lost it. One more did as well: it had updated too late for that epoch, and SONDA had taken it for ready. Now the accounts on the chain are watched too |
 | Which servers do not hear each other | [Vortex](https://vx.tools), which reads the signatures in every block | 53 of 53 pairs are in its list |
+| How long validators hold their slots, counted from Trillium, epochs 1122 to 1124 | The scores of the explorer of BAM | 1,743 scores: half of them the same, nine of ten within 4 points, on average 0.1 more |
 | How many validators there were in 2022 and 2023 | Validator Health Reports of the Foundation | To within 1.5% |

@@ -250,7 +250,7 @@ Not all data changes at the same rate. SONDA caches intelligently.
 | BAM validators, nodes | 2 min | Fast-changing connections |
 | Trillium | 30 min | Updates several times per epoch |
 | Rakurai | 1 hour | Validator list changes slowly |
-| BAM IBRL, stake | 1 hour | IBRL appears an hour after the epoch ends; scores older than 3 epochs are not shown |
+| BAM IBRL, stake | 1 hour | IBRL appears an hour after the epoch ends; two epochs behind, and the same score is counted from Trillium |
 | Stake pools | 30 min | Pools rescore from several times per epoch to once in ten epochs |
 | validator-info | 15 min | On-chain names, sites and icons |
 | Geolocation | 7 to 30 days | Adaptive TTL with jitter, separate SQLite DB |

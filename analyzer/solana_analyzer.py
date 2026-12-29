@@ -1406,8 +1406,15 @@ CONTINENTS = {"EU": "Europe", "NA": "North America", "AS": "Asia", "SA": "South 
 GEO_MEASURED_FILE = "geo_measured.yaml"  # v3.13.8: next to this file
 GEO_WATCH_FILE = "geo.json"              # v3.14: automation/geo_watch.py, in WATCH_DIR, one file for all clusters
 IBRL_FIELDS = ("epoch", "ibrl_score", "slot_time_score", "avg_slot_time_ms", "median_block_build_ms", "raw_excess_ms",
-               "blocks", "skipped_slots", "windows", "slow_windows", "flagged", "mean_flag", "slow_flag", "low_sample")
+               "blocks", "skipped_slots", "windows", "slow_windows", "flagged", "mean_flag", "slow_flag", "low_sample", "source")
 IBRL_MAX_AGE = 3                         # epochs; older scores are not published
+# v3.40: the score halves with every 20 ms that a slot lasts longer than 203.5 ms, times the part of its slots that the
+# validator has filled. That gives all 616 scores of epoch 1124 to four digits. Trillium measures the same slots; its figure
+# without the first slot of a turn, which waits for the leader before, is 16.45 ms shorter (epochs 1122 to 1124, 1,743 pairs):
+# half of the scores counted from it are the same, nine of ten within 4 points
+IBRL_FREE_MS, IBRL_HALF_MS, TRILLIUM_SHORTER_MS = 203.5, 20.0, 16.45
+IBRL_MISSED = 2                          # epochs that the explorer of BAM is behind: from then on we count it ourselves
+IBRL_LEAST_SLOTS = 40                    # fewer are no sample
 
 # v3.18: the age at which figures of an outside source are too old. In epochs where the source names its
 # epoch, in days without a single changed value where it does not.
@@ -1761,6 +1768,18 @@ def doublezero_of(row, epoch, set_up):
         return None
     return {"epoch": epoch, "slots": row["slots"], "led": row["led"], "last_epoch": row["last"], "silent_epochs": silent, "address": row["address"], "months": row["months"],
             "waits": row["waits"], "waits_usdc": round(sum(x for _, x in row["waits"]), 2), "former": row["former"] or None}
+
+
+def slot_score(row, epoch):
+    """v3.40: record.ibrl from the row of a validator at Trillium; None when it had no slot in that epoch. See IBRL_FREE_MS."""
+    led, made, lasts = row.get("leader_slots") or 0, row.get("blocks_produced"), row.get("slot_duration_ex_handoff_mean_ms")
+    if not led or made is None:
+        return None
+    lasts = float(lasts) + TRILLIUM_SHORTER_MS if lasts is not None else None
+    in_time = 100 * 0.5 ** (max(0.0, lasts - IBRL_FREE_MS) / IBRL_HALF_MS) if lasts is not None else None
+    known = {"epoch": epoch, "ibrl_score": round(in_time * made / led, 2) if in_time is not None else None, "slot_time_score": round(in_time, 2) if in_time is not None else None,
+             "avg_slot_time_ms": round(lasts, 2) if lasts is not None else None, "blocks": made, "skipped_slots": led - made, "low_sample": led < IBRL_LEAST_SLOTS, "source": "trillium"}
+    return {k: known.get(k) for k in IBRL_FIELDS}
 
 
 def ticket_of(vote, doc):
@@ -2493,7 +2512,7 @@ class SolanaNetworkAnalyzer:
         self.geo_data: Dict[str, GeolocationData] = {}
         self.geo_discrepancies = []
         self.validator_data = {}; self.trillium_data = {}; self.cluster_health = {}
-        self.bam_nodes_api = []; self.bam_validators_api = {}; self.bam_ibrl_api = {}; self.ibrl_epoch = None
+        self.bam_nodes_api = []; self.bam_validators_api = {}; self.bam_ibrl_api = {}; self.ibrl_epoch = self.ibrl_behind = None
         self.bam_stake_api = {}; self.bam_api_available = False
         self.dz_multicast_groups = []
         self.dz_publishers_by_ip = {}     # client_ip -> [group_codes]
@@ -2550,6 +2569,7 @@ class SolanaNetworkAnalyzer:
         if self.cluster in DZ_CLUSTER_ENV: self._fetch_doublezero()  # v3.13 step 4: mainnet, testnet, alpenglow
         if self.cluster in DZ_CLUSTER_ENV: self._fetch_dz_multicast()  # v3.13 step 4
         if self.cluster == "mainnet-beta": self._fetch_bam()
+        if self.cluster == "mainnet-beta": self._score_slots()    # v3.40
         if self.cluster == "mainnet-beta": self._fetch_rakurai()
         if self.cluster == "mainnet-beta": self._fetch_dz_health()
         if self.cluster == "mainnet-beta": self._fetch_dz_contributors()
@@ -3461,7 +3481,7 @@ class SolanaNetworkAnalyzer:
             # IBRL scores (independent of BAM connection)
             ibrl_v = self.bam_ibrl_api.get(rec.identity_pubkey)
             if ibrl_v:
-                rec.ibrl = {k: round(v, 2) if isinstance(v, float) else v for k, v in ((k, ibrl_v.get(k)) for k in IBRL_FIELDS)}
+                rec.ibrl = {**{k: round(v, 2) if isinstance(v, float) else v for k, v in ((k, ibrl_v.get(k)) for k in IBRL_FIELDS)}, "source": "bam"}
 
         logger.info(f"  ✅ BAM applied: {bam_applied} validators, IBRL: {len(self.bam_ibrl_api)}")
 
@@ -6165,7 +6185,7 @@ class SolanaNetworkAnalyzer:
                     groups[key].append(r)
             result = {}
             for key, recs in sorted(groups.items(), key=lambda x: len(x[1]), reverse=True):
-                agg = {"count": len(recs), "flagged": sum(bool(r.ibrl["flagged"]) for r in recs)}
+                agg = {"count": len(recs), "flagged": sum(bool(r.ibrl["flagged"]) for r in recs) if recs[0].ibrl["source"] == "bam" else None}
                 for f, name in fields.items():
                     vals = [r.ibrl[f] for r in recs if r.ibrl[f] is not None]
                     if vals:
@@ -6185,14 +6205,14 @@ class SolanaNetworkAnalyzer:
         slots = lambda r: n(r, "blocks") + n(r, "skipped_slots")
         stake = sum(r.stake_percentage or 0 for r in vals)
         times = sorted(n(r, "avg_slot_time_ms") for r in vals)
-        flagged = [r for r in vals if r.ibrl["flagged"]]
+        flagged, theirs = [r for r in vals if r.ibrl["flagged"]], vals[0].ibrl["source"] == "bam"      # the flags are tests of the explorer, Trillium has none
         return {
-            "epoch": self.ibrl_epoch, "scored": len(vals),
+            "epoch": self.ibrl_epoch, "source": vals[0].ibrl["source"], "scored": len(vals),
             "ibrl_score": round(sum(r.ibrl["ibrl_score"] * slots(r) for r in vals) / max(1, sum(map(slots, vals))), 2),
             "median_slot_time_ms": times[len(times) // 2],
-            "flagged": len(flagged),
-            "flagged_stake_pct": round(100 * sum(r.stake_percentage or 0 for r in flagged) / stake, 2) if stake else None,
-            "slow_windows_pct": round(100 * sum(n(r, "slow_windows") for r in vals) / max(1, sum(n(r, "windows") for r in vals)), 2),
+            "flagged": len(flagged) if theirs else None,
+            "flagged_stake_pct": round(100 * sum(r.stake_percentage or 0 for r in flagged) / stake, 2) if stake and theirs else None,
+            "slow_windows_pct": round(100 * sum(n(r, "slow_windows") for r in vals) / max(1, sum(n(r, "windows") for r in vals)), 2) if theirs else None,
         }
 
     def _judge_sources(self):
@@ -6233,6 +6253,8 @@ class SolanaNetworkAnalyzer:
 
         if self.cluster == "mainnet-beta":
             by_epoch("ibrl", self.ibrl_epoch)
+            if self.ibrl_behind is not None:
+                out["ibrl"].update(instead="trillium", explorer_epoch=self.ibrl_behind)      # v3.40
             rows = self.trillium_data
             epochs = [int(v["epoch"]) for v in rows.values() if str(v.get("epoch") or "").isdigit()]
             if epochs or "epoch" in (seen.get("trillium") or {}):
@@ -6269,6 +6291,21 @@ class SolanaNetworkAnalyzer:
             with open(path + ".tmp", "w") as f:
                 json.dump(seen, f, separators=(",", ":"))
             os.replace(path + ".tmp", path)
+
+    def _score_slots(self):
+        """v3.40: record.ibrl when the explorer of BAM has stopped, as after epoch 1124 in December 2026: the same score from the slot times of Trillium."""
+        rows = {v.get("vote_account_pubkey"): v for v in self.trillium_data.values()}
+        epoch = max((int(v["epoch"]) for v in rows.values() if str(v.get("epoch") or "").isdigit()), default=None)
+        if epoch is None or self.ibrl_epoch is not None and epoch - self.ibrl_epoch < IBRL_MISSED:
+            return
+        found = {}
+        for r in self.records:
+            r.ibrl = slot_score(rows.get(r.vote_account) or {}, epoch) if r.vote_account else None
+            if r.ibrl:
+                found[r.vote_account] = r.ibrl
+        if found:
+            logger.info(f"  ✅ IBRL scores: the explorer of BAM stands at epoch {self.ibrl_epoch}, {len(found)} of epoch {epoch} from Trillium")
+            self.ibrl_behind, self.ibrl_epoch = self.ibrl_epoch, epoch
 
     def _cat_metrics(self, records):
         m = {"total": len(records), "unique_ips": len(set(r.ip_address for r in records if r.ip_address))}
