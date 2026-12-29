@@ -2,6 +2,11 @@
 """
 Solana Network Decentralization Analyzer v3.40
 ==============================================
+Changes in v3.40.1 (2026-12-29):
+- record.bls_pubkey comes straight from the vote accounts, for all of them every
+  hour, also for validators that do not vote. It was kept for a week as if it
+  could not change; it does, together with the authorized voter.
+
 Changes in v3.40.0 (2026-12-29):
 - mainnet_pubkey on the records of testnet and in its cards.json: the identity of
   the same validator on mainnet, the way back from testnet_pubkey.
@@ -666,7 +671,7 @@ DZ_LIST_TIMEOUT = 25
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.40.0"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.40.1"   # published in every snapshot; raise it with every change of the data
 
 # v3.29: the price of a SOL in US dollars, an account that Pyth keeps on mainnet (https://docs.pyth.network/price-feeds)
 PRICE_ACCOUNT = "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE"
@@ -1120,6 +1125,15 @@ def run_solana_cmd(args, timeout=RPC_TIMEOUT, retries=RPC_RETRIES, desc="", crit
 def no_key(text):
     """An RPC URL, or a message with one inside, without the API key: providers put it after the question mark."""
     return re.sub(r"\?[\w.-]+=[^\s\"')>]+", "", text)
+
+
+def bls_of(data):
+    """v3.40.1: the BLS key from the first bytes of a vote account, None = it has none, or the account is of a version that cannot have one."""
+    version = int.from_bytes(data[:4], "little") if len(data) >= 4 else None
+    at = BLS_AT.get(version)
+    if at is None or len(data) < at + BLS_LENGTH or (version == 3 and data[at - 1] != 1):
+        return None
+    return vage.b58encode(data[at:at + BLS_LENGTH])
 
 
 def price_of(data, now):
@@ -2006,17 +2020,10 @@ API_TTL = {
     "rakurai": 3600,           # 1 hour — validator list changes slowly
 }
 
-# v3.10: BLS pubkey cache (api_cache source "bls"). Keys are stable per vote
-# account, so a long TTL is safe; the per-key jitter spreads refetches.
-BLS_CACHE_TTL_DAYS = 7
-BLS_NEGATIVE_TTL_DAYS = 1      # validators without a key yet are re-checked daily
-# v3.10.1: load control for the per-validator `solana vote-account` calls.
-# Public RPCs and the Helius free tier rate-limit at ~10 requests/s; a
-# rate-limited CLI call burns its whole 10s timeout, so parallelism is kept
-# low and the warm-up is spread over several cycles instead of one.
-BLS_FETCH_WORKERS = 2
-BLS_MAX_FETCH_PER_CYCLE = 100
-BLS_FETCH_BUDGET_S = 90
+# v3.40.1: where the 48 bytes of the BLS key begin in a vote account of version 4 (SIMD-0185, the byte before them says whether there is
+# one) and of version 5 (SIMD-0701, still a proposal, there everybody has one). The account begins with its version, counted from zero.
+BLS_AT, BLS_LENGTH = {3: 145, 4: 152}, 48
+BLS_KEYS_S = 3600         # so often the keys are read again: whoever changes the authorized voter changes this key too
 
 # v3.10: per-cluster fallback ids of the SIMD-0326 (Alpenglow consensus)
 # feature gate, used only when the CLI catalog has no description for it.
@@ -5524,109 +5531,32 @@ class SolanaNetworkAnalyzer:
         }
 
     def _fetch_bls_pubkeys(self):
-        """Fetch BLS Public Keys for all validators on every cluster (v3.10).
-
-        A BLS key is a stable per-vote-account attribute (SIMD-0387), so it
-        is cached in api_cache per (cluster, genesis, vote account) for
-        BLS_CACHE_TTL_DAYS with a deterministic per-key jitter, and refetched
-        only when missing or expired. Validators without a key are
-        negative-cached for BLS_NEGATIVE_TTL_DAYS so newly migrated ones are
-        picked up within a day. A failed refetch keeps the previously known
-        key (stale beats missing). The genesis hash in the key makes a
-        regenesis refetch everything. First mainnet run fetches ~800 keys once
-        (5 workers, about 1-2 min); steady state is ~100 fetches per day.
-        """
-        validators = [r for r in self.records if r.role == "validator" and r.vote_account]
-        if not validators:
-            logger.info("🔑 BLS pubkeys: no validators to query")
-            return
-        chain = (self.genesis_hash or "nogenesis")[:8]
-        to_fetch = []   # (key, rec, stale_value)
-        cached = 0
-        for rec in validators:
-            key = f"{self.cluster}:{chain}:{rec.vote_account}"
-            jitter = int(hashlib.sha1(key.encode()).hexdigest(), 16) % 86400
-            entry = self.api_cache.get("bls", key, BLS_CACHE_TTL_DAYS * 86400 + jitter)
-            if entry is not None and entry.get("bls"):
-                rec.bls_pubkey = entry["bls"]; cached += 1
-                continue
-            if entry is not None:
-                # Negative entry inside the long TTL: honour the short TTL only
-                if self.api_cache.get("bls", key, BLS_NEGATIVE_TTL_DAYS * 86400 + jitter) is not None:
-                    continue
-            stale = self.api_cache.get("bls", key, 10**9)  # any age, for fallback
-            to_fetch.append((key, rec, (stale or {}).get("bls")))
-        if not to_fetch:
-            logger.info(f"🔑 BLS pubkeys: {cached}/{len(validators)} from cache, nothing to fetch")
-            return
-        logger.info(f"🔑 BLS pubkeys: {cached} from cache, fetching {len(to_fetch)} (parallel)...")
-
-        def _fetch_one(rec):
-            # Returns the key, '' when the CLI answered without a BLS line
-            # (confirmed absent), or None on any error (rate limit, timeout).
+        """v3.10: the key with which every validator signs its votes under Alpenglow (SIMD-0387), on every cluster.
+        v3.40.1: straight from the vote accounts, a hundred in one call and only the bytes that say it. Before that every account took a call
+        of the CLI and its answer was kept for a week, as if the key could not change. It does, together with the authorized voter."""
+        rows = [r for r in self.records if r.is_validator and r.vote_account]
+        key, now = f"{self.cluster}:{(self.genesis_hash or 'nogenesis')[:8]}", int(time.time())
+        known = self.api_cache.get("bls_keys", key, 10**9) or {}                    # {vote account: [key or null, when it was read]}
+        read_at = lambda v: known.get(v, (None, 0))[1]
+        votes = {r.vote_account for r in rows}
+        due = sorted((v for v in votes if now - read_at(v) >= BLS_KEYS_S), key=lambda v: (read_at(v), v))
+        got, said = {}, None
+        for size, calls in ((100, 100), (10, 10)):                                  # a public node gives only ten at a time: a few calls, the rest next time
+            left = [v for v in due if v not in got][:size * calls]
             try:
-                r = subprocess.run(
-                    ["solana","--url",self.cluster_url,"vote-account",rec.vote_account],
-                    capture_output=True, text=True, timeout=10
-                )
-                if r.returncode != 0:
-                    return None
-                # Output contains "BLS Public Key: <base58>"
-                for line in r.stdout.splitlines():
-                    if "BLS Public Key:" in line:
-                        bls = line.split("BLS Public Key:", 1)[1].strip()
-                        if bls and len(bls) >= 32:
-                            return bls
-                return ""
-            except (subprocess.TimeoutExpired, Exception):
-                return None
-
-        # v3.10.1: never-fetched keys first, then expired ones; cap per cycle.
-        to_fetch.sort(key=lambda t: 0 if not t[2] else 1)
-        deferred = max(0, len(to_fetch) - BLS_MAX_FETCH_PER_CYCLE)
-        all_to_fetch = to_fetch
-        to_fetch = to_fetch[:BLS_MAX_FETCH_PER_CYCLE]
-        # Expired keys that are not reached this cycle keep their stale value
-        fetched = 0; kept_stale = 0; absent = 0; errors = 0; stopped = False
-        t0 = time.monotonic()
-        chunk_size = BLS_FETCH_WORKERS * 5
-        with ThreadPoolExecutor(max_workers=BLS_FETCH_WORKERS) as ex:
-            for start in range(0, len(to_fetch), chunk_size):
-                if time.monotonic() - t0 > BLS_FETCH_BUDGET_S:
-                    stopped = True; break
-                chunk = to_fetch[start:start + chunk_size]
-                chunk_errors = 0
-                future_to = {ex.submit(_fetch_one, rec): (key, rec, stale) for key, rec, stale in chunk}
-                for fut in as_completed(future_to):
-                    key, rec, stale = future_to[fut]
-                    bls = fut.result()
-                    if bls:
-                        rec.bls_pubkey = bls; fetched += 1
-                        self.api_cache.set("bls", key, {"bls": bls})
-                    elif bls == "":
-                        # CLI answered, no BLS line: confirmed absent, negative-cache it
-                        absent += 1
-                        self.api_cache.set("bls", key, {"bls": None})
-                    elif stale:
-                        # Error (rate limit, timeout): keep the known key, refresh its age
-                        rec.bls_pubkey = stale; kept_stale += 1; chunk_errors += 1
-                        self.api_cache.set("bls", key, {"bls": stale})
-                    else:
-                        # Error and nothing known: no cache entry, retried next cycle
-                        errors += 1; chunk_errors += 1
-                if chunk_errors * 2 > len(chunk):
-                    # More than half of the chunk failed: the RPC is rate limiting
-                    # us; stop for this cycle instead of burning timeouts.
-                    stopped = True; break
-        # Keys deferred by the cap or the stop still get their stale value
-        for key, rec, stale in all_to_fetch:
-            if not rec.bls_pubkey and stale:
-                rec.bls_pubkey = stale
-        have = sum(1 for r in validators if r.bls_pubkey)
-        note = " (stopped early: rate limiting or budget)" if stopped else ""
-        logger.info(f"✅ BLS pubkeys: {fetched} fetched, {cached} cached, {kept_stale} kept stale, "
-                    f"{absent} absent, {errors} errors, {deferred} deferred{note}; "
-                    f"{have}/{len(validators)} validators have a key")
+                for i in range(0, len(left), size):
+                    part = left[i:i + size]
+                    answer = self._rpc_json("getMultipleAccounts", [part, {"encoding": "base64", "dataSlice": {"offset": 0, "length": max(BLS_AT.values()) + BLS_LENGTH}}], timeout=30)
+                    got.update({v: bls_of(base64.b64decode(x["data"][0])) if x else None for v, x in zip(part, answer["value"])})
+                break
+            except Exception as e:                                                  # the last known keys stay
+                said = no_key(str(e))
+        if got:
+            known.update({v: [k, now] for v, k in got.items()})
+            self.api_cache.set("bls_keys", key, {v: x for v, x in known.items() if v in votes or now - x[1] < 86400})
+        for r in rows:
+            r.bls_pubkey = known.get(r.vote_account, (None,))[0]
+        logger.info(f"🔑 BLS pubkeys: {len(got)} of {len(due)} read, {sum(bool(r.bls_pubkey) for r in rows)}/{len(rows)} validators have one" + (f" ({said})" if said else ""))
 
     def _process_geolocation(self):
         logger.info(f"🌍 Geolocation for {len(self.all_ips)} IPs...")

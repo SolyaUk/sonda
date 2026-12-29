@@ -29,7 +29,7 @@ Every record has `identity_pubkey`, `role`, `name`, the address with its ports, 
 | `name`, `website`, `details`, `icon_url` | What the operator has written on the chain with `validator-info` |
 | `logo` | Our copy of the picture, a path on `data.sonda.network`; null = none, or it does not load |
 | `testnet_pubkey`, `mainnet_pubkey` | The identity of the same validator on the other network, for those in the program of the Solana Foundation. The first is on mainnet, the second on testnet |
-| `bls_pubkey` | The key with which it signs its votes under Alpenglow |
+| `bls_pubkey` | The key with which it signs its votes under Alpenglow. It changes together with the authorized voter |
 | `first_seen_epoch` | The first epoch in which the vote account earned credits |
 | `age_epochs`, `age_as_of_epoch` | In how many epochs it has earned credits, up to and with this one: the age by the definition of Jito (JIP-25) |
 | `age_method`, `age_sources` | `jip25`: from the account that Jito keeps on the chain. `history`: from svt.one and our own count, on testnet. `lower_bound`: at least so many. And what it was read from |
