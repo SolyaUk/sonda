@@ -165,6 +165,7 @@ sonda/
 │   └── README.md                   Installation and troubleshooting
 │
 ├── docs/DATA.md                    Which public file has what, and what its fields mean
+├── docs/FIELDS.md                  The snapshots field by field
 ├── docs/METHODS.md                 How everything is counted, and what has come out
 ├── docs/ARCHITECTURE.md            This page
 ├── examples/                       A notebook that draws five years of Solana from the public tables

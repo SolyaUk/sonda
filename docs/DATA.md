@@ -1,12 +1,12 @@
 # What the files contain
 
-Everything that SONDA counts is public at `https://data.sonda.network/`, without a key. This page says which file has what, and what its fields mean. How the figures are made and what they rest on: [METHODS](METHODS.md). What has changed lately: [CHANGELOG](../CHANGELOG.md).
+Everything that SONDA counts is public at `https://data.sonda.network/`, without a key. This page says which file has what, and what its fields mean; the snapshots have so many that they are in [FIELDS](FIELDS.md), one by one. How the figures are made and what they rest on: [METHODS](METHODS.md). What has changed lately: [CHANGELOG](../CHANGELOG.md).
 
 | You want | Take |
 |---|---|
-| The state of a network now | [`current/mainnet-beta/network_summary.json`](https://data.sonda.network/current/mainnet-beta/network_summary.json); the same for `testnet`, `devnet` and `alpenglow-community` |
+| The state of a network now | [`current/mainnet-beta/network_summary.json`](https://data.sonda.network/current/mainnet-beta/network_summary.json), [its fields](FIELDS.md#the-summary-of-a-cluster); the same for `testnet`, `devnet` and `alpenglow-community` |
 | Every validator in one line | [`current/mainnet-beta/cards.json`](https://data.sonda.network/current/mainnet-beta/cards.json) |
-| Everything about every validator | [`current/mainnet-beta/validators.json`](https://data.sonda.network/current/mainnet-beta/validators.json), [its fields](#real-time-snapshot-solana_analyzerpy) |
+| Everything about every validator | [`current/mainnet-beta/validators.json`](https://data.sonda.network/current/mainnet-beta/validators.json), [its fields](FIELDS.md#the-record-of-a-node) |
 | The history in a spreadsheet or a notebook | [eleven tables](#tables-for-spreadsheets-and-notebooks) |
 | The history for a program | [`trends.json`, `past.json`, `past_2021.json`](#epochs-trends-moves-records-outages-endpoints-and-series) |
 | What the operator of each validator should know today | [`current/mainnet-beta/todo.json`](https://data.sonda.network/current/mainnet-beta/todo.json) |
@@ -138,55 +138,36 @@ In a spreadsheet: `=IMPORTDATA("https://data.sonda.network/datasets/network.csv"
 
 ## Real-time snapshot (`solana_analyzer.py`)
 
-Structured JSON with predictable field schemas per node role.
+`validators.json`, `rpc.json` and `infrastructure.json` have one record for each node of a cluster, `network_summary.json` has the figures of the whole cluster. **Every field of them is explained in [FIELDS.md](FIELDS.md)**; this page goes on with those that need an example. In short:
 
 ```json
+// validators.json
 {
-  "timestamp": "2026-05-26T09:55:00.000000+00:00",
-  "cluster": "alpenglow-community",
-  "epoch": 30,
-  "slot": 1641261,
-  "epoch_completed_percent": 39.37,
-  "genesis_hash": "3QWCajStkp68qAAgCjofJ3BpCyYfPQFxSVZppkYrSpju",
-  "features": {
-    "total_count": 278,
-    "active_count": 278,
-    "pending_count": 0,
-    "pending": []
-  },
-  "record_counts": {
-    "validator": 82, "rpc": 4, "infrastructure-node": 2
-  },
-  "records": [
-    {
-      "identity_pubkey": "...",
-      "role": "validator",
-      "ip_address": "1.2.3.4",
-      "geolocation": {
-        "country_code": "US", "city": "Ashburn",
-        "asn": "AS24940", "asn_name": "HETZNER-AS",
-        "confidence": "high", "discrepancy": false
-      },
-      "version": "0.3.2",
-      "client_type": "Anza Alpenglow (1)",
-      "bls_pubkey": "7B34dCYCh9wkUUmBpxrbNNsuU1gxMjRgLBs6PhDCdzMbJeyUu2tgUPkw7zJLLdobuT",
-      "stake_percentage": 1.72,
-      "is_rakurai": null,
-      "dz_connected": false
-    }
-  ],
+  "meta": { "cluster": "mainnet-beta", "epoch": 1128, "timestamp": "2026-12-29T09:58:01+00:00", "count": 693 },
+  "records": [{
+    "identity_pubkey": "HwN6eoEe...", "vote_account": "HwcVgFSg...", "role": "validator", "client_type": "JitoBAM", "version": "4.5.2",
+    "geolocation": { "country_code": "HK", "city": "Quarry Bay", "metro": "Hong Kong", "provider": "Amarutu", "asn": "AS206264",
+                     "basis": "ping", "measured": { "rtt_ms": 1.8, "from": "Tsuen Wan", "networks": 2, "checked": "2026-12-25" } },
+    "activated_stake_lamports": 152019100446044, "stake_percentage": 0.0365, "commission": 0.0, "delinquent": false,
+    "uptime": { "online_90d_pct": 100.0, "offline_90d_min": 0 }, "shared_fate": { "pct": 1.3 }, "checks": { "votes": true, "passed": 5, "failed": 0 }
+  }]
+}
+
+// network_summary.json
+{
+  "cluster": "mainnet-beta", "epoch": 1128, "timestamp": "2026-12-29T09:58:01+00:00", "genesis_hash": "5eykt4Us...",
   "metrics": {
+    "chain": { "status": "live", "slot_time_ms": 221.4, "tps": 1576.9 },
     "validators": {
-      "decentralization": {
-        "nakamoto": { "country": 3, "asn": 4, "city": 5, "validator": 9 },
-        "hhi": { "country": 1842, "asn": 1201 },
-        "gini": 0.847,
-        "shannon_entropy": { "country": 0.71, "asn": 0.68 }
-      }
+      "total": 648, "stake_by_country": { "DE": 34.82, "NL": 18.5 }, "stake_by_provider": { "TeraSwitch": 33.15 },
+      "decentralization": { "current": { "nakamoto_validator": { "value": 18, "rating": "Good" }, "hhi_country": { "value": 1957.2, "rating": "Moderately concentrated" } },
+                            "shared_fate": { "pct": 30.15 } }
     }
   }
 }
 ```
+
+Since 24 December 2026 the last snapshot of every epoch is kept whole, all records and all figures in one file: `epochs/<cluster>/index.json` lists them with their size and sha256.
 
 `genesis_hash`, `features`, `consensus` and the per-validator `bls_pubkey` are populated on every cluster.
 

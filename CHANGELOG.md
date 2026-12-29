@@ -2,6 +2,12 @@
 
 What has changed for those who use SONDA, the newest first. File names are paths below `https://data.sonda.network/`, and [docs/DATA.md](docs/DATA.md) says what is in them. The number in brackets is the version of the analyzer, `analyzer_version` in every snapshot. The site has a [history of its own](https://github.com/SolyaUk/sonda-network/commits/main).
 
+## 29 December 2026
+
+New:
+
+- [docs/FIELDS.md](docs/FIELDS.md): what every field of a snapshot says, one by one, for the record of a node and for the summary of a cluster. Half of the 765 names had no explanation until now, and the first example in `docs/DATA.md` showed a format of last summer
+
 ## 29 December 2026 (3.40.0)
 
 New:

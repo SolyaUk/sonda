@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PAGES = [ROOT / p for p in ("README.md", "CHANGELOG.md", "docs/DATA.md", "docs/METHODS.md", "docs/ARCHITECTURE.md", "analyzer/README.md", "automation/README.md", "systemd/README.md")]
+PAGES = [ROOT / p for p in ("README.md", "CHANGELOG.md", "docs/DATA.md", "docs/FIELDS.md", "docs/METHODS.md", "docs/ARCHITECTURE.md", "analyzer/README.md", "automation/README.md", "systemd/README.md")]
 LINK = re.compile(r"\]\(([^)\s]+)\)")
 
 
@@ -33,6 +33,19 @@ def test_links_between_pages_lead_somewhere():
             if not target.exists() or (anchor and anchor not in anchors(target)):
                 broken.append((page.name, link))
     assert not broken, broken
+
+
+def test_every_field_of_a_snapshot_is_explained():
+    """What _build_record() and calculate_metrics() of the analyzer publish has its line in docs/FIELDS.md."""
+    code = (ROOT / "analyzer/solana_analyzer.py").read_text(encoding="utf-8")
+    body = lambda name: re.search(rf"(?ms)^    def {name}\(.*?(?=^    def )", code).group(0)
+    explained = set(re.findall(r"\w+", " ".join(re.findall(r"`([^`]+)`", outside_code((ROOT / "docs/FIELDS.md").read_text(encoding="utf-8"))))))
+    record = set(re.findall(r'"(\w+)":|\["(\w+)"\]\s*(?:=|,)', body("_build_record")))
+    record = {a or b for a, b in record}
+    assert {"identity_pubkey", "geolocation", "dz_capacity", "co_hosted_with", "since_exact", "mainnet_pubkey"} <= record      # the pattern still finds them
+    figures = set(re.findall(r'(?m)^            "(\w+)": ', body("calculate_metrics")))
+    assert {"validators", "chain", "sol_usd", "providers"} <= figures
+    assert not (record | figures) - explained, sorted((record | figures) - explained)
 
 
 def test_every_program_is_in_the_layout():

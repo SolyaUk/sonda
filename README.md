@@ -10,7 +10,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 - **The site:** [sonda.network](https://sonda.network)
-- **Public data, without a key:** [what the files are](docs/DATA.md), for example [the numbers of mainnet](https://data.sonda.network/current/mainnet-beta/network_summary.json)
+- **Public data, without a key:** [what the files are](docs/DATA.md), [every field of a snapshot](docs/FIELDS.md), for example [the numbers of mainnet](https://data.sonda.network/current/mainnet-beta/network_summary.json)
 - **How it is counted, and what came out:** [docs/METHODS.md](docs/METHODS.md)
 - **Events as they happen:** [SONDA Network Events](https://t.me/sonda_network_events) in Telegram, and the same as a feed: [Atom](https://data.sonda.network/events.xml), [JSON Feed](https://data.sonda.network/events.json)
 - **What is new:** [CHANGELOG.md](CHANGELOG.md)
