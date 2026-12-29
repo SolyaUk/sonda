@@ -246,3 +246,20 @@ def test_an_outage_at_the_end_of_an_identity():
     assert up.dark("a") == ([(50, 1000), (1000, 1100)], [[100, 160]])
     up.known, up.born = {}, {OLD: [1], NEW: [2]}                                                 # it was there before: all of the epoch is judged by the new one
     assert up.dark("a")[1] == []
+
+
+# --- the same validator on mainnet and on testnet
+
+def test_a_node_of_testnet_knows_its_validator_on_mainnet(tmp_path):
+    folder = tmp_path / "current" / "mainnet-beta"
+    folder.mkdir(parents=True)
+    named = [("small", "node", 3), ("large", "node", 9), ("alone", "other node", 1), ("without", None, 5)]
+    (folder / "validators.json").write_text(json.dumps({"records": [{"identity_pubkey": i, "testnet_pubkey": node, "activated_stake_lamports": stake} for i, node, stake in named]}))
+    a = object.__new__(solana_analyzer.SolanaNetworkAnalyzer)
+    a.cluster, a.data_dir = "testnet", str(tmp_path)
+    a.records = [solana_analyzer.NodeInfo(identity_pubkey=i, ip_address="192.0.2.1", role="validator", is_validator=True) for i in ("node", "other node", "a stranger")]
+    a._pair_with_mainnet()
+    assert [r.mainnet_pubkey for r in a.records] == ["large", "alone", None]              # two name the same node: the larger one
+    a.data_dir, a.records[0].mainnet_pubkey = str(tmp_path / "nothing here"), None
+    a._pair_with_mainnet()
+    assert a.records[0].mainnet_pubkey is None

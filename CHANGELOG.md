@@ -2,6 +2,18 @@
 
 What has changed for those who use SONDA, the newest first. File names are paths below `https://data.sonda.network/`, and [docs/DATA.md](docs/DATA.md) says what is in them. The number in brackets is the version of the analyzer, `analyzer_version` in every snapshot. The site has a [history of its own](https://github.com/SolyaUk/sonda-network/commits/main).
 
+## 29 December 2026 (3.40.0)
+
+New:
+
+- `free` and `paid` in every group of `by_stake` in `epochs/mainnet-beta/income.json`: what an epoch brought to the validators that take no commission and to those that do
+- `mainnet_pubkey` on the records of testnet and last in its `cards.json`: the identity of the same validator on mainnet, the way back from `testnet_pubkey`
+- `ibrl` goes on when the explorer of BAM stops, as it did after epoch 1124: the same score by the same formula from the slot times of Trillium. `ibrl.source` and `metrics.sources.ibrl` say where it comes from
+
+Changed:
+
+- The history of a validator says "Went over to its other server" in the first epoch there, and "Moved" only when it stays
+
 ## 28 December 2026 (3.39.0)
 
 Changed:

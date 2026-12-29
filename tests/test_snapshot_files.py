@@ -59,6 +59,11 @@ def test_the_other_server():
     assert [dict(zip(table["fields"], row))["other_server"] for row in table["rows"]] == [["Two", "NL", "Amsterdam"], None, ["One", "DE", "Berlin"], None, None]
 
 
+def test_the_way_back_from_testnet_to_mainnet():
+    table = split_snapshot.cards([record("a", 5, mainnet_pubkey="the same on mainnet"), record("b", 4)], {})
+    assert [dict(zip(table["fields"], row))["mainnet_pubkey"] for row in table["rows"]] == ["the same on mainnet", None]
+
+
 def test_between_which_networks_servers_do_not_hear_each_other():
     at = lambda vote, provider: record(vote, 5, geolocation={"provider": provider} if provider else {})
     group = [("a", "x"), ("a", "y"), ("b", "x"), ("x", "a")]                             # x and a both ways: one couple

@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
 """
-Solana Network Decentralization Analyzer v3.39
+Solana Network Decentralization Analyzer v3.40
 ==============================================
+Changes in v3.40.0 (2026-12-29):
+- mainnet_pubkey on the records of testnet and in its cards.json: the identity of
+  the same validator on mainnet, the way back from testnet_pubkey.
+- record.ibrl goes on when the explorer of BAM stops, as after epoch 1124: the
+  same score by the same formula from the slot times of Trillium. ibrl.source
+  and metrics.sources.ibrl say which of the two it is.
+
 Changes in v3.39.0 (2026-12-28):
 - A second server has to be alive: kind is "maybe" after a month without a visit
   while no node waits there. if_it_goes_dark in metrics.second_servers and
@@ -659,7 +666,7 @@ DZ_LIST_TIMEOUT = 25
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.39.0"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.40.0"   # published in every snapshot; raise it with every change of the data
 
 # v3.29: the price of a SOL in US dollars, an account that Pyth keeps on mainnet (https://docs.pyth.network/price-feeds)
 PRICE_ACCOUNT = "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE"
@@ -990,6 +997,7 @@ class NodeInfo:
     doublezero_pay: Optional[Dict] = None            # v3.32: do its blocks arrive at DoubleZero, and does the money reach it (doublezero_pay.py)
     checks: Optional[Dict] = None                    # v3.16: see CHECK_LIMITS
     testnet_pubkey: Optional[str] = None
+    mainnet_pubkey: Optional[str] = None             # v3.40: the same the other way round, on testnet
     icon_url: Optional[str] = None
     logo: Optional[str] = None                       # v3.17: our copy of it, a path on data.sonda.network
     website: Optional[str] = None
@@ -2607,6 +2615,7 @@ class SolanaNetworkAnalyzer:
         self._apply_measured_locations()  # v3.13.8
         self._canonicalize_asn_names()  # v3.11: one name per ASN, provider level
         self._attach_second_servers()  # v3.37
+        self._pair_with_mainnet()      # v3.40, testnet only
         self._detect_co_hosted(); self._determine_version_status(); self._calculate_superminority()
         self._judge_validators()     # v3.16
         self._attach_stake_sources()  # v3.26, needs the places; non-critical
@@ -5353,6 +5362,20 @@ class SolanaNetworkAnalyzer:
         except Exception as e:
             logger.warning(f"⚠️  Upgrades: {type(e).__name__}: {e}")
 
+    def _pair_with_mainnet(self):
+        """On testnet: which identity of mainnet a node belongs to, from the last snapshot of mainnet, where testnet_pubkey names it."""
+        if self.cluster != "testnet":
+            return
+        try:
+            with open(os.path.join(self.data_dir, "current", "mainnet-beta", "validators.json")) as f:
+                pairs = [(r.get("activated_stake_lamports") or 0, r["testnet_pubkey"], r["identity_pubkey"]) for r in json.load(f)["records"] if r.get("testnet_pubkey")]
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            logger.debug(f"nodes of mainnet and of testnet: {type(e).__name__}")
+            return
+        owner = {node: identity for _, node, identity in sorted(pairs)}      # two that name the same one: the larger of them
+        for r in self.records:
+            r.mainnet_pubkey = owner.get(r.identity_pubkey)
+
     def _testnet_nodes(self, now):
         """The validators of testnet from the last snapshot of it, for the delegation program; None when it is missing or older than two hours."""
         try:
@@ -6631,6 +6654,7 @@ class SolanaNetworkAnalyzer:
                 "sfdp_state": rec.sfdp_state,
                 "sfdp": rec.sfdp,                                        # v3.28 (mainnet)
                 "testnet_pubkey": rec.testnet_pubkey,
+                "mainnet_pubkey": rec.mainnet_pubkey,                    # v3.40 (testnet)
                 # v6.1: BLS pubkey for Alpenglow consensus (null on other clusters)
                 "bls_pubkey": rec.bls_pubkey,
                 "website": rec.website,
