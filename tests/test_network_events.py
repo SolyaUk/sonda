@@ -91,3 +91,19 @@ def test_who_goes_over_to_its_other_server_has_not_moved():
     said = network_events.epoch_begins(memory, snapshot(1126, ("B", "NL", two), ("B", "DE", None), ("B", "NL", {**two, "kind": "maybe"})))[0]
     assert "Moved: 2 to another host and 1 to another country.\n1 went over to its other server, in another place." in said and "pairs" not in memory["figures"]
     assert "went over" not in network_events.epoch_begins({"figures": snapshot(1125, ("A", "DE", two))}, snapshot(1126, ("C", "FR", two)))[0]      # a third one: that is a move
+
+
+def test_the_terms_of_doublezero_are_told_once():
+    memory, pay = {}, lambda sha=None, hold=False, agreed=0: {"terms": sha and {"sha256": sha, "hold": hold, "agreed": agreed, "of": 368}}
+    say = lambda *a: network_events.terms(memory, pay(*a))
+    assert say() == [] == say()                                                       # none so far
+    first, = say("aa")
+    assert "DoubleZero has terms of use for the validators that it pays" in first and "None of the 368 validators" in first and "does not do that yet" in first
+    assert say("aa") == [] == say("aa", False, 200)
+    held, = say("aa", True, 200)
+    assert "holds the pay of validators that have not accepted" in held and "200 of the 368" in held and "Whoever has not is not paid until then" in held
+    assert say("aa", True, 210) == [] == say("aa", False, 210)                        # and it is not told that the hold is off
+    other, = say("bb", True, 1)
+    assert "other terms of use" in other and "1 of the 368 validators that have said where they want to be paid has accepted" in other
+    memory.clear()
+    assert say("cc", True, 368) == []                                                 # everybody has said yes

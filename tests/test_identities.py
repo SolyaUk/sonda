@@ -231,8 +231,8 @@ def test_the_money_of_doublezero_for_all_its_identities():
     found = dz.by_validator(rows, KNOWN)
     assert set(found) == {"a", "b"} and found["b"]["former"] == {} and found["b"]["waits"] == [["2026-10", 1.0]]
     assert found["a"] == {"slots": 8, "led": 16, "last": 1066, "address": True, "months": [["2026-10", 80, 20.0], ["2026-11", 50, 13.0], ["2026-12", 50, 12.0]], "waits": [["2026-10", 20.0], ["2026-11", 10.5]],
-                          "silent": 3, "former": {OLD: 30.5}}
-    said = timeline.of_doublezero(solana_analyzer.doublezero_of(found["a"], 1066, False))
+                          "silent": 3, "agreed": None, "former": {OLD: 30.5}}
+    said = timeline.of_doublezero(solana_analyzer.doublezero_of(found["a"], 1066, False), NEW)
     assert list(said) == ["doublezero 2026-11"] and said["doublezero 2026-11"].startswith("DoubleZero has 30.50 USDC for its blocks of October to November 2026 and cannot pay them out")
     assert said["doublezero 2026-11"].endswith(". It waits for the identity that the validator had before, OOOOOOOO..., so the key of that one is needed")
 

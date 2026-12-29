@@ -537,14 +537,21 @@ def of_tips(t):
     return {}
 
 
-def of_doublezero(p):
-    """{key: text}: money of DoubleZero that waits for an address, and blocks that do not arrive there. p: record.doublezero_pay"""
-    out, name = {}, lambda m: f"{datetime.strptime(m, '%Y-%m'):%B}"
+def of_doublezero(p, identity):
+    """{key: text}: money of DoubleZero that waits for an address or for a yes to its terms, and blocks that do not arrive there. p: record.doublezero_pay"""
+    out, name, terms = {}, lambda m: f"{datetime.strptime(m, '%Y-%m'):%B}", p.get("terms")
+    command = lambda who: f"doublezero-solana feeds publisher-rewards configure --node-id {who} --rewards-token-owner YOUR_WALLET -k IDENTITY_KEYPAIR"
     if p["waits_usdc"] >= 1:
         first, last = p["waits"][0][0], p["waits"][-1][0]
+        who = identity if not p["address"] else next(iter(p.get("former") or {}), identity)
         span = (f"{name(first)}{'' if first[:4] == last[:4] else ' ' + first[:4]} to " if first != last else "") + f"{name(last)} {last[:4]}"
         out[f"doublezero {last}"] = (f"DoubleZero has {p['waits_usdc']:.2f} USDC for its blocks of {span} and cannot pay them out, because nobody has said where to. "
-                                     "One command does that: doublezero-solana feeds publisher-rewards configure. By its code DoubleZero keeps the money for three months" + of_before(p.get("former"), p["waits_usdc"]))
+                                     f"One command does that, with the key of the identity: {command(who)}. It pays in 2Z, or in USDC with --rewards-token-mint usdc. "
+                                     + ("The command also prints the terms of use of DoubleZero and says how to accept them. " if terms and not terms["agreed"] else "")
+                                     + "By its code DoubleZero keeps the money for three months" + of_before(p.get("former"), p["waits_usdc"]))
+    if terms and not terms["agreed"] and p["address"]:
+        out["doublezero terms"] = ("DoubleZero has terms of use now, and this validator has not accepted them. " + ("Until it does, its pay is held back. " if terms["hold"] else "Its pay can be held back for that. ")
+                                   + f"The newest doublezero-solana prints them and says how to accept them: {command(identity)}. Name the wallet that is paid today")
     if p["silent_epochs"]:
         since = f"since epoch {p['last_epoch']}" if p["last_epoch"] else f"in the last {p['silent_epochs']} epochs"
         out[f"silence {p['last_epoch'] or 0}"] = f"It is set up to send its blocks to DoubleZero, but none of them has arrived there {since}, so it is not paid for them. Every second time that begins with an update of the software"
@@ -568,7 +575,7 @@ def warnings(records, queue, scoring, notices=(), today=None, program=None):
             out[vote][key] = text
         for key, text in (of_tips(r["tip_account"]) if r.get("tip_account") else {}).items():
             out[vote][key] = text
-        for key, text in (of_doublezero(r["doublezero_pay"]) if r.get("doublezero_pay") else {}).items():
+        for key, text in (of_doublezero(r["doublezero_pay"], r.get("identity_pubkey")) if r.get("doublezero_pay") else {}).items():
             out[vote][key] = text
         for g in (r.get("upgrades") or {}).get("misses") or ():
             if g in waits:
@@ -628,10 +635,16 @@ def to_do(found):
             for vote, texts in found.items() if texts}
 
 
+HALF = "One command does that: doublezero-solana feeds publisher-rewards configure. "      # so it stood here until 29 December 2026, without what the command needs
+
+
 def noted(notes, today, epoch, found):
     """Add the warnings of today to notes, {vote: [[date, epoch, key, text], ...]}, unless they have been given already."""
     for vote, texts in found.items():
         rows = notes.setdefault(vote, [])
+        for row in rows:
+            if HALF in row[3] and row[2] in texts:                         # whoever comes back to the old advice finds the whole one
+                row[3] = texts[row[2]]
         for key, text in texts.items():
             if not any(k == key and (key not in ("ticket", "bam") or epoch - at < REPEAT) for _, at, k, _ in rows):
                 rows.append([today, epoch, key, text])

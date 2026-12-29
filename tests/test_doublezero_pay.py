@@ -70,7 +70,7 @@ def test_who_gets_what():
     assert money["2026-11"]["epochs"] == [129, 130] and money["2026-12"]["epochs"] == [131, 131] and money["2026-12"]["usdc_of"] == {}
     assert money["2026-11"]["usdc_of"] == {A: 50.0, B: 20.0, C: 10.0, E: 20.0} and money["2026-11"]["slots"] == {A: 100, B: 40, C: 20, E: 40}
     rows = dz.of_everybody(money, {A}, exports, blocks, {A: 100, B: 100, C: 100, D: 128}, 1_796_500_000)
-    assert rows[A] == {"slots": 50, "led": 50, "last": 131, "address": True, "months": [["2026-11", 100, 50.0]], "waits": [], "silent": None}
+    assert rows[A] == {"slots": 50, "led": 50, "last": 131, "address": True, "months": [["2026-11", 100, 50.0]], "waits": [], "silent": None, "agreed": None}
     assert rows[B]["waits"] == [["2026-11", 20.0]] and rows[B]["silent"] is None and (rows[B]["slots"], rows[B]["led"]) == (10, 20)
     assert (rows[C]["silent"], rows[C]["last"]) == (2, 129) and (rows[D]["silent"], rows[D]["last"], rows[D]["months"]) == (3, None, [])
     assert rows[E]["silent"] is None and rows[E]["waits"] == [["2026-11", 20.0]]                 # it has left, but its money is still there
@@ -174,18 +174,61 @@ def row(**more):
 def test_what_the_operator_hears():
     of = lambda r, set_up=True: doublezero_of(r, 1125, set_up)
     assert of(row()) is None and of(row(silent=3), set_up=False) is None      # it never sent anything, and does not want to
+    heard = lambda p: timeline.of_doublezero(p, A)
     owed = of(row(address=False, last=1125, slots=40, months=[["2026-10", 80, 22.17], ["2026-11", 90, 23.34]], waits=[["2026-10", 22.17], ["2026-11", 23.34]]))
-    assert owed["waits_usdc"] == 45.51 and timeline.of_doublezero(owed) == {
-        "doublezero 2026-11": "DoubleZero has 45.51 USDC for its blocks of October to November 2026 and cannot pay them out, because nobody has said where to. One command does that: "
-                              "doublezero-solana feeds publisher-rewards configure. By its code DoubleZero keeps the money for three months"}
+    assert owed["waits_usdc"] == 45.51 and owed["terms"] is None and heard(owed) == {
+        "doublezero 2026-11": "DoubleZero has 45.51 USDC for its blocks of October to November 2026 and cannot pay them out, because nobody has said where to. One command does that, with the key of the identity: "
+                              f"doublezero-solana feeds publisher-rewards configure --node-id {A} --rewards-token-owner YOUR_WALLET -k IDENTITY_KEYPAIR. It pays in 2Z, or in USDC with --rewards-token-mint usdc. "
+                              "By its code DoubleZero keeps the money for three months"}
     year = of(row(address=False, last=1125, months=[["2026-12", 80, 5], ["2027-01", 90, 5]], waits=[["2026-12", 5], ["2027-01", 5]]))
-    assert "of December 2026 to January 2027 and" in timeline.of_doublezero(year)["doublezero 2027-01"]
-    assert timeline.of_doublezero(of(row(address=False, last=1125, months=[["2026-11", 1, 0.4]], waits=[["2026-11", 0.4]]))) == {}         # less than a dollar
+    assert "of December 2026 to January 2027 and" in heard(year)["doublezero 2027-01"]
+    assert heard(of(row(address=False, last=1125, months=[["2026-11", 1, 0.4]], waits=[["2026-11", 0.4]]))) == {}         # less than a dollar
     stopped, never = of(row(silent=16, last=1078)), of(row(silent=5))
-    assert timeline.of_doublezero(stopped) == {"silence 1078": "It is set up to send its blocks to DoubleZero, but none of them has arrived there since epoch 1078, so it is not paid for them. Every second time that begins with an update of the software"}
-    assert "in the last 5 epochs" in timeline.of_doublezero(never)["silence 0"] and timeline.of_doublezero(of(row(silent=16, last=1078, months=[["2026-10", 1, 1]]), False)) == {}
-    said = timeline.to_do(timeline.warnings([{"vote_account": "v", "doublezero_pay": {**owed, "silent_epochs": 2}}], None, None))
+    assert heard(stopped) == {"silence 1078": "It is set up to send its blocks to DoubleZero, but none of them has arrived there since epoch 1078, so it is not paid for them. Every second time that begins with an update of the software"}
+    assert "in the last 5 epochs" in heard(never)["silence 0"] and heard(of(row(silent=16, last=1078, months=[["2026-10", 1, 1]]), False)) == {}
+    said = timeline.to_do(timeline.warnings([{"vote_account": "v", "identity_pubkey": A, "doublezero_pay": {**owed, "silent_epochs": 2}}], None, None))
     assert [x["kind"] for x in said["v"]] == ["subsidy", "doublezero"]
+
+
+def settings(flags=0xeffc, terms=bytes(32), before=bytes(32), until=0):
+    data = bytearray(10240)
+    data[:16] = dz.SETTINGS + struct.pack("<Q", flags)
+    data[272:304], data[304:336], data[336:344] = terms, before, struct.pack("<q", until)
+    return {"settings": bytes(data)}
+
+
+def test_the_terms_of_use_and_who_has_said_yes():
+    """The layout: malbeclabs/doublezero, offchain/crates/solana-sdk/src/feed_subscription/state.rs"""
+    old, new = b"\x11" * 32, b"\x22" * 32
+    assert dz.terms_of(settings()) is None                                                 # so it was on 29 December 2026
+    assert dz.terms_of(settings(terms=new)) == {"sha256": "22" * 32, "hold": False, "before": None, "until": None}
+    terms = dz.terms_of(settings(0xeffc | 1 << 18, new, old, 1_800_000_000))
+    assert terms == {"sha256": "22" * 32, "hold": True, "before": "11" * 32, "until": 1_800_000_000}
+    with pytest.raises(ValueError):
+        dz.terms_of({})
+    said = {k: where(bytes([n]) * 32)[:152] + yes for k, n, yes in (("1", 1, new), ("2", 2, old), ("3", 3, bytes(32)))}
+    assert dz.agreed(said, terms, 1_799_999_999) == {A, B} and dz.agreed(said, terms, 1_800_000_000) == {A}
+
+
+def test_what_the_operator_hears_about_the_terms():
+    asked, held = {"sha256": "22" * 32, "hold": False, "agreed": 1, "of": 3}, {"sha256": "22" * 32, "hold": True, "agreed": 1, "of": 3}
+    paid = lambda terms, **more: timeline.of_doublezero(doublezero_of(row(last=1125, months=[["2026-11", 90, 23.34]], **more), 1125, True, terms), A)
+    assert paid(None, agreed=None) == {} == paid(held, agreed=True)
+    text = paid(held, agreed=False)
+    assert set(text) == {"doublezero terms"} and "Until it does, its pay is held back" in text["doublezero terms"] and f"--node-id {A} " in text["doublezero terms"]
+    assert "can be held back" in paid(asked, agreed=False)["doublezero terms"]
+    both = paid(held, agreed=False, address=False, waits=[["2026-11", 23.34]])             # no address yet: one command, one line
+    assert set(both) == {"doublezero 2026-11"} and "prints the terms of use" in both["doublezero 2026-11"]
+    former = timeline.of_doublezero(doublezero_of(row(last=1125, months=[["2026-11", 90, 23.34]], waits=[["2026-11", 23.34]], former={B: 23.34}), 1125, True), A)
+    assert f"--node-id {B} " in former["doublezero 2026-11"]                               # the money waits for the identity of before
+    assert timeline.to_do({"v": text})["v"][0]["kind"] == "subsidy"
+
+
+def test_half_an_advice_is_made_whole_where_it_stands():
+    old = ["2026-12-28", 1127, "doublezero 2026-11", "DoubleZero has 1.00 USDC ..., because nobody has said where to. " + timeline.HALF + "By its code DoubleZero keeps the money for three months"]
+    other = ["2026-12-20", 1119, "ticket", "The SOL in the vote account ..."]
+    notes = timeline.noted({"v": [list(old), list(other)], "w": [list(old)]}, "2026-12-30", 1129, {"v": {"doublezero 2026-11": "the whole advice"}, "w": {}})
+    assert notes == {"v": [["2026-12-28", 1127, "doublezero 2026-11", "the whole advice"], other], "w": [old]}
 
 
 def test_one_validator_in_its_file():
@@ -202,7 +245,7 @@ def test_all_together(monkeypatch, tmp_path):
     for e, rows in exports.items():
         p.folder.mkdir(exist_ok=True)
         p.path(e).write_bytes(gzip.compress(json.dumps(rows).encode()))
-    p.keep("pay.json", {"at": 1_796_500_000, "months": ledger, "addresses": [A]})
+    p.keep("pay.json", {"at": 1_796_500_000, "months": ledger, "addresses": [A]})      # as an older version left it
     (tmp_path / "current" / "mainnet-beta").mkdir(parents=True)
     (tmp_path / "current" / "mainnet-beta" / "validators.json").write_text(json.dumps({"records": [
         {"identity_pubkey": A, "vote_account": "a", "dz_multicast_publisher": True}, {"identity_pubkey": B, "vote_account": "b"}, {"identity_pubkey": C, "vote_account": "c", "dz_multicast_publisher": True}]}))
@@ -213,7 +256,11 @@ def test_all_together(monkeypatch, tmp_path):
     every, rows = p.count({129: "2026-11-28", 130: "2026-11-29", 131: "2026-11-30", 132: "2026-12-01"}, blocks, known, 1_796_500_000)
     doc = p.load("now.json", {})
     assert doc["epoch"] == 131 and doc["all"]["slots_pct"] == 66.67 and doc["votes"][C.lower()]["silent"] == 2 and set(doc["votes"]) == {A.lower(), B.lower(), C.lower()} == set(rows)      # E is no validator any more
-    assert every["epochs"] == [129, 130, 131]
+    assert every["epochs"] == [129, 130, 131] and doc["terms"] is None and doc["votes"][A.lower()]["agreed"] is None
+    p.keep("pay.json", {"at": 1_796_500_000, "months": ledger, "addresses": [A, B], "terms": {"sha256": "22" * 32, "hold": True, "before": None, "until": None}, "agreed": [B, E]})
+    p.count({129: "2026-11-28", 130: "2026-11-29", 131: "2026-11-30", 132: "2026-12-01"}, blocks, known, 1_796_500_000)
+    doc = p.load("now.json", {})
+    assert doc["terms"] == {"sha256": "22" * 32, "hold": True, "agreed": 1, "of": 2} and (doc["votes"][A.lower()]["agreed"], doc["votes"][B.lower()]["agreed"]) == (False, True)
 
 
 def test_on_the_record_and_in_the_summary(tmp_path):
@@ -230,7 +277,7 @@ def test_on_the_record_and_in_the_summary(tmp_path):
         C: row(silent=7, last=1118, months=[["2026-11", 9, 2.34]]), D: row(silent=7), E: row(silent=7)}.items()}}
     (tmp_path / "doublezero" / "now.json").write_text(json.dumps(doc))
     a._attach_doublezero_pay()
-    assert a.doublezero_pay == {"epoch": 1125, "slots_pct": 41.5, "validators": 315, "no_address": 1, "waits_usdc": 2, "silent": 1, "months": [{"month": "2026-11"}]}
+    assert a.doublezero_pay == {"epoch": 1125, "slots_pct": 41.5, "validators": 315, "no_address": 1, "waits_usdc": 2, "silent": 1, "months": [{"month": "2026-11"}], "terms": None}
     assert [r.doublezero_pay and r.doublezero_pay["silent_epochs"] for r in a.records] == [None, None, 7, None] and a.records[3].doublezero_pay is None
     (tmp_path / "doublezero" / "now.json").write_text(json.dumps({**doc, "at": time.time() - 3 * 86400}))
     a._attach_doublezero_pay()

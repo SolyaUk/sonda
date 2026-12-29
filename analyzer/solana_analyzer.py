@@ -8,6 +8,8 @@ Changes in v3.40.1 (2026-12-29):
 - record.bls_pubkey comes straight from the vote accounts, for all of them every
   hour, also for validators that do not vote. It was kept for a week as if it
   could not change; it does, together with the authorized voter.
+- doublezero_pay.terms on a record and in metrics: DoubleZero is about to ask for
+  a yes to terms of use before it pays. null as long as it does not.
 
 Changes in v3.40.0 (2026-12-29):
 - mainnet_pubkey on the records of testnet and in its cards.json: the identity of
@@ -1784,14 +1786,15 @@ def tip_account_of(vote, doc):
             "since": datetime.fromtimestamp(gone[1], timezone.utc).isoformat(timespec="minutes") if gone else None, "last_epoch_blocks": before}
 
 
-def doublezero_of(row, epoch, set_up):
+def doublezero_of(row, epoch, set_up, terms=None):
     """record.doublezero_pay (v3.32) from a row of doublezero/now.json (doublezero_pay.py). epoch: the last one of the export, set_up: is it seen as set up
-    to send its blocks right now? None for a validator that never sent anything there."""
+    to send its blocks right now? terms (v3.40.1): the terms of use that DoubleZero asks for, if any. None for a validator that never sent anything there."""
     silent = row["silent"] if set_up else None
     if not row["months"] and not row["last"] and not silent:
         return None
     return {"epoch": epoch, "slots": row["slots"], "led": row["led"], "last_epoch": row["last"], "silent_epochs": silent, "address": row["address"], "months": row["months"],
-            "waits": row["waits"], "waits_usdc": round(sum(x for _, x in row["waits"]), 2), "former": row["former"] or None}
+            "waits": row["waits"], "waits_usdc": round(sum(x for _, x in row["waits"]), 2), "former": row["former"] or None,
+            "terms": {"agreed": bool(row.get("agreed")), "hold": terms["hold"]} if terms else None}
 
 
 def slot_score(row, epoch):
@@ -4184,12 +4187,12 @@ class SolanaNetworkAnalyzer:
             rows = []
             for r in self.records:
                 row = (doc.get("votes") or {}).get(r.vote_account) if r.is_validator and r.vote_account else None
-                r.doublezero_pay = doublezero_of(row, doc["epoch"], bool(r.dz_multicast_publisher)) if row else None
+                r.doublezero_pay = doublezero_of(row, doc["epoch"], bool(r.dz_multicast_publisher), doc.get("terms")) if row else None
                 if r.doublezero_pay:
                     rows.append(r.doublezero_pay)
             without, silent = [x for x in rows if x["waits"]], [x for x in rows if x["silent_epochs"]]
             self.doublezero_pay = {"epoch": doc["epoch"], "slots_pct": doc["all"]["slots_pct"], "validators": doc["all"]["validators"], "no_address": len(without),
-                                   "waits_usdc": round(sum(x["waits_usdc"] for x in without)), "silent": len(silent), "months": doc["all"]["months"]}
+                                   "waits_usdc": round(sum(x["waits_usdc"] for x in without)), "silent": len(silent), "months": doc["all"]["months"], "terms": doc.get("terms")}
         except FileNotFoundError:
             pass
         except Exception as e:                    # the snapshot does not wait for it

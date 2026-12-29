@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-network_events.py - what the public channel is told, t.me/sonda_network_events (v1.0, 2026-12-25)
+network_events.py - what the public channel is told, t.me/sonda_network_events (v1.1, 2026-12-29)
 
 Until December 2026 every crossing of a threshold was a message. Counted afterwards on the figures of seven
 months, that made about 1,900 of them, most about one figure that moved up and down around a round number.
@@ -26,6 +26,8 @@ On the same seven months these rules give some 170 messages, and one per epoch:
   program     from one of the next epochs on the delegation program of the Foundation takes no older release, and some of its
               validators still run one: once for each such epoch, two days before. The same two days before 4 January 2027,
               when it begins to ask for metrics and votes, and whenever it has judged an epoch by another limit than the last one
+  terms       DoubleZero asks the validators that it pays for a yes to terms of use, or begins to hold the pay of those who have
+              not given it
   epoch       once per epoch of mainnet: who came and went, votes, hosts, DoubleZero, BAM, software, and how many have
               raised their commission while there is still time to leave (SIMD-0249)
 
@@ -523,6 +525,23 @@ def taken(memory, ts, metrics):
             + f"\n[What the program asks for]({SITE}/sfdp/)"]
 
 
+def terms(memory, metrics):
+    """DoubleZero asks whoever it pays for a yes to terms of use, or begins to hold the pay of those who have not given it. metrics: metrics.doublezero_pay"""
+    now, before = metrics.get("terms"), memory.get("terms")
+    memory["terms"] = [now["sha256"], now["hold"]] if now else None
+    if not now or now["agreed"] == now["of"]:
+        return []
+    fresh = not before or before[0] != now["sha256"]
+    if not fresh and (before[1] or not now["hold"]):
+        return []
+    head = f"DoubleZero has {'other' if before else ''}{' ' if before else ''}terms of use for the validators that it pays" if fresh else "DoubleZero holds the pay of validators that have not accepted its terms"
+    who = f"validators that have said where they want to be paid {'has' if now['agreed'] < 2 else 'have'} accepted them"
+    much = f"{now['agreed']} of the {now['of']} {who}" if now["agreed"] else f"None of the {now['of']} {who} yet"
+    held = "Whoever has not is not paid until then." if now["hold"] else "The program can hold back the pay of whoever has not, and does not do that yet."
+    return [f"📜 *Mainnet: {head}*\n\n{much}. {held}\nThe newest `doublezero-solana feeds publisher-rewards configure` prints the terms and says how to accept them.\n\n"
+            + link("What a validator earns", "/validator-earnings/")]
+
+
 def rule(g):
     simds, name = ", ".join(f"SIMD-{n}" for n in g.get("simds") or []), g.get("title") or g["id"]
     return esc(f"{simds} ({name})" if simds else name)
@@ -710,6 +729,8 @@ class NetworkEvents:
                 ask("program", lambda: program(own("program"), ts, metrics["sfdp"]))
                 ask("limits", lambda: limits(own("program"), metrics["sfdp"]))
                 ask("taken", lambda: taken(own("program"), ts, metrics["sfdp"]))
+            if metrics.get("doublezero_pay"):
+                ask("terms", lambda: terms(own("doublezero"), metrics["doublezero_pay"]))
             if cluster == MAINNET and snapshot.get("epoch") is not None and (snapshot.get("epoch_completed_percent") or 0) >= EPOCH_PCT:
                 ask("epoch", lambda: epoch_begins(own("epoch"), facts(snapshot, validators, self.firedancer)))
         rows = checks(snapshot)

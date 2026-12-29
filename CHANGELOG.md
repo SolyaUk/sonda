@@ -7,9 +7,11 @@ What has changed for those who use SONDA, the newest first. File names are paths
 New:
 
 - [docs/FIELDS.md](docs/FIELDS.md): what every field of a snapshot says, one by one, for the record of a node and for the summary of a cluster. Half of the 765 names had no explanation until now, and the first example in `docs/DATA.md` showed a format of last summer
+- `terms` in `doublezero_pay`: DoubleZero is about to ask the validators that it pays for a yes to terms of use, and can hold back the pay of those who have not given it. null until then. On that day it is a line in `todo.json` and in the feed of everybody whom it concerns
 
 Fixed:
 
+- The command that `todo.json` and the feeds give to whoever has no address at DoubleZero is complete now. Without `--node-id` and `--rewards-token-owner` it was refused
 - `bls_pubkey`, the key with which a validator signs its votes, was up to a week old: we took it for something that never changes, and it changes together with the authorized voter. On 29 December two of 648 were old. Now it is read from the vote accounts every hour, for validators that do not vote too
 - `features.pending` had accounts that are no features. Anybody can make an account of the feature program, and it waits forever: two on mainnet, one on testnet, five on devnet, none of them in any release of Agave or Firedancer. They are in `features.unknown` now and do not count
 

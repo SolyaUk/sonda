@@ -267,7 +267,7 @@ Mainnet only. What the same names say about one validator is in [DATA.md](DATA.m
 | `sfdp.votes_epoch`, `votes_below`, `testnet`, `official`, `stake` | The epoch by whose votes we go, and how many had too few; the same questions for the nodes on testnet; how the Foundation has judged; where its stake is now |
 | `bam_subsidy` | In the last `epoch` that Jito has counted: so many `validators` got `jitosol`. `unclaimed_jitosol` waits for `unclaimed_validators`, and `next` is what goes back to Jito first, with the epoch `until_epoch` |
 | `tip_accounts` | `had_in_last_epoch`: so many had an account for tips; `open`: so many of them have opened the one of this epoch; `missing`: they have made `missing_blocks` without one |
-| `doublezero_pay` | `slots_pct`: the part of all leader slots of the `epoch` that has arrived, from so many `validators`. `no_address`: so many cannot be paid, `waits_usdc` waits for them; `silent`: set up to send, and nothing arrives. `months`: what the feeds have brought, `usdc`, what of it goes to validators, `validators_usdc`, and the day on which it was `posted`, null = not yet |
+| `doublezero_pay` | `slots_pct`: the part of all leader slots of the `epoch` that has arrived, from so many `validators`. `no_address`: so many cannot be paid, `waits_usdc` waits for them; `silent`: set up to send, and nothing arrives. `months`: what the feeds have brought, `usdc`, what of it goes to validators, `validators_usdc`, and the day on which it was `posted`, null = not yet. `terms`: null as long as DoubleZero asks for no yes to terms of use, then their `sha256`, how many have `agreed` `of` all with an address, and whether it is on `hold` for the others |
 
 ### The rest of `metrics`
 

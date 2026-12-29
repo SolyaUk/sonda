@@ -1,5 +1,5 @@
 """
-doublezero_pay.py - what DoubleZero pays for the blocks of a validator, who does not get it, and whose blocks do not arrive (v1.1, 2026-12-28)
+doublezero_pay.py - what DoubleZero pays for the blocks of a validator, who does not get it, and whose blocks do not arrive (v1.2, 2026-12-29)
 
 DoubleZero sells a feed of fresh blocks. A validator that sends its blocks there gets a part of what the customers pay, by the
 number of its leader slots that have arrived. Since August 2026 a program on Solana pays that once a month, some days after
@@ -11,11 +11,15 @@ one file for every epoch. An epoch counts in the month in which it ends. Both sa
 in the export, times ten thousand, are the weights on the chain, for every month from August to November 2026. A month for
 which that is not so gets no amounts here until it is.
 
-Two things that an operator does not hear from anybody:
+Three things that an operator easily misses:
 
-  no address   the program cannot pay a validator that has not said where to, once: doublezero-solana feeds publisher-rewards
-               configure. The money waits, by the code of the program for three months. Who said it on 15 December 2026 had the
-               money of four months three minutes later
+  no address   the program cannot pay a validator that has not said where to, once, with the key of its identity:
+               doublezero-solana feeds publisher-rewards configure --node-id ... --rewards-token-owner ... -k ...
+               The money waits, by the code of the program for three months. Who said it on 15 December 2026 had the money of
+               four months three minutes later
+  terms        since December 2026 the program can ask for a yes to terms of use, and hold the pay of whoever has not given it.
+               On 29 December it did not do that yet: no terms are set, and none of the 368 validators with an address has
+               accepted any. When it does, all of them have to run the command again: terms_of(), agreed()
   silence      a validator can be set up to send its blocks, with its tunnel up, and nothing arrives: on 27 December 2026 that
                was so for 35 of 356. From August to December there were 122 times in which nothing arrived from a validator for
                three epochs or longer although it led blocks. 62 of them began in the very epoch of an update, 13 would be chance
@@ -23,7 +27,7 @@ Two things that an operator does not hear from anybody:
 DoubleZero knows only identities. A validator that has changed its identity gets here what all of them have got, and hears about the
 money that waits for one of before: the address has to be given with the key of that identity (by_validator()).
 
-Kept in <data_dir>/doublezero/: slots_<epoch>.json.gz, the export as it is; pay.json, the months and who has an address, asked
+Kept in <data_dir>/doublezero/: slots_<epoch>.json.gz, the export as it is; pay.json, the months, who has an address and the terms, asked
 every six hours; set_up.json, since which epoch a validator is seen as set up to send, and the last one in which it was: who has
 been set up a moment ago is not called silent; now.json for the analyzer. Called by source_watch.py, which publishes epochs/mainnet-beta/doublezero.json and puts the months of a validator into its file in income/.
 """
@@ -71,6 +75,8 @@ def kind(name):
 
 
 FEED, JOURNAL, WHERE = kind(b"dz::account::feed_distribution::v2"), kind(b"dz::account::feed_distribution_journal"), kind(b"dz::account::feed_publisher_rewards")
+SETTINGS = kind(b"dz::account::program_config")
+HOLDS = 1 << 18                            # the flag of the settings with which the program holds the pay of whoever has not accepted the terms
 
 
 def journal_of(feed):
@@ -118,6 +124,24 @@ def addressed(accounts):
     return {b58encode(data[8:40]) for data in accounts.values() if data[:8] == WHERE and len(data) >= 72 and data[40:72] != nobody}
 
 
+def terms_of(accounts):
+    """The terms of use that the program asks for, {"sha256", "hold": does it hold the pay without a yes to them, "before", "until": the ones of before still
+    count up to this time}, None while there are none. accounts: {account: bytes} of the settings (malbeclabs/doublezero, feed_subscription/state.rs)"""
+    data = next((x for x in accounts.values() if x[:8] == SETTINGS and len(x) >= 344), None)
+    if data is None:
+        raise ValueError("the settings of the program are not there")
+    now, before = data[272:304], data[304:336]
+    if not any(now):
+        return None
+    return {"sha256": now.hex(), "hold": bool(struct.unpack_from("<Q", data, 8)[0] & HOLDS), "before": before.hex() if any(before) else None, "until": struct.unpack_from("<q", data, 336)[0] or None}
+
+
+def agreed(accounts, terms, now):
+    """The validators whose yes to the terms counts now."""
+    good = {terms["sha256"]} | ({terms["before"]} if terms["before"] and now < (terms["until"] or 0) else set())
+    return {b58encode(data[8:40]) for data in accounts.values() if data[:8] == WHERE and len(data) >= 184 and data[152:184].hex() in good}
+
+
 # ---------------------------------------------------------------------------
 # What follows from it
 # ---------------------------------------------------------------------------
@@ -157,8 +181,9 @@ def quiet(last, led, since):
     return len(silent) if len(silent) >= QUIET_FROM and sum(silent) >= LED else None
 
 
-def of_everybody(money, known, exports, blocks, set_up, now):
-    """{identity: row} for the analyzer and the files. money: shares(), known: addressed(), blocks: {epoch: {identity: leader slots}}, set_up: {identity: first epoch}"""
+def of_everybody(money, known, exports, blocks, set_up, now, yes=None):
+    """{identity: row} for the analyzer and the files. money: shares(), known: addressed(), blocks: {epoch: {identity: leader slots}}, set_up: {identity: first epoch},
+    yes: agreed(), None = there are no terms"""
     epochs, out = sorted(exports), {}
     if not epochs:
         return out
@@ -169,13 +194,13 @@ def of_everybody(money, known, exports, blocks, set_up, now):
         last = next((e for e in reversed(epochs) if exports[e].get(i)), None)
         out[i] = {"slots": exports[end].get(i, 0), "led": (blocks.get(end) or {}).get(i), "last": last, "address": i in known,
                   "months": [[m, money[m]["slots"][i], round(x, 2)] for m, x in sorted(paid.items())], "waits": [] if i in known else [[m, round(x, 2)] for m, x in sorted(paid.items()) if m in kept],
-                  "silent": quiet(last, {e: blocks[e].get(i, 0) for e in recent}, set_up[i]) if i in set_up else None}
+                  "silent": quiet(last, {e: blocks[e].get(i, 0) for e in recent}, set_up[i]) if i in set_up else None, "agreed": None if yes is None else i in yes}
     return out
 
 
 def by_validator(rows, known):
     """{vote account: row} from of_everybody(): all identities of a validator together. "former": {identity of before: USDC that wait for it}; whether
-    it is silent and whether it has an address says the identity of today. known: {vote account: [[first epoch, last epoch, identity], ...]}"""
+    it is silent, has an address and has agreed to the terms says the identity of today. known: {vote account: [[first epoch, last epoch, identity], ...]}"""
     whose, parts, out = identities.owners(known), defaultdict(dict), {}
     now = max((spans[-1][1] for spans in known.values() if spans), default=0)
     for i, row in rows.items():
@@ -191,7 +216,7 @@ def by_validator(rows, known):
             waits.update(dict(row["waits"]))
         led, last = [row["led"] for row in mine.values() if row["led"] is not None], [row["last"] for row in mine.values() if row["last"] is not None]
         out[vote] = {"slots": sum(row["slots"] for row in mine.values()), "led": sum(led) if led else None, "last": max(last, default=None), "address": today.get("address", False),
-                     "months": [[m, n, round(x, 2)] for m, (n, x) in sorted(months.items())], "waits": [[m, round(x, 2)] for m, x in sorted(waits.items())], "silent": today.get("silent"),
+                     "months": [[m, n, round(x, 2)] for m, (n, x) in sorted(months.items())], "waits": [[m, round(x, 2)] for m, x in sorted(waits.items())], "silent": today.get("silent"), "agreed": today.get("agreed"),
                      "former": {i: round(sum(x for _, x in row["waits"]), 2) for i, row in sorted(mine.items()) if row["waits"] and i != known[vote][-1][2]}}
     return out
 
@@ -283,16 +308,24 @@ class Payments:
         return {x["pubkey"]: base64.b64decode(x["account"]["data"][0]) for x in self.rpc("getProgramAccounts", [PROGRAM, {"encoding": "base64", "filters": filters}])}
 
     def ledger(self, now):
-        """pay.json from the chain: three questions"""
+        """pay.json from the chain: four questions"""
         found = feeds(self.accounts(FEED, (64, struct.pack("<H", SOLANA))))
         keys, journals = {journal_of(key): key for key, *_ in found}, {}
         names = list(keys)
         for i in range(0, len(names), 100):
             got = self.rpc("getMultipleAccounts", [names[i:i + 100], {"encoding": "base64"}])["value"]
             journals.update({keys[n]: base64.b64decode(a["data"][0]) for n, a in zip(names[i:i + 100], got) if a})
-        doc = {"at": now, "months": months(found, journals), "addresses": sorted(addressed(self.accounts(WHERE)))}
+        where = self.accounts(WHERE)
+        doc = {"at": now, "months": months(found, journals), "addresses": sorted(addressed(where)), "terms": None, "agreed": []}
         if not doc["months"] or not doc["addresses"]:
             raise ValueError("the program has nothing to say")
+        try:
+            doc["terms"] = terms_of(self.accounts(SETTINGS))
+            doc["agreed"] = sorted(agreed(where, doc["terms"], now)) if doc["terms"] else []
+        except Exception as e:                                                    # the money does not wait for that
+            old = self.load("pay.json", {})
+            doc.update(terms=old.get("terms"), agreed=old.get("agreed") or [])
+            logger.warning(f"DoubleZero: the terms of use: {type(e).__name__}: {e}" if isinstance(e, ValueError) else f"DoubleZero: the terms of use: {type(e).__name__}")
         self.keep("pay.json", doc)
 
     def before(self):
@@ -351,10 +384,12 @@ class Payments:
         for m, x in money.items():
             if x["weight"] and not x["epochs"] and min(exports) <= FROM:
                 logger.warning(f"DoubleZero: the slots of {m} are not those on the chain yet, no amounts for it")
-        rows = of_everybody(money, set(pay["addresses"]), exports, blocks, {i: first for i, (first, _) in self.load("set_up.json", {}).items()}, now)
+        terms, yes = pay.get("terms"), set(pay.get("agreed") or ())
+        rows = of_everybody(money, set(pay["addresses"]), exports, blocks, {i: first for i, (first, _) in self.load("set_up.json", {}).items()}, now, yes if terms else None)
         every = summary(money, exports, blocks, rows, time.strftime("%Y-%m", time.gmtime(now)))
         votes = by_validator(rows, known)
-        self.keep("now.json", {"at": pay["at"], "epoch": max(exports), "votes": votes, "all": {"slots_pct": every["slots_pct"][-1], "validators": every["validators"][-1], "months": every["months"][-5:]}})
+        self.keep("now.json", {"at": pay["at"], "epoch": max(exports), "votes": votes, "all": {"slots_pct": every["slots_pct"][-1], "validators": every["validators"][-1], "months": every["months"][-5:]},
+                               "terms": {"sha256": terms["sha256"], "hold": terms["hold"], "agreed": len(yes & set(pay["addresses"])), "of": len(pay["addresses"])} if terms else None})
         return every, votes
 
 
