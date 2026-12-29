@@ -155,3 +155,20 @@ def test_the_alerts_of_vultr(places):
     said = timeline.of_providers(records, doc["notices"], "2027-01-06")
     assert list(said) == ["a"] and next(iter(said["a"].values())).startswith("Vultr, whose network Edgevana uses, has announced work in Atlanta for ")
     assert calendar_feed.from_providers(doc["notices"])["edgevana"][1][0]["text"] == "Announced by Vultr for Atlanta."
+
+
+def test_work_where_the_other_server_stands():
+    """A server that waits has to be there when it is needed, so its operator hears of the work as well."""
+    at = lambda provider, country, city: {"provider": provider, "country_code": country, "city": city}
+    home, spare = at("Amarutu", "HK", "Hong Kong"), at("OVHcloud", "FR", "Gravelines")
+    second = lambda kind="spare", runs_on="main", main=home, second=spare: {"kind": kind, "runs_on": runs_on, "main": main, "second": second}
+    record = lambda vote, place, x: {"vote_account": vote, "geolocation": {"provider": place["provider"], "country_code": place["country_code"], "metro": place["city"]}, "second_server": x}
+    work = {"id": "7", "provider": "OVHcloud", "kind": "maintenance", "state": "ahead", "part": "site", "cities": [{"country_code": "FR", "city": "Gravelines"}], "title": "Rack GRA1", "from": "2027-01-12T09:00+00:00",
+            "to": "2027-01-12T17:00+00:00"}
+    trouble = {"id": "8", "provider": "OVHcloud", "kind": "incident", "state": "now", "part": "site", "cities": [], "title": "x", "from": "2026-12-07T09:00+00:00", "to": None, "warning": "Change your keys"}
+    said = timeline.of_providers([record("waits", home, second()), record("is there now", spare, second(runs_on="second")), record("both there", spare, second(main=spare)), record("not sure", home, second("maybe")),
+                                  record("place unknown", home, second(second=None)), record("lives there", spare, None), {**record("off", home, second()), "delinquent": True}], [work, trouble], "2027-01-06")
+    text = "OVHcloud has announced work in Gravelines for 12 January, 09:00 to 17:00 UTC: Rack GRA1"
+    assert {vote: x["work 7 2027-01-12T09:00+00:00"] for vote, x in said.items()} == {
+        "waits": f"{text}. Its other server stands there", "is there now": text, "both there": f"{text}. Both of its servers stand there", "lives there": text}
+    assert said["waits"]["notice 8"] == "Change your keys. Its other server stands there" and said["both there"]["notice 8"] == said["is there now"]["notice 8"] == "Change your keys"

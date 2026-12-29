@@ -314,26 +314,39 @@ def span_of_time(begin, end):
     return f"{day(a)}, {a:%H:%M} to {b:%H:%M} UTC" if a.date() == b.date() else f"{day(a)}, {a:%H:%M}, to {day(b)}, {b:%H:%M} UTC"
 
 
+def other_place(x):
+    """(provider, country code, city) of the server on which a validator does not run now, None when we are not sure that there is one. x: record.second_server"""
+    p = x and x["kind"] != "maybe" and (x["main"] if x["runs_on"] == "second" else x["second"])
+    return (p["provider"], p["country_code"], p["city"]) if p and p.get("provider") else None
+
+
 def of_providers(records, notices, today):
     """{vote: {key: text}}: what the provider of a validator has announced for its city in the next two weeks, and what we know of a trouble that
-    its operators have to act on. notices: of notices.json, see provider_notices.py"""
+    its operators have to act on. The same for the place of its other server, which has to be there when it is needed. notices: of notices.json,
+    see provider_notices.py"""
     out, places = defaultdict(dict), defaultdict(list)
     for r in records:
         geo = r.get("geolocation") or {}
-        if r.get("vote_account") and not r.get("delinquent") and geo.get("provider"):
-            places[geo["provider"]].append((r["vote_account"], (geo.get("country_code"), geo.get("metro") or geo.get("city"))))
+        if not r.get("vote_account") or r.get("delinquent"):
+            continue
+        here, other = (geo.get("provider"), geo.get("country_code"), geo.get("metro") or geo.get("city")), other_place(r.get("second_server"))
+        if here[0]:
+            places[here[0]].append((r["vote_account"], here[1:], "Both of its servers stand there" if other == here else None))
+        if other and other != here:
+            places[other[0]].append((r["vote_account"], other[1:], "Its other server stands there"))
     until = (datetime.fromisoformat(today) + timedelta(days=WORK_DAYS)).date().isoformat()
     for n in notices:
         there = {(c["country_code"], c["city"]) for c in n["cities"]}
         if n["kind"] == "maintenance" and n["state"] == "ahead" and n["part"] == "site" and there and n["from"][:10] <= until:
-            for vote, place in places[n["provider"]]:
+            for vote, place, which in places[n["provider"]]:
                 if place in there:
                     who = f"{n['by']}, whose network {n['provider']} uses," if n.get("by") else n["provider"]
-                    out[vote][f"work {n['id']} {n['from']}"] = f"{who} has announced work in {place[1]} for {span_of_time(n['from'], n['to'])}: {n['title']}"
+                    out[vote][f"work {n['id']} {n['from']}"] = f"{who} has announced work in {place[1]} for {span_of_time(n['from'], n['to'])}: {n['title']}" + (f"{'' if n['title'].endswith('.') else '.'} {which}" if which else "")
         elif n["state"] == "now" and n.get("warning"):
-            for vote, place in places[n["provider"]]:
-                if not there or place in there:
-                    out[vote][f"notice {n['id']}"] = n["warning"]
+            for vote, place, which in places[n["provider"]]:
+                key = f"notice {n['id']}"
+                if (not there or place in there) and (which != "Its other server stands there" or key not in out[vote]):
+                    out[vote][key] = n["warning"] + (". Its other server stands there" if which == "Its other server stands there" else "")
     return out
 
 
