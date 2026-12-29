@@ -67,6 +67,7 @@ data.sonda.network/
 │   │   ├── departures.json          ~5 KB, mainnet only: the hours in which validators left a provider in a hurry, minute by minute
 │   │   ├── stake_sources.json       ~20 KB, mainnet only: stake of the Foundation, of all pools together and of all others since May 2024
 │   │   ├── after_foundation.json    ~60 KB, mainnet only: what became of the validators that the Foundation has left
+│   │   ├── stake_flow.json          ~20 KB, mainnet only: how much stake comes and leaves in every epoch since May 2024
 │   │   ├── closed_accounts.json     Mainnet only: vote accounts that had stake once and are closed today, to complete the past
 │   │   ├── block_income.json        ~40 KB, mainnet only: what a leader slot brings, by place and by software
 │   │   ├── earnings.json            ~65 KB, mainnet only: what an epoch brings to every validator, next to the price of its ticket
@@ -330,6 +331,16 @@ The old addresses of BAM go away on 1 February 2027, and from then on a validato
 
 ```json
 "blocks": { "from_epoch": 613, "to_epoch": 1127, "fees_sol": [10247.7, 11578.8], "fees_sol_a_day": [4569.8, 5222.5] }      // a day: an epoch took more than two of them in 2024 and takes one since October 2026
+```
+
+`epochs/mainnet-beta/stake_flow.json` says how much stake comes and leaves, in the same form:
+
+```json
+{ "meta": { "cluster": "mainnet-beta", "source": "Solana, SysvarStakeHistory1111111111111111111111111", "limit_pct": 9 },      // so much of all stake can come in one epoch, and as much can leave
+  "from_epoch": 616, "to_epoch": 1127, "dates": ["2024-05-16", "2024-05-18"],
+  "active_sol": [368299365, 368831695],                    // at work in this epoch
+  "coming_sol": [3061532, 3149151],                        // put to work during it, counts from the next one
+  "leaving_sol": [2647150, 3568790] }                      // taken out during it; who goes to another validator is here first and an epoch later in coming_sol
 ```
 
 What that is in dollars: `metrics.sol_usd` (mainnet), the price of a SOL that Pyth writes to an account on the chain about once a minute, null when it is older than half an hour:

@@ -6,7 +6,9 @@ What has changed for those who use SONDA, the newest first. File names are paths
 
 New:
 
-- What the fees in all blocks have brought, for every single epoch since May 2024 and as a figure for a day: `blocks` in `epochs/mainnet-beta/income.json`. Until now it was every fourth epoch, and the second and the third best day of these years fell in between. The table [`datasets/network.csv`](https://data.sonda.network/datasets/network.csv) has both as its last columns
+- **How much stake moves.** `epochs/mainnet-beta/stake_flow.json`: what comes and what leaves in every epoch since May 2024, for the network as a whole. Solana writes it down itself and forgets it after 512 epochs. In the epoch in the middle 0.7% of all stake leaves and as much comes; the limit is 9%, the most in one epoch was 2.9%, so nobody had to wait longer than until the end of the epoch
+- What the fees in all blocks have brought, for every single epoch since May 2024 and as a figure for a day: `blocks` in `epochs/mainnet-beta/income.json`. Until now it was every fourth epoch, and the second and the third best day of these years fell in between
+- Both of them in the table [`datasets/network.csv`](https://data.sonda.network/datasets/network.csv), as its last four columns
 - The pool of SOL Strategies chooses by the average score of 30 days, and we only had the score of the moment: `score_30d`, `days_30d` and `rank_30d` in `pool_ranks` and in `pools/sol-strategies.json`, `cut` there is the average at the last place. The first hours after the start the ranks are null, until the past of all validators is there
 - `finality_lag_slots_avg` and `finality_ms_avg` in `metrics.chain`: finality on average over an hour. One moment says 0 or 1, and which of the two is chance
 - `todo.json` and the feeds also say when a provider has announced work in the city where the other server of a validator stands. It has to be there when it is needed

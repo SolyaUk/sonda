@@ -127,6 +127,7 @@ sonda/
 │   ├── cloud_regions.py            In which region Amazon and Google keep an address, by their own lists
 │   ├── snapshot_watch.py           How to join a cluster today: shred version, who gives a snapshot
 │   ├── source_watch.py             How much of the stake the Foundation and the pools gave since May 2024
+│   ├── stake_flow.py               How much stake comes and goes in the whole network, epoch by epoch
 │   ├── pace_watch.py               How fast the chain runs, and what the way between its leaders costs
 │   ├── program_watch.py            How the Solana Foundation has judged the validators of its delegation program
 │   ├── program_stake.py            Where the stake of that program is right now, and when it was moved

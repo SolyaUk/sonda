@@ -35,6 +35,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "analyzer"))
 import income                                                             # noqa: E402
 import solana_analyzer as analyzer                                        # noqa: E402
+import stake_flow                                                         # noqa: E402
 
 logger = logging.getLogger("datasets")
 CREDIT = "SONDA, https://sonda.network"              # please name it as the source; no word about a license until DB-IP has answered what holds for places
@@ -52,7 +53,8 @@ TABLES = {
         "shared_fate_pct": "share of the stake that stands at the provider or in the country of the average staked SOL: how much disappears with it",
         "centre_lat": "latitude of the point where the stake balances", "centre_lon": "its longitude", "half_within_km": "radius around Frankfurt that holds half of the stake, km",
         "located_stake_pct": "share of the stake whose place is known, percent", "source": SOURCE,
-        "block_fees_sol": "what the fees in all blocks of the epoch brought to the validators, SOL; since epoch 613", "block_fees_sol_a_day": "the same for a day: an epoch took more than two days in 2024 and takes one since October 2026"}),
+        "block_fees_sol": "what the fees in all blocks of the epoch brought to the validators, SOL; since epoch 613", "block_fees_sol_a_day": "the same for a day: an epoch took more than two days in 2024 and takes one since October 2026",
+        "stake_coming_sol": "stake that was put to work during this epoch and counts from the next one, SOL; since epoch 616, of the chain", "stake_leaving_sol": "stake that was taken out during it, SOL; who moves to another validator is in both, first here"}),
     "providers": ("Hosting providers of Solana validators by epoch", "The share of every hosting provider in the stake and its number of validators, epoch by epoch since May 2021. Small ones are together in the row (others).", {
         **WHEN, "provider": "hosting provider; AS and a number when the network has no better known name", **SHARE}),
     "countries": ("Countries of Solana validators by epoch", "The share of every country in the stake and its number of validators, epoch by epoch since May 2021. Small ones are together in the row (others).", {
@@ -108,8 +110,8 @@ def periods(records, chain, own):
     return [(records, "records"), (chain, "chain"), (own, "sonda")]
 
 
-def network(documents, blocks=None):
-    """blocks: of income.json"""
+def network(documents, flow=None, blocks=None):
+    """flow: stake_flow.json, blocks: of income.json"""
     of = lambda doc, key, epoch: doc[key][epoch - doc["from_epoch"]] if doc and doc["from_epoch"] <= epoch <= doc["to_epoch"] else None
     for doc, source in documents:
         line = lambda key, i: (doc["lines"].get(key) or {i: None})[i]
@@ -117,7 +119,7 @@ def network(documents, blocks=None):
             centre = line("centre", i) or (None, None)
             yield (epoch, date, *(line(key, i) for key in ("validators", "stake_sol", "nakamoto_validator", "nakamoto_provider", "nakamoto_country", "nakamoto_city", "hhi_validator", "hhi_provider", "hhi_country", "shared_fate")),
                    *centre, line("half_km", i), line("located_stake_pct", i), source,
-                   of(blocks, "fees_sol", epoch), of(blocks, "fees_sol_a_day", epoch))
+                   of(blocks, "fees_sol", epoch), of(blocks, "fees_sol_a_day", epoch), of(flow, "coming_sol", epoch), of(flow, "leaving_sol", epoch))
 
 
 def shares(documents, kind, cells):
@@ -239,7 +241,7 @@ def table(name, rows):
 
 
 def build(docs):
-    """({name: text}, index). docs: {"records", "chain", "trends", "stays", "moves", "record", "past_outages", "outages", "halts", "opened", "blocks", "cards", "validators"},
+    """({name: text}, index). docs: {"records", "chain", "trends", "stays", "moves", "record", "past_outages", "outages", "halts", "opened", "flow", "blocks", "cards", "validators"},
     what is missing gives no table"""
     have = lambda *keys: all(docs.get(k) is not None for k in keys)
     files, entries = {}, []
@@ -249,7 +251,7 @@ def build(docs):
         first, last = (datetime.fromisoformat(days[e]) for e in (a, b))
         days.update({e: (first + (last - first) * (e - a) / (b - a)).date().isoformat() for e in range(a + 1, b)} if b - a <= 5 else {})
     plan = {
-        "network": lambda: network(history, docs.get("blocks")), "providers": lambda: shares(history, "provider", lambda name: (name,)), "countries": lambda: shares(history, "country", country),
+        "network": lambda: network(history, docs.get("flow"), docs.get("blocks")), "providers": lambda: shares(history, "provider", lambda name: (name,)), "countries": lambda: shares(history, "country", country),
         "cities": lambda: shares(history[1:], "city", city), "clients": lambda: shares(history[1:], "client", lambda name: (name,)),
         "validators": lambda: validators(docs["cards"], docs["validators"]) if have("cards", "validators") else None,
         "validator_places": lambda: stays(docs["stays"], docs["moves"]), "commissions": lambda: commissions(docs["record"], days),
@@ -281,7 +283,7 @@ def documents(data, past, spots, trends=None, moves=None, record=None, outages=N
     return {"records": past("since_2021"), "chain": past("trends"), "trends": trends or read(mine / "trends.json"), "stays": places, "moves": moves or read(mine / "moves.json"),
             "record": record or read(mine / "record.json"), "past_outages": past("outages"), "outages": outages or read(mine / "outages.json"),
             "halts": {path.parent.name: doc for path in sorted((Path(data) / "epochs").glob("*/halts.json")) if (doc := read(path))}, "opened": read(mine / "releases.json", "opened"),
-            "blocks": read(mine / "income.json", "blocks") or income.every_block({}, {}, income.past_blocks()),       # the first hour
+            "flow": stake_flow.Flow(data).read({}), "blocks": read(mine / "income.json", "blocks") or income.every_block({}, {}, income.past_blocks()),       # the first hour
             "cards": read(Path(data) / "current" / "mainnet-beta" / "cards.json"), "validators": read(Path(data) / "current" / "mainnet-beta" / "validators.json", "records")}
 
 

@@ -354,6 +354,16 @@ What one decision has given to a validator, one decision can take away. And a va
 
 Per validator `stake_sources`, for the network `metrics.stake_sources`, epoch by epoch since May 2024 `epochs/mainnet-beta/stake_sources.json` and `after_foundation.json`. The method: [`analyzer/stake_sources.py`](../analyzer/stake_sources.py), [`automation/source_watch.py`](../automation/source_watch.py).
 
+## How much stake moves
+
+At the end of every epoch Solana writes down how much stake was at work, how much was on its way in and how much on its way out. After 512 epochs the chain forgets the line, so SONDA keeps them: `epochs/mainnet-beta/stake_flow.json` has every finished epoch since May 2024.
+
+In the epoch in the middle 0.7% of all stake leaves and as much comes. Much of that is the same SOL: whoever moves to another validator takes it out in one epoch and puts it in again in the next one. So this is how much moves, not how many people begin or stop. Over a longer time the difference between the two columns is what really came or left.
+
+No more than 9% of all stake can leave in one epoch. If more wants to, everybody waits for a part of it. That has not happened since May 2024: the most was 2.9%, in the epoch that began on 20 August 2024. So whoever unstakes has waited until the end of the epoch, and not longer.
+
+Only the network as a whole is in that account, no validator, no pool and no owner. The method: [`automation/stake_flow.py`](../automation/stake_flow.py).
+
 ## The program of the Foundation
 
 Half of the validators get stake from the Solana Foundation, and its [delegation program](https://solana.org/delegation-criteria) takes it back from everybody who does not meet its rules. SONDA tells an operator in time. A part of the rules can be compared from outside, minutes after something has changed. The other part only the Foundation can see. It judges every epoch about a day after its end and writes the result on a page for each validator, and SONDA reads all of these pages.

@@ -18,6 +18,7 @@ first; then it has nothing more to ask. Whenever a file has come it writes and p
   epochs/mainnet-beta/income/<vote>.json      what every epoch has brought to a validator, source by source, and income.json for all
                                               of them together; the subsidy of Jito is asked for here as well, see income.py
   epochs/mainnet-beta/doublezero.json         what DoubleZero pays for the blocks that it gets, and whom it cannot pay, see doublezero_pay.py
+  epochs/mainnet-beta/stake_flow.json         how much stake comes and goes in the whole network, see stake_flow.py
   epochs/mainnet-beta/closed_accounts.json    vote accounts that had stake once and that nobody lists any more, with the first and
                                               the last epoch in which they were seen: past_from_chain.py can ask for their history
 
@@ -46,6 +47,7 @@ import doublezero_pay                                                     # noqa
 import earnings                                                           # noqa: E402
 import income                                                             # noqa: E402
 import pool_fees                                                          # noqa: E402
+import stake_flow                                                         # noqa: E402
 import stake_sources                                                      # noqa: E402
 from solana_analyzer import continent_from_code                           # noqa: E402
 
@@ -69,7 +71,7 @@ class SourceWatch(threading.Thread):
         self.stop, self.publish, self.poll_s = stop, publish, poll_s
         self.subsidy, self.send = income.Subsidy(data_dir), send            # send: series_upload.send() without the config
         self.doublezero, self.shares = doublezero_pay.Payments(data_dir), {}  # shares: {vote account: what DoubleZero pays it}
-        self.bills = pool_fees.Bills(data_dir)
+        self.bills, self.flow = pool_fees.Bills(data_dir), stake_flow.Flow(data_dir)
         self.refused, self.published, self.sent = {}, 0, None
 
     def have(self):
@@ -240,6 +242,7 @@ class SourceWatch(threading.Thread):
             docs.update({"doublezero": paid} if paid else {})
         except Exception as e:                                             # the others do not depend on it
             logger.warning(f"DoubleZero: {type(e).__name__}: {e}")
+        docs["stake_flow"] = self.flow.read(self.days())
         done = True
         for name, doc in docs.items():
             path = self.data / "epochs" / CLUSTER / f"{name}.json"
@@ -289,7 +292,11 @@ class SourceWatch(threading.Thread):
                 self.bills.step(have[-1])
             except Exception as e:
                 logger.warning(f"bills of the pools: {type(e).__name__}")
-        others = [p.stat().st_mtime_ns for p in (self.data / "epochs" / CLUSTER / "software.json", self.data / "series" / "paid.json", *sorted(self.subsidy.folder.glob("bam_*.gz")),
+            try:
+                self.flow.step(have[-1])
+            except Exception as e:
+                logger.warning(f"flow of stake: {type(e).__name__}")
+        others = [p.stat().st_mtime_ns for p in (self.flow.path, self.data / "epochs" / CLUSTER / "software.json", self.data / "series" / "paid.json", *sorted(self.subsidy.folder.glob("bam_*.gz")),
                                               self.doublezero.folder / "pay.json", *sorted(self.doublezero.folder.glob("slots_*.gz")), self.bills.folder / "known.json") if p.exists()]
         files = [(e, (self.folder / f"{e}.json.gz").stat().st_mtime_ns) for e in have] + others
         if have and files != self.sent and (not todo and not waits or time.time() - self.published >= PUBLISH_S):

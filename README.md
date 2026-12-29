@@ -124,6 +124,7 @@ Every line leads to how it is counted, what has come out so far, and which file 
 | [A new commission, a night offline](docs/METHODS.md#what-followed) | The stake 90 days later, next to peers that did nothing |
 | [Staying](docs/METHODS.md#who-is-still-there) | How many validators still vote after 90, 180 and 365 days, by stake and by place |
 | [Who delegates](docs/METHODS.md#who-delegates-the-stake) | The Foundation, stake pools and everybody else, and how much hangs on a single decision |
+| [How much stake moves](docs/METHODS.md#how-much-stake-moves) | What comes and what leaves in every epoch since May 2024, and whether anybody had to wait longer than one epoch |
 | [The program of the Foundation](docs/METHODS.md#the-program-of-the-foundation) | Who misses its rules today, and from which epoch on somebody will |
 
 **What is around them, and what comes next**
