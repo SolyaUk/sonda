@@ -192,3 +192,26 @@ def test_places_that_db_ip_was_never_heard_about_are_asked_again_little_by_littl
     assert len(asked) - len(known) == solana_analyzer.ASK_AGAIN and all(f"198.51.100.{k}" in known for k in (*range(200, 220), *range(230, 250)))         # who did not answer has its three days
     cache.save_batch([place(int(ip.rsplit(".", 1)[1]), "dbip", 30) for ip in asked if ip not in known])
     assert len(cache.get_batch(asked)) == len(asked) - solana_analyzer.ASK_AGAIN                                          # the next ones
+
+
+# ----- the places of the devices of DoubleZero -----
+
+def test_a_silent_source_does_not_empty_the_file_of_corrections(tmp_path, monkeypatch):
+    import yaml
+    monkeypatch.setenv("HOME", str(tmp_path))
+    path = tmp_path / "geo_overrides.yaml"
+    a = solana_analyzer.SolanaNetworkAnalyzer(cluster="mainnet-beta", geo_overrides_path=str(path))
+    by_hand = {"ip": "203.0.113.9", "city": "Oslo", "country_code": "NO", "source": "by hand"}
+    path.write_text(yaml.dump({"overrides": [by_hand, {"ip": "203.0.113.1", "city": "Tokyo", "source": "doublezero-verified", "dz_device_name": "ty1"}]}))
+    before, devices = path.read_bytes(), []
+    monkeypatch.setattr(a, "_dz_ask", lambda *_, **__: None)
+    monkeypatch.setattr(a, "_dz_cached_or_fetch", lambda slot, *_: devices if slot == "dz_devices" else [])
+
+    def places():
+        a.records = []
+        a._fetch_doublezero()
+        return {ip: e["city"] for ip, e in a.geo_overrides.items()}
+    assert places() == {"203.0.113.9": "Oslo", "203.0.113.1": "Tokyo"} and path.read_bytes() == before      # nobody answered
+    devices.append({"public_ip": "203.0.113.2", "code": "sg1", "metro_name": "Singapore", "pk": "device"})
+    assert places() == {"203.0.113.9": "Oslo", "203.0.113.2": "Singapore"}                                  # the list is there: it counts, and what we wrote by hand stays
+    assert {e["ip"] for e in yaml.safe_load(path.read_text())["overrides"]} == {"203.0.113.9", "203.0.113.2"}

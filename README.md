@@ -167,9 +167,9 @@ One service with a worker for each cluster. A cycle takes a snapshot of all node
 ### Prerequisites
 
 - Python 3.10+
-- Solana CLI in PATH
+- [Solana CLI](https://docs.anza.xyz/cli/install) in PATH
+- Optional, for better locations: free keys of [DB-IP](https://db-ip.com/) and [IPInfo](https://ipinfo.io/)
 - Optional: `doublezero` CLI for DZ data
-- Free keys of [DB-IP](https://db-ip.com/) and [IPInfo](https://ipinfo.io/) for locations
 
 ### One scan of a cluster
 
@@ -178,26 +178,17 @@ git clone https://github.com/SolyaUk/sonda.git
 cd sonda
 pip install -r requirements.txt
 
-# Mainnet scan
 python3 analyzer/solana_analyzer.py \
     --cluster mainnet-beta \
-    --dbip-key YOUR_DBIP_KEY \
-    --ipinfo-token YOUR_IPINFO_TOKEN \
     --endpoints analyzer/endpoints.yaml \
     --geo-overrides analyzer/geo_overrides.yaml \
     --export \
     --output /tmp/snapshot.json
-
-# Alpenglow community cluster
-python3 analyzer/solana_analyzer.py \
-    --cluster alpenglow-community \
-    --rpc-url http://YOUR_ALPENGLOW_NODE:8899 \
-    --dbip-key YOUR_DBIP_KEY \
-    --ipinfo-token YOUR_IPINFO_TOKEN \
-    --endpoints analyzer/endpoints.yaml \
-    --export \
-    --output /tmp/snapshot-alpenglow.json
 ```
+
+It asks a public RPC, takes a few minutes the first time and less than one after that, and writes one JSON file of 5 MB: a record for every node and the figures of the cluster, [explained field by field](docs/FIELDS.md). Add your keys with `--dbip-key` and `--ipinfo-token`: without them the places rest on one free database and on what SONDA has proven by ping.
+
+`testnet` and `devnet` work the same way. For the Alpenglow community cluster name a node that answers: `--cluster alpenglow-community --rpc-url http://YOUR_NODE:8899`.
 
 The whole pipeline, with the site's files, the history and the notifications, takes a server and [some more keys](docs/ARCHITECTURE.md#full-production-automation).
 

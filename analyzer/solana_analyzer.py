@@ -3103,11 +3103,13 @@ class SolanaNetworkAnalyzer:
         # different set, alpenglow sees the same devices as mainnet)
         if self.geo_overrides_path and self.cluster == "mainnet-beta":
             dz_devices = [r for r in self.records if r.is_dz_device]
-            dz_overrides = generate_dz_overrides(dz_devices)
             existing = load_geo_overrides(self.geo_overrides_path)
             admin_entries = {ip: e for ip, e in existing.items() if e.get("source") != "doublezero-verified"}
+            # v3.40.1: when nobody has answered, the places of the devices stay as they are, the file was emptied before
+            dz_overrides = generate_dz_overrides(dz_devices) if dz_devices else {ip: e for ip, e in existing.items() if ip not in admin_entries}
             merged = {**dz_overrides, **admin_entries}
-            save_geo_overrides(self.geo_overrides_path, merged)
+            if merged != existing:
+                save_geo_overrides(self.geo_overrides_path, merged)
             self.geo_overrides = merged
             logger.info(f"  🗺️  Geo overrides: {len(dz_overrides)} DZ + {len(admin_entries)} admin")
 
@@ -4899,6 +4901,8 @@ class SolanaNetworkAnalyzer:
 
     def _dc_logos(self):
         """v3.18.1: {asn: path} of the logos that are really on R2, from the index of automation/dc_logos.py."""
+        if not self.data_dir:                     # one scan by hand
+            return {}
         try:
             with open(os.path.join(self.data_dir, "dc_logos", "index.json")) as f:
                 rows = json.load(f)["logos"]
