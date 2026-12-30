@@ -53,8 +53,8 @@ TABLES = {
         "shared_fate_pct": "share of the stake that stands at the provider or in the country of the average staked SOL: how much disappears with it",
         "centre_lat": "latitude of the point where the stake balances", "centre_lon": "its longitude", "half_within_km": "radius around Frankfurt that holds half of the stake, km",
         "located_stake_pct": "share of the stake whose place is known, percent", "source": SOURCE,
-        "block_fees_sol": "what the fees in all blocks of the epoch brought to the validators, SOL; since epoch 613", "block_fees_sol_a_day": "the same for a day: an epoch took more than two days in 2024 and takes one since October 2026",
-        "stake_coming_sol": "stake that was put to work during this epoch and counts from the next one, SOL; since epoch 616, of the chain", "stake_leaving_sol": "stake that was taken out during it, SOL; who moves to another validator is in both, first here"}),
+        "block_fees_sol": "what the fees in all blocks of the epoch brought to the validators, SOL; since epoch 613, for the last epoch a day later", "block_fees_sol_a_day": "the same for a day: an epoch took more than two days in 2024 and takes one since October 2026",
+        "stake_coming_sol": "stake that was put to work during this epoch and counts from the next one, SOL; since epoch 616, of the chain, for the last epoch a day later", "stake_leaving_sol": "stake that was taken out during it, SOL; who moves to another validator is in both, first here"}),
     "providers": ("Hosting providers of Solana validators by epoch", "The share of every hosting provider in the stake and its number of validators, epoch by epoch since May 2021. Small ones are together in the row (others).", {
         **WHEN, "provider": "hosting provider; AS and a number when the network has no better known name", **SHARE}),
     "countries": ("Countries of Solana validators by epoch", "The share of every country in the stake and its number of validators, epoch by epoch since May 2021. Small ones are together in the row (others).", {

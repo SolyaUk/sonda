@@ -242,7 +242,8 @@ class SourceWatch(threading.Thread):
             docs.update({"doublezero": paid} if paid else {})
         except Exception as e:                                             # the others do not depend on it
             logger.warning(f"DoubleZero: {type(e).__name__}: {e}")
-        docs["stake_flow"] = self.flow.read(self.days())
+        begun = {e: datetime.fromtimestamp(t, timezone.utc).date().isoformat() for e, t in self.starts().items()}
+        docs["stake_flow"] = self.flow.read({**begun, **self.days()})      # we have no record of our own of epoch 963
         done = True
         for name, doc in docs.items():
             path = self.data / "epochs" / CLUSTER / f"{name}.json"

@@ -86,12 +86,14 @@ def test_it_is_published_as_soon_as_the_epoch_is_there(tmp_path, monkeypatch):
     monkeypatch.setattr(w, "build", lambda have: {"stake_sources": {}})
     monkeypatch.setattr(w, "paid_by_doublezero", lambda have: None)
     monkeypatch.setattr(w, "days", lambda: {first: "2026-12-29"})
+    monkeypatch.setattr(w, "starts", lambda: {963: 1_776_945_600, first: 0})
     monkeypatch.setattr(stake_flow, "ask", lambda: {first: (400, 2, 1)})
     monkeypatch.setattr(source_watch, "PUBLISH_S", 0)
     w.step()
     assert "epochs/mainnet-beta/stake_flow.json" in sent
     doc = json.loads((tmp_path / "epochs" / "mainnet-beta" / "stake_flow.json").read_text())
     assert doc["to_epoch"] == first and doc["active_sol"][-1] == 400 and doc["dates"][-1] == "2026-12-29"
+    assert doc["dates"][963 - 616] == "2026-04-23" and doc["dates"][962 - 616] is None         # the clock of the chain, where our own record has a hole
     sent.clear()
     w.step()
     assert not sent                                                                            # nothing new

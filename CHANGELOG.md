@@ -11,6 +11,7 @@ New:
 Fixed:
 
 - One gate in `releases.json` had the number of its proposal as `490`. Now all have four digits
+- `stake_flow.json` had no date for epoch 963, in which SONDA kept no record of its own. Now it is the day on which the epoch began, by the clock of the chain
 
 ## 29 December 2026 (3.41.0)
 
