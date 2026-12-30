@@ -2,6 +2,12 @@
 """
 Solana Network Decentralization Analyzer v3.41
 ==============================================
+Changes in v3.41.2 (2026-12-30):
+- cards.json has ten more columns: whoever shows a list of validators does not
+  need the seven times larger validators.json any more.
+- metrics.validators.no_fees_steady: how many take nothing, have never raised a
+  commission and were not offline in 90 days, see steady.py.
+
 Changes in v3.41.1 (2026-12-30):
 - metrics.upgrades: proposed, the day on which the proposal behind a gate was
   written.
@@ -598,6 +604,7 @@ import delegation_program         # v3.28: the rules of the Foundation's program
 import second_server              # v3.37: which server of a validator is its second one, analyzer/second_server.py
 import unheard                    # v3.28: which leader leaves out whose votes, analyzer/unheard.py
 import bam_registry               # v3.31: where the BAM nodes are and who finds them after 1 February 2027, analyzer/bam_registry.py
+import steady                     # v3.41.2: who takes nothing, never took more and was not offline, analyzer/steady.py
 import random
 import signal
 import logging
@@ -685,7 +692,7 @@ DZ_LIST_TIMEOUT = 25
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.41.1"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.41.2"   # published in every snapshot; raise it with every change of the data
 
 # v3.29: the price of a SOL in US dollars, an account that Pyth keeps on mainnet (https://docs.pyth.network/price-feeds)
 PRICE_ACCOUNT = "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE"
@@ -6363,6 +6370,10 @@ class SolanaNetworkAnalyzer:
         names = [k for k in (judged[0].checks if judged else {}) if k not in ("passed", "failed")]
         m["checks"] = {"limits": CHECK_LIMITS, **{word: {k: sum(r.checks[k] is value for r in judged) for k in names} for word, value in (("passed", True), ("failed", False))},
                        "validators": len(judged), "all": len(clean), "all_stake_pct": share(clean)} if judged else None
+
+        # v3.41.2: the validators that vote, take nothing, have never raised a commission and had no outage in 90 days
+        m["no_fees_steady"] = sum(r.vote_account is not None and not r.delinquent and steady.no_fees_steady(r.commission, r.mev_commission, r.commission_record, r.uptime)
+                                  for r in all_val) if self.cluster == "mainnet-beta" and any(r.commission_record for r in all_val) else None
 
         sc, sa, sci, spv = defaultdict(float), defaultdict(float), defaultdict(float), defaultdict(float)
         vs = []

@@ -2,10 +2,12 @@
 
 What has changed for those who use SONDA, the newest first. File names are paths below `https://data.sonda.network/`, and [docs/DATA.md](docs/DATA.md) says what is in them. The number in brackets is the version of the analyzer, `analyzer_version` in every snapshot. The site has a [history of its own](https://github.com/SolyaUk/sonda-network/commits/main).
 
-## 30 December 2026 (3.41.1)
+## 30 December 2026 (3.41.1 to 3.41.2)
 
 New:
 
+- **`cards.json` is enough for a list of validators.** Ten more columns at the end: is it seen and voting, DoubleZero, BAM, its state in the program of the Foundation, outages in 90 days, whether it has raised a commission since May 2024, what is paid until an announced one counts, its tickets and its skipped slots. 90 KB on the way instead of 600 for `validators.json`. All 43 columns are [explained](docs/FIELDS.md#cardsjson-every-validator-in-one-line)
+- `no_fees_steady` in `metrics.validators`: how many validators take nothing of the rewards and of MEV, have not raised either commission since May 2024 and were not offline in the last 90 days. 38 today
 - **How long a change takes from its proposal to mainnet.** `proposed`, the day on which the proposal was written, for everything in `metrics.upgrades` and for every gate in `opened` of `epochs/mainnet-beta/releases.json`, and `from_proposal_days` there: 304 days in the middle of the 81 proposals that came to mainnet since May 2024, the fastest took 21, the slowest 887
 
 Changed:

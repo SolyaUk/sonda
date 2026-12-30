@@ -8,7 +8,7 @@ Three things hold everywhere:
 - the end of a name gives the unit: `_pct` percent, `_sol` SOL, `_lamports` lamports, `_min` minutes, `_ms` milliseconds
 - "of all stake" means the active stake of the cluster
 
-Contents: [the record of a node](#the-record-of-a-node), [the summary of a cluster](#the-summary-of-a-cluster)
+Contents: [the record of a node](#the-record-of-a-node), [the summary of a cluster](#the-summary-of-a-cluster), [every validator in one line](#cardsjson-every-validator-in-one-line)
 
 ## The record of a node
 
@@ -192,6 +192,7 @@ Everything else is in `metrics`. `upgrades`, `rewards`, `earnings`, `commission_
 | `checks` | How many have `passed` and `failed` each of the five questions, `all` of them and `all_stake_pct`. The `limits`: fewer than `votes_missed_pct`, at least `online_90d_pct` and `ibrl_score`, not more than `commission_pct` |
 | `location_check` | `online` validators, for how many a ping from two networks has `proven` the place, how many of these it has `corrected`, how many only `one_network` has proven, the stake of the first two in `proven_stake_pct` and `corrected_stake_pct`; and what every place rests on, `basis` |
 | `age_summary` | For how many of `total` the age is `known`, by which `methods`, and the middle, `median_age_epochs` |
+| `no_fees_steady` | Mainnet: how many of those that vote take nothing, neither of the rewards nor of MEV, have not raised either commission since May 2024 and were not offline in the last 90 days. A validator that we have watched for less than 30 days does not count. null elsewhere, and as long as the record of the past is not there |
 | `vote_credits_max`, `vote_credits_max_prev` | The most credits that anybody has; see the warning at `epoch_credits` above |
 
 `decentralization.current` has one entry for each measure, `{ "value": 18, "rating": "Good" }`, and `methodology` says what the measures and the ratings mean: `description`, `scale`, `reference`. The end of the name says of what: `country`, `asn`, `provider`, `city`, `validator`.
@@ -284,3 +285,28 @@ Mainnet only. What the same names say about one validator is in [DATA.md](DATA.m
 | `post_quantum` | `features`: the gates for post-quantum signatures, and how much stake is ready: `tx_v2` and `tx_8192_bytes` for transactions, `finality` for the votes that finalize. On a cluster that has them also the last 24 hours: `blocks` that were read, `txs`, `pq_txs`, `pq_share_pct`, their size `avg_bytes_pq` against `avg_bytes_classic`, `senders`, `pq_senders`, `top10_senders_pct`, `versions` of the transactions, `signatures` by kind (`ml_dsa_44`, `ed25519`), `by_hour`, and `unreadable` ones |
 | `sources` | How old the figures of every outside source are, `ibrl`, `trillium`, `bam`, `rakurai`, `doublezero`, `doublezero_multicast` and the pools, see [METHODS.md](METHODS.md#how-old-a-figure-may-be) |
 | `client_unknown_codes` | Codes of clients that nobody has a name for yet, and who sends them |
+
+## `cards.json`: every validator in one line
+
+For lists, previews and widgets: on the way it is a seventh as large as `validators.json`. `fields` has the names of the columns, and each of the `rows` is one validator in the same order, the largest stake first. A new column goes to the end, so a column never changes its place.
+
+| Column | What it says |
+|---|---|
+| `vote`, `identity`, `name` | The vote account, the identity and the name. The first one is the key |
+| `logo_v` | Its logo is `assets/validators/<vote>.png?v=<logo_v>`; null = it has none |
+| `city`, `metro`, `country_code`, `provider`, `lat`, `lon`, `basis` | Where it stands, as in `geolocation`: `metro` is the city together with its suburbs, `basis` what proves the place |
+| `stake_sol`, `stake_rank`, `stake_pct` | Its stake, its place by stake, and the part of all stake |
+| `delinquent`, `in_gossip` | It does not vote now; its node is seen and it votes |
+| `commission_pct`, `mev_commission_pct` | What it takes of the rewards and of MEV; null for MEV = it does not work with the tips of Jito |
+| `commission_next_pct`, `commission_from_epoch`, `commission_from_pct` | A commission that has been announced, the first epoch in which it is paid, and what is paid until then |
+| `raised` | Has it raised one of its two commissions at any time since May 2024; null = its past is not known |
+| `shared_fate_pct` | How much of the stake would go dark together with it |
+| `online_90d_pct`, `outages_90d` | The part of the last 90 days in which it voted, and how many outages there were; the second is null while we have watched it for less than 30 days |
+| `missed_votes_pct`, `admitted`, `admitted_last`, `skip_pct` | The votes that it lost by its own doing in the last whole epoch; whether its vote account has paid for this epoch, and for the last one; the part of its slots without a block |
+| `checks_passed`, `checks_failed` | How many of the five questions in `checks` it passes |
+| `ticket_epochs` | For how many epochs its vote account can pay the admission ticket |
+| `client`, `version`, `upgrades_missed` | Its software, and for how many of the next activations that is not ready |
+| `kept_pct`, `apy_pct`, `net_sol` | What of the possible rewards reaches the stakers and what that gives in a year; what an epoch brings to the operator, less the ticket |
+| `other_server` | Provider, country and city of the server where a node of it waits right now, null = none is seen |
+| `dz`, `bam`, `sfdp` | DoubleZero: 0 = no, 1 = connected, 2 = it sends its blocks there too; whether it builds its blocks through BAM; its state in the program of the Foundation |
+| `mainnet_pubkey` | On testnet: the identity of the same validator on mainnet |

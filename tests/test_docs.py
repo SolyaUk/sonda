@@ -48,6 +48,13 @@ def test_every_field_of_a_snapshot_is_explained():
     assert not (record | figures) - explained, sorted((record | figures) - explained)
 
 
+def test_every_column_of_the_light_file_is_explained():
+    import split_snapshot
+    page = (ROOT / "docs/FIELDS.md").read_text(encoding="utf-8").split("\n## `cards.json`")[1]
+    named = set(re.findall(r"`(\w+)`", "\n".join(line.split("|")[1] for line in page.splitlines() if line.startswith("| `"))))
+    assert named == set(split_snapshot.CARD_FIELDS)
+
+
 def test_every_program_is_in_the_layout():
     layout = (ROOT / "docs/ARCHITECTURE.md").read_text(encoding="utf-8").split("## Repository Layout")[1].split("\n## ")[0]
     missing = [p.name for folder in ("analyzer", "automation") for p in sorted((ROOT / folder).glob("*.py")) if p.name not in layout]

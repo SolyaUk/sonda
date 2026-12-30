@@ -86,6 +86,7 @@ sonda/
 │   ├── unheard.py                  Which leaders do not get whose votes
 │   ├── second_server.py            Which server of a validator is its spare one, and on which it runs
 │   ├── bam_registry.py             Where the BAM nodes are, and which software finds them after 1 February 2027
+│   ├── steady.py                   Has a validator ever raised its commission, and was it offline lately
 │   ├── shared_fate.py              How much of the stake would go dark together
 │   └── README.md                   Detailed usage and reference
 │

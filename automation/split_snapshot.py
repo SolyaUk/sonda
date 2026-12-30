@@ -54,7 +54,8 @@ INFRASTRUCTURE_ROLES = {
 CARD_FIELDS = ("vote", "identity", "name", "logo_v", "city", "country_code", "provider", "stake_sol", "stake_rank",
                "stake_pct", "delinquent", "commission_pct", "mev_commission_pct", "shared_fate_pct", "online_90d_pct",
                "missed_votes_pct", "checks_passed", "checks_failed", "ticket_epochs", "metro", "upgrades_missed", "kept_pct", "apy_pct",
-               "commission_next_pct", "commission_from_epoch", "net_sol", "lat", "lon", "basis", "client", "version", "other_server", "mainnet_pubkey")
+               "commission_next_pct", "commission_from_epoch", "net_sol", "lat", "lon", "basis", "client", "version", "other_server", "mainnet_pubkey",
+               "in_gossip", "dz", "bam", "sfdp", "outages_90d", "raised", "commission_from_pct", "admitted", "admitted_last", "skip_pct")
 
 
 def cards(validators, meta):
@@ -65,8 +66,11 @@ def cards(validators, meta):
     net_sol: what an epoch brings to the operator less the admission ticket. lat, lon: the middle of the city; basis: what
     proves the place, as in geolocation. client, version: client_type and version of the validator. other_server: [provider, country code, city]
     of the server where a node of this validator waits right now, null when none is seen. mainnet_pubkey: on testnet, the identity of the
-    same validator on mainnet."""
-    other = with_analyzer("second_server").other
+    same validator on mainnet. in_gossip: its node is seen and it votes. dz: 0 = not on DoubleZero, 1 = connected, 2 = sends its blocks there
+    too. bam: builds its blocks through BAM. sfdp: sfdp_state. outages_90d: null while we have watched it for less than a month. raised: has the
+    commission on rewards or on MEV ever gone up. commission_from_pct: what is paid until commission_from_epoch. admitted, admitted_last: did its
+    vote account pay for this epoch and for the last one. skip_pct: skip_rate."""
+    other, steady = with_analyzer("second_server").other, with_analyzer("steady")
     rows = []
     for r in validators:
         if not r.get("vote_account"):
@@ -85,6 +89,9 @@ def cards(validators, meta):
             (r.get("commission_ahead") or {}).get("to_pct"), (r.get("commission_ahead") or {}).get("from_epoch"), (r.get("earnings") or {}).get("net_sol"),
             geo.get("latitude"), geo.get("longitude"), geo.get("basis"), r.get("client_type"), r.get("version"),
             [away[k] for k in ("provider", "country_code", "city")] if (away := other(r.get("second_server"))) else None, r.get("mainnet_pubkey"),
+            r.get("role") == "validator", (2 if r.get("dz_multicast_publisher") else 1) if r.get("dz_connected") else 0, bool(r.get("bam_node")), r.get("sfdp_state"),
+            steady.outages(r.get("uptime")), steady.raised(r.get("commission_record")), (r.get("commission_ahead") or {}).get("from_pct"),
+            votes.get("admitted"), (votes.get("previous") or {}).get("admitted"), r.get("skip_rate"),
         ])
     rows.sort(key=lambda x: (-x[7], x[0]))
     for i, row in enumerate(rows, 1):
