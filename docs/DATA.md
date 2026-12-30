@@ -102,10 +102,8 @@ data.sonda.network/
 ├── assets/
 │   ├── dc/AS<n>.png                 Logos of hosting providers
 │   └── validators/<vote>.png        Logos of validators, 96x96; index.json says what could not be loaded and why
-├── og/
-│   └── <cluster>/<vote>.jpg         The picture of a link to a validator, 1200x630; of a provider: providers/<slug>.jpg
-└── backups/
-    └── daily/timeseries-YYYY-MM-DD.db.gz  Nightly SQLite backups
+└── og/
+    └── <cluster>/<vote>.jpg         The picture of a link to a validator, 1200x630; of a provider: providers/<slug>.jpg
 ```
 
 ## Tables for spreadsheets and notebooks

@@ -8,6 +8,10 @@ New:
 
 - **How long a change takes from its proposal to mainnet.** `proposed`, the day on which the proposal was written, for everything in `metrics.upgrades` and for every gate in `opened` of `epochs/mainnet-beta/releases.json`, and `from_proposal_days` there: 304 days in the middle of the 81 proposals that came to mainnet since May 2024, the fastest took 21, the slowest 887
 
+Changed:
+
+- The nightly copies of the whole database in `backups/` are closed. They have the address of every node minute by minute, also of the servers that wait, and those we do not publish. The history without them is in `datasets/` and `epochs/`
+
 Fixed:
 
 - One gate in `releases.json` had the number of its proposal as `490`. Now all have four digits
