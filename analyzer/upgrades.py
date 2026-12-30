@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-upgrades.py - what Solana is about to switch on, and whose software is ready for it (v1.0, 2026-12-25)
+upgrades.py - what Solana is about to switch on, and whose software is ready for it (v1.1, 2026-12-30)
 
 A new feature comes to a cluster in two steps. First its code ships in a release, switched off behind a
 feature gate. Later one transaction opens the gate, and the feature begins to work for everybody at the
@@ -19,6 +19,8 @@ What is published by Anza in the wiki of Agave and read from there:
   - the version floor: the oldest release that is still supported on a cluster,
   - the calendar: when the next release is recommended to everybody.
 And from the Solana Foundation, for every epoch: the lowest release that its delegation program takes, see delegation_program.py.
+Most gates carry the number of a proposal (SIMD), and the file of a proposal says when it was written. proposals.json has the days of all that were
+there on 30 December 2026; a number that comes later is looked up in the repository of the proposals.
 
 A validator is ready for a gate when its software knows the gate and its release is not below the lowest
 one in the queue: a release can know a gate and still have a mistake in what is behind it. When the number
@@ -39,6 +41,7 @@ import struct
 import time
 from collections import Counter
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 
 logger = logging.getLogger("upgrades")
@@ -50,6 +53,8 @@ QUEUE_URL, FLOOR_URL = WIKI + "feature-gate-tracker-schedule.json", WIKI + "vers
 CALENDAR_URL = WIKI + "v{}-Release-Schedule.md"
 AGAVE_URL = RAW + "{}/{}/feature-set/src/lib.rs"
 FIREDANCER_URL = RAW + "{}/{}/src/flamenco/features/feature_map.json"
+PROPOSALS_URL = "https://api.github.com/repos/solana-foundation/solana-improvement-documents/contents/proposals"
+PROPOSAL_URL = RAW + "solana-foundation/solana-improvement-documents/main/proposals/{}"
 AGAVE, FIREDANCER = "anza-xyz/agave", "firedancer-io/firedancer"
 # builds of test clusters that are not in the main repositories
 OTHER_BUILDS = {"alpenglow-community": [("apfitzge/agave", "6f54b247b0a5ebcf26bf4ed6cc4bca1f69ffb5d7")]}
@@ -143,6 +148,23 @@ def split_title(text):
     return [x.zfill(4) for x in re.findall(r"(?<![\d-])(?:SIMD[- ]?)?(\d{2,4})", re.sub(r"(\d{2,4})-\d+", r"\1", m[1]))], clean(m[2])
 
 
+@lru_cache
+def shipped():
+    return json.loads(Path(__file__).with_name("proposals.json").read_text())
+
+
+def written(text):
+    """The day on which a proposal was written, out of the head of its file; None when that does not say."""
+    m = re.search(r"^created:\s*['\"]?(\d{4}-\d\d-\d\d)", text[:3000], re.M)
+    return m[1] if m else None
+
+
+def proposed(simds, doc):
+    """The day on which the first of these proposals was written. None: the gate has no number, or the proposal is not in the repository yet."""
+    days = {**shipped(), **(doc.get("proposals") or {})}
+    return min((days[n] for n in simds if days.get(n)), default=None)
+
+
 def placeholder(gate):
     """An address like TxV2Dev1111...: nobody has its key, so it can be opened only in the genesis of a test cluster."""
     return bool(re.search("1{8,}$", gate))
@@ -159,7 +181,7 @@ def read_queue(doc):
             found = [v.strip().lstrip("v") for k in keys for text in g.get(k) or [] for v in text.split("/")]
             lowest[side] = [v for v in found if release(v)]
         simds, title = split_title(g.get("Title"))
-        out = {"id": g["Feature ID"], "simds": g.get("SIMDs") or simds, "title": title or g.get("Title"), "min": lowest}
+        out = {"id": g["Feature ID"], "simds": [str(n).zfill(4) for n in g.get("SIMDs") or simds], "title": title or g.get("Title"), "min": lowest}
         return {**out, "next": cluster} if cluster else out
     queue = [row(g, cluster) for name, cluster in QUEUE_LISTS.items() for g in doc[name]]
     return queue, [r for r in map(row, doc[DONE_LIST]) if r["min"]["agave"]]
@@ -231,7 +253,7 @@ def report(doc, nodes, state, cluster):
         return {"ready_stake_pct": pct(yes), "ready_validators": n, "unknown_stake_pct": pct(unknown)}
 
     for g in queue:
-        rows.append({**g, "min": {k: v[-1] if v else None for k, v in g["min"].items()}, "waits": g["id"] in state, **count(g)})
+        rows.append({**g, "min": {k: v[-1] if v else None for k, v in g["min"].items()}, "waits": g["id"] in state, **count(g), "proposed": proposed(g["simds"], doc)})
     floor, below = (doc["floor"] or {}).get(cluster), {}
     if floor:
         lowest = {k: release(v) for k, v in floor["now"].items()}
@@ -239,8 +261,8 @@ def report(doc, nodes, state, cluster):
     opened = sorted(((e, g) for g, e in state.items() if e is not None and g in texts), reverse=True)[:RECENT]
     metrics = {
         "updated": doc["generated"], "identified_stake_pct": pct(sum(p[1] for p in people if p[4] is not None)),
-        "queue": rows, "later": [{**g, "waits": g["id"] in state, **count(g)} for g in later],
-        "opened": [{"id": g, "simds": split_title(texts[g])[0], "title": split_title(texts[g])[1], "epoch": e} for e, g in opened],
+        "queue": rows, "later": [{**g, "waits": g["id"] in state, **count(g), "proposed": proposed(g["simds"], doc)} for g in later],
+        "opened": [{"id": g, "simds": split_title(texts[g])[0], "title": split_title(texts[g])[1], "epoch": e, "proposed": proposed(split_title(texts[g])[0], doc)} for e, g in opened],
         "floor": {**floor, "below_validators": len(below), "below_stake_pct": pct(sum(below.values()))} if floor else None,
         "calendar": [{"release": k, **{name: days for name, days in v.items() if name != "rows"}} for k, v in sorted(doc["calendar"].items(), key=lambda x: release(x[0]))][-2:],
     }
@@ -320,6 +342,13 @@ def update(old, seen, get, parse, now, epochs=None):
     def heads():
         doc["heads"] = {repo: add(repo, ref, now + HEAD_KEEP_S) for repo, ref in ((AGAVE, "master"), (FIREDANCER, "main"))}
         doc["heads_ts"] = now
+    def proposals():
+        """What is known stays; for a new number there is one question, and one for each file."""
+        numbers = {n for g in doc["queue"] + doc["done"] for n in g["simds"]} | {n for text in doc["texts"].values() for n in split_title(text)[0]}
+        new = numbers - set(shipped()) - set(doc.get("proposals") or {})
+        if new:
+            names = {x["name"][:4]: x["name"] for x in json.loads(get(PROPOSALS_URL)) if x["name"].endswith(".md")}
+            doc["proposals"] = {**(doc.get("proposals") or {}), **{n: written(get(PROPOSAL_URL.format(names[n]))) for n in sorted(new & set(names))}}
     def program():
         import delegation_program as rules                     # it takes release() and software() from here
         doc["program"] = rules.read(doc.get("program"), {c: e for c, e in (epochs or {}).items() if c in rules.CLUSTERS}, get,
@@ -329,6 +358,7 @@ def update(old, seen, get, parse, now, epochs=None):
     step("delegation program", program)
     if now - doc["heads_ts"] >= HEADS_S or not any("rows" in d for d in doc["calendar"].values()):      # files from before 25 December 2026 have none
         step("development branches", heads)
+        step("proposals", proposals)
         a, b = FIRST_CALENDAR
         while True:                                    # 4.0, 4.1 ... until there is no page, then 5.0 and so on
             line = f"{a}.{b}"

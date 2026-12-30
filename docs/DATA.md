@@ -205,7 +205,8 @@ What is about to be switched on is in `metrics.upgrades`, on every cluster, and 
 ```json
 {
   "queue": [{ "id": "3jcLEDNB...", "simds": ["0550"], "title": "Double disinflation rate", "next": "testnet", "waits": false,
-              "min": { "agave": "4.5.0", "firedancer": "26.12.1" }, "ready_stake_pct": 81.55, "ready_validators": 517, "unknown_stake_pct": 0.33 }],
+              "min": { "agave": "4.5.0", "firedancer": "26.12.1" }, "ready_stake_pct": 81.55, "ready_validators": 517, "unknown_stake_pct": 0.33,
+              "proposed": "2026-06-02" }],              // the day on which its proposal (SIMD) was written; null = it has no number, or it is not in the repository of the proposals yet
   "later": [], "opened": [], "identified_stake_pct": 99.54,
   "floor": { "now": { "agave": "4.4.1", "firedancer": "26.10.6" }, "next": { "agave": null, "firedancer": null }, "below_validators": 1, "below_stake_pct": 0.03 },
   "calendar": [{ "release": "5.0", "recommended": ["2027-01-25", null], "activations": ["2027-02-01", null] }]
@@ -446,7 +447,8 @@ SONDA has snapshots of its own since epoch 961, 24 April 2026. `lines.last_known
   "releases": [{ "release": "4.5", "recommended": "2026-12-08", "from_epoch": 1102, "epochs": [1102, 1103], "dates": ["2026-12-02", "2026-12-03"],
                  "stake_pct": [1.4, 5.2], "reached": { "20": "2026-12-04", "50": "2026-12-06", "95": "2026-12-09", "99": null }, "days_to_95": 1 }],
   "opened": [{ "id": "B8JJXCy5...", "simds": ["0500"], "title": "Disable deployment of SBPF v0, v1 and v2 programs", "epoch": 1111, "date": "2026-12-11",
-               "ready_pct": 100.0, "unknown_stake_pct": 0.72 }],
+               "ready_pct": 100.0, "unknown_stake_pct": 0.72, "proposed": "2026-03-17" }],
+  "from_proposal_days": { "count": 81, "median": 304, "fastest": 21, "slowest": 887 },      // from a proposal to its first gate on mainnet, every proposal once, only those that came there
   "ready": { "epochs": [1125, 1126], "gates": { "3jcLEDNB...": [81.9, 84.3] } }
 }
 

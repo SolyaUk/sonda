@@ -88,9 +88,21 @@ def opened(rows, gates, activation):
         line = rows[i][2]
         told = sum(x for (_, r), x in line.items() if r)
         yes = sum(x for (side, r), x in line.items() if r and (not lowest[side] or upgrades.reaches(r, lowest[side])))
-        out.append({"id": g["id"], "simds": g["simds"], "title": g["title"], "epoch": epoch, "date": rows[i][1],
+        out.append({"id": g["id"], "simds": [n.zfill(4) for n in g["simds"]], "title": g["title"], "epoch": epoch, "date": rows[i][1],
                     "ready_pct": round(100 * yes / told, 2), "unknown_stake_pct": round(max(0, 100 - told), 2)})
     return sorted(out, key=lambda g: (-g["epoch"], g["title"]))
+
+
+def how_long(done, doc):
+    """How many days from the day on which a proposal was written to the day on which its first gate was opened on mainnet, every proposal once.
+    Only of those that came there: what still waits, or was given up, is not in it."""
+    first = {}
+    for g in done:
+        for n in g["simds"]:
+            first[n] = min(first.get(n, g["date"]), g["date"])
+    begun = {n: upgrades.proposed([n], doc) for n in first}
+    days = sorted((date.fromisoformat(first[n]) - date.fromisoformat(day)).days for n, day in begun.items() if day)
+    return {"count": len(days), "median": round(statistics.median(days)), "fastest": days[0], "slowest": days[-1]} if days else None
 
 
 def closed(cluster, doc, active):
@@ -110,8 +122,8 @@ def build(cluster, past, doc, gates, client_name):
     """releases.json. past: past/versions.json.gz, doc: upgrades.json, gates: [{"id", "status", "activation_slot"}] of mainnet."""
     rows = timeline(cluster, past, client_name)
     activation = {g["id"]: g["activation_slot"] for g in gates if g["status"] == "active"}
-    done = opened(rows, doc["done"] + doc["queue"], activation)
+    done = [{**g, "proposed": upgrades.proposed(g["simds"], doc)} for g in opened(rows, doc["done"] + doc["queue"], activation)]
     pct = [g["ready_pct"] for g in done]
     return {"meta": cluster.meta(), "releases": adoption(rows, doc["calendar"]), "opened": done,
-            "opened_median_pct": round(statistics.median(pct), 2) if pct else None, "opened_below_95": sum(x < 95 for x in pct),
+            "opened_median_pct": round(statistics.median(pct), 2) if pct else None, "opened_below_95": sum(x < 95 for x in pct), "from_proposal_days": how_long(done, doc),
             "ready": closed(cluster, doc, set(activation))}

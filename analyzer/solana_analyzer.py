@@ -2,6 +2,10 @@
 """
 Solana Network Decentralization Analyzer v3.41
 ==============================================
+Changes in v3.41.1 (2026-12-30):
+- metrics.upgrades: proposed, the day on which the proposal behind a gate was
+  written.
+
 Changes in v3.41.0 (2026-12-29):
 - metrics.chain.finality_lag_slots_avg and finality_ms_avg: finality on average
   over the last hour. One moment says 0 or 1, and which of the two is chance.
@@ -681,7 +685,7 @@ DZ_LIST_TIMEOUT = 25
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.41.0"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.41.1"   # published in every snapshot; raise it with every change of the data
 
 # v3.29: the price of a SOL in US dollars, an account that Pyth keeps on mainnet (https://docs.pyth.network/price-feeds)
 PRICE_ACCOUNT = "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE"

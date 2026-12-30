@@ -99,7 +99,7 @@ POOLS_INTERVAL = 1800           # v6.9.3 (SONDA_PATCH_v6_9_3): pools_fetch.py ev
 FACES_INTERVAL = 86400          # v6.11: validator_logos.py once a day; every address is loaded once a week
 FACES = 2                       # with another number validator_logos.py runs at once: 2 has large copies of the logos
 UPGRADES_INTERVAL = 3600        # v6.13: upgrades.py, what is about to be switched on and which software knows it
-UPGRADES = 2                    # raise it when upgrades.py reads something new: then it runs right after the update
+UPGRADES = 3                    # raise it when upgrades.py reads something new: then it runs right after the update
 CARDS_INTERVAL = 3600           # v6.14: link_cards.py draws what has changed, index_now.py speaks once an epoch
 POOLS_TIMEOUT = 900
 

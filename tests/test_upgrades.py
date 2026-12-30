@@ -4,6 +4,7 @@ import hashlib
 import struct
 
 import pytest
+import release_history
 import upgrades
 
 
@@ -46,3 +47,42 @@ def test_ready_needs_both_the_feature_and_the_release():
 def test_titles_of_proposals():
     assert upgrades.split_title("SIMD-0437-4: Set lamports per byte to 1322") == (["0437"], "Set lamports per byte to 1322")
     assert upgrades.split_title("Remove a sysvar") == ([], "Remove a sysvar")
+
+
+def test_when_a_change_was_proposed():
+    assert upgrades.written("---\nsimd: '0437'\ntitle: x\ncreated: 2025-12-22\n---\n") == "2025-12-22" == upgrades.proposed(["0437"], {})
+    assert upgrades.written("---\ncreated: '2026-01-05'\n") == "2026-01-05" and upgrades.written("---\ntitle: x\n---\nIt was created: 2026-01-05") is None
+    assert upgrades.proposed(["9998", "0437"], {"proposals": {"9998": "2025-01-01"}}) == "2025-01-01"                  # the first of two
+    assert upgrades.proposed([], {}) is None and upgrades.proposed(["9999"], {"proposals": {"9999": None}}) is None
+
+
+def test_a_new_proposal_is_looked_up_once(monkeypatch):
+    """The days of the old ones are in the repository. A number that nobody has merged yet is asked for again the next time."""
+    lists = {"Pending Mainnet Beta Activation": [{"Feature ID": "G", "Title": "SIMD-9001: New", "SIMDs": ["9001"], "Min Agave Versions": ["v5.0.0"]}, {"Feature ID": "H", "Title": "SIMD-490: Old", "SIMDs": ["490"]}],
+             "Pending Devnet Activation": [], "Pending Testnet Activation": [{"Feature ID": "I", "Title": "SIMD-9002: Not merged"}], "Fully Activated": []}
+    asked = []
+    def get(url):
+        asked.append(url)
+        if url == upgrades.QUEUE_URL:
+            return upgrades.json.dumps(lists)
+        if url == upgrades.PROPOSALS_URL:
+            return upgrades.json.dumps([{"name": "9001-new.md"}, {"name": "0490-old.md"}, {"name": "README.txt"}])
+        if url.endswith("/proposals/9001-new.md"):
+            return "---\ncreated: 2027-01-02\n---"
+        raise OSError(url)
+    doc = upgrades.update(None, {}, get, lambda text: {}, 1_798_620_000)
+    assert [g["simds"] for g in doc["queue"]] == [["9001"], ["0490"], ["9002"]] and doc["proposals"] == {"9001": "2027-01-02"}
+    asked.clear()
+    doc = upgrades.update({**doc, "heads_ts": 0}, {}, get, lambda text: {}, 1_798_720_000)
+    assert upgrades.PROPOSALS_URL in asked and not any("9001-new" in url for url in asked) and doc["proposals"] == {"9001": "2027-01-02"}
+    metrics, _ = upgrades.report(doc, [("v", 5, "JitoLabs", "5.0.0", None)], {}, "mainnet-beta")
+    assert [g["proposed"] for g in metrics["queue"]] == ["2027-01-02", upgrades.proposed(["0490"], {}), None]
+
+
+def test_how_long_a_change_is_on_its_way():
+    """Every proposal once, until its first gate: one that comes in five steps does not count five times."""
+    doc = {"proposals": {"9001": "2026-01-01", "9002": "2025-01-01", "9003": "2026-03-01", "9004": None}}
+    gate = lambda date, *simds: {"date": date, "simds": list(simds)}
+    done = [gate("2026-12-01", "9001"), gate("2026-01-31", "9001"), gate("2026-01-01", "9002"), gate("2026-06-09", "9003", "9004"), gate("2026-07-01")]
+    assert release_history.how_long(done, doc) == {"count": 3, "median": 100, "fastest": 30, "slowest": 365}
+    assert release_history.how_long([gate("2026-01-01")], doc) is None

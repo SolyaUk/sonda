@@ -8,8 +8,8 @@ authors:
     website: "https://sonda.network"
 url: "https://sonda.network"
 repository-code: "https://github.com/SolyaUk/sonda"
-version: 3.41.0
-date-released: 2026-12-29
+version: 3.41.1
+date-released: 2026-12-30
 keywords:
   - Solana
   - validators

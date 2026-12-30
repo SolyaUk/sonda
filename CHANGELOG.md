@@ -2,6 +2,16 @@
 
 What has changed for those who use SONDA, the newest first. File names are paths below `https://data.sonda.network/`, and [docs/DATA.md](docs/DATA.md) says what is in them. The number in brackets is the version of the analyzer, `analyzer_version` in every snapshot. The site has a [history of its own](https://github.com/SolyaUk/sonda-network/commits/main).
 
+## 30 December 2026 (3.41.1)
+
+New:
+
+- **How long a change takes from its proposal to mainnet.** `proposed`, the day on which the proposal was written, for everything in `metrics.upgrades` and for every gate in `opened` of `epochs/mainnet-beta/releases.json`, and `from_proposal_days` there: 304 days in the middle of the 81 proposals that came to mainnet since May 2024, the fastest took 21, the slowest 887
+
+Fixed:
+
+- One gate in `releases.json` had the number of its proposal as `490`. Now all have four digits
+
 ## 29 December 2026 (3.41.0)
 
 New:

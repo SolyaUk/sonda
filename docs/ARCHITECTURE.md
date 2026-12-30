@@ -72,6 +72,7 @@ sonda/
 │   ├── solana_analyzer.py          Real-time snapshot collector
 │   ├── validator_age.py            Validator age (JIP-25) from on-chain data
 │   ├── upgrades.py                 What is about to be switched on, and whose software is ready for it
+│   ├── proposals.json              On which day every proposal (SIMD) was written
 │   ├── solana_history.py           Historical geo data collector
 │   ├── endpoints.yaml              Infrastructure endpoint configuration
 │   ├── dc_overrides.yaml           Hosting provider registry (names, sites, status pages)
