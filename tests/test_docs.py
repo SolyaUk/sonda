@@ -48,11 +48,12 @@ def test_every_field_of_a_snapshot_is_explained():
     assert not (record | figures) - explained, sorted((record | figures) - explained)
 
 
-def test_every_column_of_the_light_file_is_explained():
+def test_every_column_of_the_light_files_is_explained():
     import split_snapshot
-    page = (ROOT / "docs/FIELDS.md").read_text(encoding="utf-8").split("\n## `cards.json`")[1]
-    named = set(re.findall(r"`(\w+)`", "\n".join(line.split("|")[1] for line in page.splitlines() if line.startswith("| `"))))
-    assert named == set(split_snapshot.CARD_FIELDS)
+    for name, columns in (("cards.json", split_snapshot.CARD_FIELDS), ("check.json", split_snapshot.CHECK_FIELDS)):
+        page = (ROOT / "docs/FIELDS.md").read_text(encoding="utf-8").split(f"\n## `{name}`")[1].split("\n## ")[0]
+        named = re.findall(r"`(\w+)`", "\n".join(line.split("|")[1] for line in page.splitlines() if line.startswith("| `")))
+        assert sorted(named) == sorted(columns), name
 
 
 def test_every_program_is_in_the_layout():

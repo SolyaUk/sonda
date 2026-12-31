@@ -10,6 +10,7 @@ Output structure (mirrors R2 bucket):
     network_summary.json   — meta + metrics (no records)
     validators.json        — validator/validator-hidden/validator-inactive + co-hosted
     cards.json             - the same validators in a few fields, for link previews and widgets
+    check.json             - mainnet: what else somebody wants to know who stakes with one of them, beside cards.json
     jito.json              - mainnet: who keeps a place in the pool of Jito and what the others can change
     jagpool.json           - mainnet: the validators of JagPool, where each of them stands and how we know that
     pools/<name>.json      - mainnet: whom xSHIN, SOL Strategies and JPool rank, and where they stand, see pool_files.py
@@ -98,6 +99,30 @@ def cards(validators, meta):
     for i, row in enumerate(rows, 1):
         row[8] = i if row[7] else None
     return {"meta": {**meta, "count": len(rows)}, "fields": CARD_FIELDS, "rows": rows}
+
+
+# check.json: for somebody who stakes with a validator and asks whether it is all right. Only what cards.json does not say
+CHECK_FIELDS = ("vote", "earned_pct", "epochs", "silent_epochs", "offline_30d_min", "offline_90d_min", "last_raise", "commissions_from", "ticket", "foundation_pct",
+                "sfdp_fails", "sfdp_will_fail", "first_seen_epoch", "second")
+
+
+def check(validators, meta):
+    """In the order of cards.json. epochs: over how many finished epochs earned_pct is, silent_epochs: in how many of them it did not vote. last_raise: [epoch,
+    from, to], commissions_from: the first epoch of which its commission is known. sfdp_fails, sfdp_will_fail: null for those who are not in the program of the
+    Foundation. second: [kind, where it runs, provider of the main server, of the second one, city of the second one, what the two have in common, how often it
+    went there], null = no second server is seen."""
+    rows = []
+    for r in validators:
+        if not r.get("vote_account"):
+            continue
+        paid, up, record, program, two = (r.get(k) or {} for k in ("rewards", "uptime", "commission_record", "sfdp", "second_server"))
+        rows.append((-round((r.get("activated_stake_lamports") or 0) / 1e9), [
+            r["vote_account"], paid.get("earned_pct"), paid.get("epochs"), paid.get("silent_epochs"), up.get("offline_30d_min"), up.get("offline_90d_min"),
+            record.get("last_raise"), record.get("from_epoch"), r.get("ticket"), (r.get("stake_sources") or {}).get("foundation_pct"),
+            program.get("fails"), program.get("will_fail"), r.get("first_seen_epoch"),
+            [two["kind"], two["runs_on"], two["main"]["provider"], two["second"]["provider"], two["second"]["city"], two["apart"], two["times"]] if two else None]))
+    rows = [row for _, row in sorted(rows, key=lambda x: (x[0], x[1][0]))]
+    return {"meta": {**meta, "count": len(rows)}, "fields": CHECK_FIELDS, "rows": rows}
 
 
 def with_analyzer(name):
@@ -293,6 +318,10 @@ def split_snapshot(snapshot_path: str, data_dir: str) -> dict:
         except Exception as e:                  # the other files must not wait for it
             logger.warning(f"  jagpool.json was not made: {type(e).__name__}: {e}")
     if cluster == "mainnet-beta":
+        try:
+            files["check.json"] = check(validators, {"cluster": cluster, "epoch": epoch, "timestamp": timestamp})
+        except Exception as e:
+            logger.warning(f"  check.json was not made: {type(e).__name__}: {e}")
         try:
             meta = {"cluster": cluster, "epoch": epoch, "timestamp": timestamp}
             table = {r["vote"]: r for r in (dict(zip(CARD_FIELDS, row)) for row in files["cards.json"]["rows"])}

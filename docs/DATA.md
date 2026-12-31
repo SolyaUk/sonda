@@ -6,6 +6,7 @@ Everything that SONDA counts is public at `https://data.sonda.network/`, without
 |---|---|
 | The state of a network now | [`current/mainnet-beta/network_summary.json`](https://data.sonda.network/current/mainnet-beta/network_summary.json), [its fields](FIELDS.md#the-summary-of-a-cluster); the same for `testnet`, `devnet` and `alpenglow-community` |
 | Every validator in one line | [`current/mainnet-beta/cards.json`](https://data.sonda.network/current/mainnet-beta/cards.json), [its columns](FIELDS.md#cardsjson-every-validator-in-one-line) |
+| Is a validator all right, for those who stake with it | [`current/mainnet-beta/check.json`](https://data.sonda.network/current/mainnet-beta/check.json), [its columns](FIELDS.md#checkjson-what-else-a-staker-asks), beside `cards.json` |
 | Everything about every validator | [`current/mainnet-beta/validators.json`](https://data.sonda.network/current/mainnet-beta/validators.json), [its fields](FIELDS.md#the-record-of-a-node) |
 | The history in a spreadsheet or a notebook | [eleven tables](#tables-for-spreadsheets-and-notebooks) |
 | The history for a program | [`trends.json`, `past.json`, `past_2021.json`](#epochs-trends-moves-records-outages-endpoints-and-series) |
@@ -19,7 +20,7 @@ Good to know:
 
 - **null means "not known"**, never zero. A source that has stopped is not published as if it were alive, see [How old a figure may be](METHODS.md#how-old-a-figure-may-be).
 - Times are UTC. The end of a name says the unit: `_pct` percent, `_sol` SOL, `_lamports` lamports, `_min` minutes, `_ms` milliseconds.
-- `current/` is written every minute for mainnet and `alpenglow-community`, every five minutes for testnet and devnet, and `jito.json`, `jagpool.json`, `sfdp.json`, `unheard.json` and `todo.json` every five minutes everywhere; `epochs/` at the beginning of every epoch.
+- `current/` is written every minute for mainnet and `alpenglow-community`, every five minutes for testnet and devnet, and `check.json`, `jito.json`, `jagpool.json`, `sfdp.json`, `unheard.json` and `todo.json` every five minutes everywhere; `epochs/` at the beginning of every epoch.
 - No key and no account: `curl`, `pandas.read_csv(address)`, a spreadsheet, everything may ask.
 - Please name SONDA (https://sonda.network) as the source. The places of the servers contain data of [DB-IP](https://db-ip.com).
 
@@ -36,6 +37,7 @@ data.sonda.network/
 │   │   ├── rpc.json                 ~130 KB
 │   │   ├── infrastructure.json      ~160 KB (DZ, BAM, Jito, Harmonic)
 │   │   ├── cards.json               ~250 KB, 90 KB on the way: every validator in one line, for lists, previews and widgets
+│   │   ├── check.json               ~180 KB, 50 KB on the way, mainnet only: what else somebody asks who stakes with one of them
 │   │   ├── snapshots.json           ~5 to 40 KB, every ten minutes: how to join the cluster, who gives a snapshot
 │   │   ├── jito.json                ~140 KB, mainnet only: who keeps a place in the Jito pool, the way in, when the stake of the others goes, and who is back before that
 │   │   ├── todo.json                ~60 KB, what the operator of a validator should know today

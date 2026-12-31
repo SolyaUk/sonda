@@ -60,6 +60,23 @@ def test_the_other_server():
     assert [dict(zip(table["fields"], row))["other_server"] for row in table["rows"]] == [["Two", "NL", "Amsterdam"], None, ["One", "DE", "Berlin"], None, None]
 
 
+def test_what_else_a_staker_asks():
+    """One row for every validator, in the order of cards.json, and nothing in it that would say zero for unknown."""
+    place = lambda provider, city: {"provider": provider, "country_code": "DE", "city": city, "basis": "ping"}
+    ticket = {"paid": True, "balance_sol": 12.1, "epochs": 15}
+    full = record("a", 5, rewards={"kept_pct": 90, "earned_pct": 95.5, "apy_pct": 4.6, "epochs": 30, "silent_epochs": 1}, uptime={"offline_30d_min": 0, "offline_90d_min": 1500}, ticket=ticket,
+                  commission_record={"from_epoch": 613, "last_raise": [1100, 0, 5]}, stake_sources={"foundation_pct": 53.9}, sfdp={"fails": [], "will_fail": ["votes"]}, first_seen_epoch=392,
+                  second_server={"kind": "spare", "runs_on": "main", "main": place("One", "Berlin"), "second": place("Two", "Munich"), "apart": "same_country", "times": 17,
+                                 "waits": {"in_gossip": False, "version": None}})
+    validators = [record("b", 5), full, record("c", 900), {"role": "co-hosted", "vote_account": None, "identity_pubkey": "somebody else at the same address"}]
+    table = split_snapshot.check(validators, {"cluster": "mainnet-beta"})
+    assert table["meta"] == {"cluster": "mainnet-beta", "count": 3} and [row[0] for row in table["rows"]] == [row[0] for row in split_snapshot.cards(validators, {})["rows"]] == ["c", "a", "b"]
+    assert dict(zip(table["fields"], table["rows"][1])) == {
+        "vote": "a", "earned_pct": 95.5, "epochs": 30, "silent_epochs": 1, "offline_30d_min": 0, "offline_90d_min": 1500, "last_raise": [1100, 0, 5], "commissions_from": 613, "ticket": ticket,
+        "foundation_pct": 53.9, "sfdp_fails": [], "sfdp_will_fail": ["votes"], "first_seen_epoch": 392, "second": ["spare", "main", "One", "Two", "Munich", "same_country", 17]}
+    assert table["rows"][0][1:] == [None] * 13
+
+
 def test_a_reader_never_finds_half_a_file(tmp_path, monkeypatch):
     """The program of the Foundation is judged on mainnet with the snapshot of testnet, which another process writes."""
     snapshot, path = {"cluster": "testnet", "epoch": 900, "timestamp": "2026-12-25T18:00:00+00:00", "metrics": {}, "records": [record("a", 10)]}, tmp_path / "snapshot.json"

@@ -8,7 +8,7 @@ Three things hold everywhere:
 - the end of a name gives the unit: `_pct` percent, `_sol` SOL, `_lamports` lamports, `_min` minutes, `_ms` milliseconds
 - "of all stake" means the active stake of the cluster
 
-Contents: [the record of a node](#the-record-of-a-node), [the summary of a cluster](#the-summary-of-a-cluster), [every validator in one line](#cardsjson-every-validator-in-one-line)
+Contents: [the record of a node](#the-record-of-a-node), [the summary of a cluster](#the-summary-of-a-cluster), [every validator in one line](#cardsjson-every-validator-in-one-line), [what else a staker asks](#checkjson-what-else-a-staker-asks)
 
 ## The record of a node
 
@@ -310,3 +310,20 @@ For lists, previews and widgets: on the way it is a seventh as large as `validat
 | `other_server` | Provider, country and city of the server where a node of it waits right now, null = none is seen |
 | `dz`, `bam`, `sfdp` | DoubleZero: 0 = no, 1 = connected, 2 = it sends its blocks there too; whether it builds its blocks through BAM; its state in the program of the Foundation |
 | `mainnet_pubkey` | On testnet: the identity of the same validator on mainnet |
+
+## `check.json`: what else a staker asks
+
+Mainnet only. Is the validator with which I stake all right? Most of the answer is in `cards.json`, and this file has the rest, in the same form and in the same order of the validators: `fields` and `rows`, one for each vote account.
+
+| Column | What it says |
+|---|---|
+| `vote` | The vote account, the key in both files |
+| `earned_pct`, `epochs`, `silent_epochs` | What it has earned of the rewards that its stake could have earned, over so many finished epochs, and in how many of them it did not vote at all. What its commission leaves of that is `kept_pct` in `cards.json` |
+| `offline_30d_min`, `offline_90d_min` | How many minutes it was offline in the last 30 and 90 days |
+| `last_raise` | The last time when it raised its commission on rewards: `[epoch, from, to]`; null = never since `commissions_from` |
+| `commissions_from` | The first epoch of which its commission is known |
+| `ticket` | Its admission ticket of Alpenglow, as in the record of the node |
+| `foundation_pct` | The part of its stake that comes from the Solana Foundation |
+| `sfdp_fails`, `sfdp_will_fail` | The rules of the delegation program of the Foundation that it does not meet, and those that it will not meet when nothing changes; null = it is not in the program |
+| `first_seen_epoch` | The first epoch in which it earned credits |
+| `second` | Its second server, null = none is seen: `[kind, runs_on, provider of the main one, provider of the second one, city of the second one, apart, times]`, the words are those of `second_server` |
