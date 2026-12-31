@@ -60,6 +60,26 @@ def test_the_other_server():
     assert [dict(zip(table["fields"], row))["other_server"] for row in table["rows"]] == [["Two", "NL", "Amsterdam"], None, ["One", "DE", "Berlin"], None, None]
 
 
+def test_a_reader_never_finds_half_a_file(tmp_path, monkeypatch):
+    """The program of the Foundation is judged on mainnet with the snapshot of testnet, which another process writes."""
+    snapshot, path = {"cluster": "testnet", "epoch": 900, "timestamp": "2026-12-25T18:00:00+00:00", "metrics": {}, "records": [record("a", 10)]}, tmp_path / "snapshot.json"
+    path.write_text(json.dumps(snapshot))
+    split_snapshot.split_snapshot(str(path), str(tmp_path))
+    file, seen, dump = tmp_path / "current" / "testnet" / "validators.json", [], json.dump
+
+    def slowly(data, f, **how):
+        f.write("{")                                                                     # somebody reads it at this moment
+        f.flush()
+        seen.append(json.loads(file.read_text())["meta"]["epoch"])
+        f.seek(0)
+        dump(data, f, **how)
+
+    monkeypatch.setattr(split_snapshot.json, "dump", slowly)
+    path.write_text(json.dumps({**snapshot, "epoch": 901}))
+    split_snapshot.split_snapshot(str(path), str(tmp_path))
+    assert seen[0] == 900 and json.loads(file.read_text())["meta"]["epoch"] == 901 and not list(file.parent.glob("*.part"))
+
+
 def test_the_way_back_from_testnet_to_mainnet():
     table = split_snapshot.cards([record("a", 5, mainnet_pubkey="the same on mainnet"), record("b", 4)], {})
     assert [dict(zip(table["fields"], row))["mainnet_pubkey"] for row in table["rows"]] == ["the same on mainnet", None]

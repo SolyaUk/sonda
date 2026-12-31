@@ -24,7 +24,7 @@ Every record has `identity_pubkey`, `role`, `name`, the address with its ports, 
 |---|---|
 | `identity_pubkey` | The identity under which the server runs. An endpoint without one has its address or its name here |
 | `vote_account` | The vote account. It stays the same when the identity changes: use it as the key of a validator |
-| `role` | `validator`: it votes and is in gossip. `validator-inactive`: it has a vote account and does not vote. `validator-hidden`: it votes and is not in gossip. `rpc`: it opens a port for RPC. `co-hosted`: another node at the address of a validator. `dz-device` and the names of services such as `jito-bam`, `harmonic-auction`, `solana-entrypoint`: infrastructure. `unknown-node`: in gossip, and it says nothing more; only counted here, one by one in the archive of whole snapshots |
+| `role` | `validator`: it votes and is in gossip. `validator-inactive`: it has a vote account and does not vote. `validator-hidden`: it votes and is not in gossip. `rpc`: it opens a port for RPC. `co-hosted`: another node at the address of a validator, in `validators.json` like the validator itself, with null as its vote account. `dz-device` and the names of services such as `jito-bam`, `harmonic-auction`, `solana-entrypoint`: infrastructure. `unknown-node`: in gossip, and it says nothing more; only counted here, one by one in the archive of whole snapshots |
 | `identity_next` | The vote account names another identity already: `identity`, `from_epoch`, the first epoch in which the network wants its blocks from it |
 | `name`, `website`, `details`, `icon_url` | What the operator has written on the chain with `validator-info` |
 | `logo` | Our copy of the picture, a path on `data.sonda.network`; null = none, or it does not load |
@@ -126,7 +126,7 @@ Every record has `identity_pubkey`, `role`, `name`, the address with its ports, 
 | `commission`, `mev_commission` | What it takes of the inflation rewards, percent, and of the tips, in basis points: 500 = 5% |
 | `commission_record` | Since `from_epoch`: how often the commission has changed, `changes`, the highest, `max`, and the `last_raise` as `[epoch, from, to]`; the same for the tips, in percent, in `mev_max` and `mev_last_raise` |
 | `commission_ahead` | A change of the commission that does not count yet |
-| `rewards` | What of the rewards reaches the people who stake |
+| `rewards` | What of the rewards reaches the people who stake, over the last `epochs`, and in how many of these it did not vote, `silent_epochs` |
 | `earnings` | What an epoch brings to the operator |
 | `ticket` | The admission ticket of Alpenglow. `paid` for this epoch; `balance_sol` on the vote account; `epochs`, for so many more it lasts when nobody adds money, null = its commission pays it; `income_sol`, what an epoch brings to the account; `topped_up` in so many `of` the last epochs, `topped_up_now` in this one |
 | `bam_subsidy`, `tip_account`, `doublezero_pay` | Mainnet: the subsidy of Jito for BAM, the account for the tips of this epoch, what DoubleZero pays |

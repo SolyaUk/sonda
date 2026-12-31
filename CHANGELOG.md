@@ -2,6 +2,18 @@
 
 What has changed for those who use SONDA, the newest first. File names are paths below `https://data.sonda.network/`, and [docs/DATA.md](docs/DATA.md) says what is in them. The number in brackets is the version of the analyzer, `analyzer_version` in every snapshot. The site has a [history of its own](https://github.com/SolyaUk/sonda-network/commits/main).
 
+## 1 January 2027 (3.41.3)
+
+New:
+
+- `silent_epochs` in `rewards` of every validator: in how many of the last 30 epochs it did not vote at all
+
+Fixed:
+
+- **An epoch without a vote is an epoch without rewards.** When a validator was offline for a whole epoch, or was not let in because its ticket was not paid, `rewards` left that epoch out, and so did `kept_pct` and `apy_pct` in `cards.json` and in `datasets/validators.csv`. Now it counts with nothing, as it did for the people who stake there: a validator that was silent in five of thirty epochs has given them 4.3% a year and not 5.1%. With the figures of 31 December that lowers seven validators that vote and 29 that do not, and 13 that had no figure, because they were silent nearly all the time, get one
+- `metrics.sfdp.testnet` was null now and then for a minute, when a snapshot of mainnet read the one of testnet while it was being written. Every file of `current/` is replaced in one step now
+- A `co-hosted` node in `validators.json` had no field `vote_account`. It is null
+
 ## 30 December 2026 (3.41.1 to 3.41.2)
 
 New:

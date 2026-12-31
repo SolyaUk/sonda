@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-validator_series.py - what the chain remembers about every validator, epoch by epoch (v1.4, 2026-12-27)
+validator_series.py - what the chain remembers about every validator, epoch by epoch (v1.5, 2026-12-31)
 
 Mainnet only, used by pools_fetch.py, which reads these accounts once an epoch anyway. Results:
   epochs/mainnet-beta/series/<vote>.json   stake, performance and commissions of one validator, and where it stood
@@ -42,7 +42,7 @@ logger = logging.getLogger("pools_fetch")
 
 PREFIX = "epochs/mainnet-beta/series/"
 FORMAT = 1
-METHOD = 6                                # with another number everything is made again at once, not at the next epoch
+METHOD = 7                                # with another number everything is made again at once, not at the next epoch
 REWARDS_EPOCHS, REWARDS_MIN = 30, 3       # about a month; fewer than three epochs say nothing
 FIRST_SNAPSHOT = 961                      # the first epoch of our own snapshots, see provider_series.py
 STAKE = struct.Struct("<QH118x")          # the first number of an entry, active stake, and its epoch
@@ -140,10 +140,30 @@ def build(raws, cluster, migration, epoch, kept=None):
     return docs, axis
 
 
+def known_epochs(d, epochs):
+    """[(what it earned, commission), ...] in percent, for those of the epochs of which that is known.
+
+    An epoch in which its stake was active and the validator was not let in, or did not cast one vote, counts with nothing: that is what
+    the people who stake with it got. Such an epoch has no performance_pct. The first epoch of a newcomer has none either, for another
+    reason: there is no epoch before it to say how much it could have earned. So this begins with the first performance that is known."""
+    lines = zip(range(d["from_epoch"], d["to_epoch"] + 1), d["stake_sol"], d["performance_pct"], d["commission_pct"])
+    out, begun = [], False
+    for e, stake, earned, commission in lines:
+        begun = begun or earned is not None
+        if e not in epochs:
+            continue
+        if earned is None and begun and stake:
+            earned = commission = 0
+        if earned is not None and commission is not None:
+            out.append((earned, commission))
+    return out
+
+
 def staker_rewards(docs, cluster, migration):
-    """What reached the stakers in the last REWARDS_EPOCHS finished epochs. For every validator [kept, earned, APY, epochs]:
+    """What reached the stakers in the last REWARDS_EPOCHS finished epochs. For every validator [kept, earned, APY, epochs, silent]:
     earned = performance_pct, kept = what the commission left of it. Both are averages over the epochs, so a commission that
-    went up for one epoch counts for one. The APY is what `kept` gives in a year at the yield of these epochs, added to the
+    went up for one epoch counts for one, and an epoch without a vote counts as an epoch without rewards, see known_epochs();
+    silent = how many of those there were. The APY is what `kept` gives in a year at the yield of these epochs, added to the
     stake every epoch. Inflation only: MEV gave the stakers less than 0.1% a year in December 2026."""
     network, starts = chain.read_cluster(cluster), epoch_starts(cluster)
     good = lambda x: x not in (0, chain.NONE64)
@@ -157,11 +177,10 @@ def staker_rewards(docs, cluster, migration):
     apy = lambda kept: number(100 * ((1 + each * kept / 100) ** times - 1))
     out = {}
     for vote, d in docs.items():
-        rows = [(d["performance_pct"][e - d["from_epoch"]], d["commission_pct"][e - d["from_epoch"]]) for e in epochs if d["from_epoch"] <= e <= d["to_epoch"]]
-        rows = [(p, c) for p, c in rows if p is not None and c is not None]
+        rows = known_epochs(d, set(epochs))
         if len(rows) >= REWARDS_MIN:
             kept = sum(p * (100 - c) / 100 for p, c in rows) / len(rows)
-            out[vote] = [number(kept), number(sum(p for p, _ in rows) / len(rows)), apy(kept), len(rows)]
+            out[vote] = [number(kept), number(sum(p for p, _ in rows) / len(rows)), apy(kept), len(rows), sum(p == 0 for p, _ in rows)]
     return {"from_epoch": epochs[0], "to_epoch": epochs[-1], "epochs": len(epochs), "epoch_days": round(days, 3),
             "possible_apy_pct": apy(100), "validators": out}
 

@@ -249,13 +249,13 @@ What the operator of a validator should know today is in `current/<cluster>/todo
 What reaches the people who stake is in `rewards` of every validator and in `metrics.rewards` (mainnet):
 
 ```json
-"rewards": { "kept_pct": 94.9, "earned_pct": 99.89, "apy_pct": 4.86, "epochs": 30 }
+"rewards": { "kept_pct": 94.9, "earned_pct": 99.89, "apy_pct": 4.86, "epochs": 30, "silent_epochs": 0 }
 
-{ "from_epoch": 1093, "to_epoch": 1122, "epochs": 30, "epoch_days": 1.075, "possible_apy_pct": 5.13, "validators": 606, "median_kept_pct": 94.91,
-  "median_apy_pct": 4.86, "stake_kept_pct": 95.89, "keep_everything": { "validators": 61, "stake_pct": 23.63 } }
+{ "from_epoch": 1093, "to_epoch": 1122, "epochs": 30, "epoch_days": 1.075, "possible_apy_pct": 5.13, "validators": 612, "median_kept_pct": 94.91,
+  "median_apy_pct": 4.86, "stake_kept_pct": 95.87, "keep_everything": { "validators": 61, "stake_pct": 23.63 } }
 ```
 
-`earned_pct` is the share of the inflation rewards that the stake of the validator could have earned in the last 30 epochs, `kept_pct` what the commission of each epoch left of it, `apy_pct` what that gives in a year, added to the stake every epoch. Inflation only: MEV gave the stakers less than 0.1% a year in December 2026. All of it is read from the chain, and what the validators got adds up to 99.9% of what the network paid. Validators with a commission of 100% are private or pay their customers themselves, so they are counted apart in `keep_everything`. The method: `staker_rewards()` in [`automation/validator_series.py`](../automation/validator_series.py).
+`earned_pct` is the share of the inflation rewards that the stake of the validator could have earned in the last 30 epochs, `kept_pct` what the commission of each epoch left of it, `apy_pct` what that gives in a year, added to the stake every epoch. An epoch in which its stake was active and the validator did not vote, because it was offline or its ticket was not paid, counts with nothing, because that is what the people who stake with it got; `silent_epochs` says how many of the `epochs` were like that. The first epoch of a newcomer does not count. Inflation only: MEV gave the stakers less than 0.1% a year in December 2026. All of it is read from the chain, and what the validators got adds up to 99.9% of what the network paid. Validators with a commission of 100% are private or pay their customers themselves, so they are counted apart in `keep_everything`. The method: `staker_rewards()` in [`automation/validator_series.py`](../automation/validator_series.py).
 
 What an epoch brings to the operator is in `earnings` of the validator (averages in SOL) and in `metrics.earnings` (mainnet):
 

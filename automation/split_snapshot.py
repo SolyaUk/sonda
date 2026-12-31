@@ -29,6 +29,7 @@ import json
 import argparse
 import importlib
 import logging
+import os
 import sys
 from collections import Counter
 from pathlib import Path
@@ -313,8 +314,10 @@ def split_snapshot(snapshot_path: str, data_dir: str) -> dict:
     for filename, data in files.items():
         path = out_dir / filename
         path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "w") as f:
+        part = path.with_suffix(".part")                  # the analyzer of another cluster may be reading the old one right now
+        with open(part, "w") as f:
             json.dump(data, f, separators=(",", ":"), ensure_ascii=False)
+        os.replace(part, path)
         size_kb = path.stat().st_size // 1024
         written[filename] = str(path)
         logger.info(f"  ✅ {filename}: {size_kb}KB")

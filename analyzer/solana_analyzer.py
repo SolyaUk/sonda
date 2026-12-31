@@ -2,6 +2,13 @@
 """
 Solana Network Decentralization Analyzer v3.41
 ==============================================
+Changes in v3.41.3 (2027-01-01):
+- record.rewards: an epoch in which the stake was active and the validator did
+  not vote counts with nothing. It was left out, so a validator that was silent
+  for five epochs of thirty paid as much as if it had never been. New:
+  silent_epochs, how many of them there were.
+- A co-hosted node says vote_account: null, like every record without a value.
+
 Changes in v3.41.2 (2026-12-30):
 - cards.json has ten more columns: whoever shows a list of validators does not
   need the seven times larger validators.json any more.
@@ -692,7 +699,7 @@ DZ_LIST_TIMEOUT = 25
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.41.2"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.41.3"   # published in every snapshot; raise it with every change of the data
 
 # v3.29: the price of a SOL in US dollars, an account that Pyth keeps on mainnet (https://docs.pyth.network/price-feeds)
 PRICE_ACCOUNT = "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE"
@@ -4269,7 +4276,7 @@ class SolanaNetworkAnalyzer:
             logger.warning(f"⚠️  Earnings: {path} is unreadable ({type(e).__name__})")
 
     def _attach_rewards(self):
-        """v3.23: record.rewards {kept_pct, earned_pct, apy_pct, epochs} from series/rewards.json, see staker_rewards() in
+        """v3.23: record.rewards {kept_pct, earned_pct, apy_pct, epochs, silent_epochs} from series/rewards.json, see staker_rewards() in
         validator_series.py: what of all the inflation rewards that this stake could have earned has reached the stakers."""
         if self.cluster != "mainnet-beta" or not self.data_dir or not self.current_epoch:
             return
@@ -4281,7 +4288,7 @@ class SolanaNetworkAnalyzer:
                 logger.warning(f"⚠️  Rewards: {path} ends in epoch {doc['to_epoch']}, not published"); return
             for r in self.records:
                 row = doc["validators"].get(r.vote_account) if r.is_validator else None
-                r.rewards = dict(zip(("kept_pct", "earned_pct", "apy_pct", "epochs"), row)) if row else None
+                r.rewards = dict(zip(("kept_pct", "earned_pct", "apy_pct", "epochs", "silent_epochs"), row)) if row else None
             self.rewards_doc = doc
         except FileNotFoundError:
             return
@@ -6697,7 +6704,7 @@ class SolanaNetworkAnalyzer:
 
         # Co-hosted
         if rec.is_co_hosted:
-            d["co_hosted_with"] = rec.co_hosted_with
+            d["vote_account"], d["co_hosted_with"] = None, rec.co_hosted_with
 
         # Multi-IP
         if rec.is_multi_ip:
