@@ -144,6 +144,7 @@ sonda/
 │   ├── identities.py               A validator that changes its identity is still the same validator
 │   ├── pool_fees.py                What the stake pools charge a validator for their stake
 │   ├── doublezero_pay.py           What DoubleZero pays for the blocks of a validator, and whose money waits for an address
+│   ├── doublezero_feeds.py         How many send to every feed of DoubleZero and how many take it, epoch by epoch
 │   ├── survival.py                 Who is still there after 90, 180 and 365 days, by stake and by place
 │   ├── what_followed.py            What became of the stake after a move, a new commission or an outage
 │   ├── update_cost.py              How long validators are offline when they update, with a spare server and without

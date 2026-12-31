@@ -76,6 +76,7 @@ data.sonda.network/
 │   │   ├── income.json              ~65 KB, mainnet only: what the epochs since May 2024 have brought to all validators, by source and by stake
 │   │   ├── income/{vote}.json       ~10 KB, mainnet only: the same for one validator, a row per epoch
 │   │   ├── doublezero.json          ~5 KB, mainnet only: how many of the blocks arrive at DoubleZero, and what it pays for them month by month
+│   │   ├── doublezero_feeds.json    ~10 KB, mainnet only: how many send to every feed of DoubleZero and how many take it, epoch by epoch
 │   │   ├── after_move.json          ~15 KB, mainnet only: what validators earned before and after they moved, and those who stayed
 │   │   ├── after_move_cases.json    ~340 KB, mainnet only: every single move since May 2024
 │   │   ├── what_followed.json       ~10 KB, mainnet only: the stake 30, 90 and 180 days after a move, a change of commission or an outage
@@ -316,6 +317,8 @@ What DoubleZero pays for the blocks of a validator is in `doublezero` of its fil
 ```
 
 `slots` of the `led` leader slots of `epoch` have arrived, `last_epoch` is the last one in which any did. `silent_epochs`: it is set up to send its blocks right now, and in so many epochs in a row it has led and none has arrived; null = nothing to say. `address`: it has said where it wants to be paid. What it cannot be paid is in `waits`, as long as DoubleZero keeps it, three months. All identities that a validator has had are counted together; `address` and `silent_epochs` are about the one of today, and `former` says what waits for those of before, `{identity: USDC}`. `terms` is null as long as DoubleZero asks for no yes to terms of use; then it is `{ "agreed": false, "hold": true }`, `hold` = whoever has not agreed is not paid. `metrics.doublezero_pay` has the sums, and `epochs/mainnet-beta/doublezero.json` the whole time since August 2026: under `epochs` the slots that have arrived (`slots`, `slots_pct` of all leader slots of mainnet) and from how many `validators`, under `months` what the feeds have brought (`usdc`), what the validators get of it (`validators_usdc`, null until the month has been counted) and what waits for those without an address (`no_address`, `no_address_usdc`). An epoch belongs to the month in which it ends.
+
+How many send to every feed of DoubleZero and how many take it is in `metrics.doublezero.multicast_groups` for this moment, and at the end of every epoch since 26 December 2026 in `epochs/mainnet-beta/doublezero_feeds.json`: under `feeds` by the name of the feed the lines `publishers` and `subscribers`, a value for each of `epochs`, whose last day is in `days`; null = there was no such feed then, or DoubleZero did not answer. It keeps no such history itself.
 
 The old addresses of BAM go away on 1 February 2027, and from then on a validator needs software that [reads the registry of Jito](https://bam.dev/validators/). `metrics.bam.registry` says how many have it (null from that day on), and in `todo.json` the others find a line of the kind `upgrade`:
 

@@ -1,5 +1,5 @@
 """
-wiz_days.py - the Wiz Score over 30 days, by which the stake pool of SOL Strategies chooses (v1.0, 2026-12-29)
+wiz_days.py - the Wiz Score over 30 days, by which the stake pool of SOL Strategies chooses (v1.1, 2026-12-31)
 
 The pool goes by the average of 30 days (support.solstrategies.io/stke-stake-pool/delegation-strategy), and the list of Stakewiz has the score of
 this moment. On 29 December 2026 the pool had 75 validators: 73 of them were among the 75 best by the average, and 68 among the 75 best of the
@@ -10,8 +10,12 @@ the first time are asked for once, a quarter of a megabyte each, AT_ONCE after a
 readings they have.
 
 Kept in <data_dir>/wiz_days.json: {"days": {day: {vote: [sum, readings]}}, "asked": [vote, ...]}
+
+Stakewiz forgets a day after a month, we do not: when a day leaves the window, the average of everybody goes to <data_dir>/wiz/<month>.json.gz,
+{day: {vote: score}}. Do not delete these files, nobody else has them.
 """
 
+import gzip
 import json
 import logging
 import os
@@ -54,10 +58,25 @@ class Days:
 
     def keep(self, today):
         first = (datetime.fromisoformat(today) - timedelta(days=DAYS - 1)).date().isoformat()
-        self.days = {day: rows for day, rows in sorted(self.days.items()) if day >= first}
+        for day in sorted(day for day in self.days if day < first):
+            self.put_away(day, self.days.pop(day))
+        self.days = dict(sorted(self.days.items()))
         part = self.path.with_suffix(".part")
         part.write_text(json.dumps({"days": self.days, "asked": sorted(self.asked)}, separators=(",", ":")))
         os.replace(part, self.path)
+
+    def put_away(self, day, rows):
+        """The averages of a day that is over go to the file of its month. What the pool needs does not wait for it."""
+        path = self.path.with_name("wiz") / f"{day[:7]}.json.gz"
+        try:
+            path.parent.mkdir(exist_ok=True)
+            month = json.loads(gzip.decompress(path.read_bytes())) if path.exists() else {}
+            month[day] = {vote: round(total / n, 2) for vote, (total, n) in sorted(rows.items())}
+            part = path.with_suffix(".part")
+            part.write_bytes(gzip.compress(json.dumps(month, separators=(",", ":")).encode(), mtime=0))
+            os.replace(part, path)
+        except (OSError, EOFError, ValueError) as e:
+            logger.warning(f"scores of {day} are not kept: {type(e).__name__}")
 
     def fill(self, votes, today=None):
         """The past of some of those that we have not asked about yet. votes: the best first. How many are still left"""

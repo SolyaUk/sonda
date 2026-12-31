@@ -85,6 +85,8 @@ providers/<slug>.json, providers/axis.json: every hosting provider epoch by epoc
 releases.json, mainnet: how fast the stake moves to a new release, and how ready it was for every feature that was
 switched on, see release_history.py.
 
+doublezero_feeds.json, mainnet: how many send to every feed of DoubleZero and how many take it, see doublezero_feeds.py.
+
 Run by run_sonda.py after the first cycle and at the start of every epoch. By hand:
   python3 epochs.py --config config.yaml --cluster mainnet-beta [--no-upload] [--archive SNAPSHOT]
 """
@@ -111,6 +113,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "analyzer"))
 import after_move
 import datasets
 import departures
+import doublezero_feeds
 import endpoint_history
 import host_feeds
 import proven_places
@@ -1156,6 +1159,12 @@ def main():
             args.no_upload or upload(out / "survival.json", "survival.json")
         except Exception as e:
             logger.warning(f"{args.cluster}: nothing about who is still there: {type(e).__name__}: {e}")
+        try:
+            if doc := doublezero_feeds.build(out, series_upload.remembered(out / "doublezero_feeds.json")):
+                save(out / "doublezero_feeds.json", doc)
+                args.no_upload or upload(out / "doublezero_feeds.json", "doublezero_feeds.json")
+        except Exception as e:
+            logger.warning(f"{args.cluster}: nothing about the feeds of DoubleZero: {type(e).__name__}: {e}")
 
     if args.cluster == "mainnet-beta" and not args.no_upload:       # they never change, so this uploads them once
         try:

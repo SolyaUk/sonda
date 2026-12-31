@@ -1,5 +1,6 @@
 """The average of 30 days, by which the pool of SOL Strategies chooses."""
 
+import gzip
 import json
 
 import pools_fetch
@@ -24,6 +25,25 @@ def test_the_past_once_and_then_our_own_readings(tmp_path, monkeypatch):
     assert wiz_days.Days(tmp_path).read({"a": 80, "b": None}, "2026-12-29") == {"a": (78.33, 3), "b": (30.0, 2)}   # 60, 90 and 85: a day counts once; of today only our own
     assert wiz_days.Days(tmp_path).read({"a": 80}, "2026-12-30") == {"a": (85.0, 3)}                               # the oldest of 31 days goes: 90, 85 and 80
     assert "2026-11-30" not in json.loads((tmp_path / "wiz_days.json").read_text())["days"]
+
+
+def test_a_day_that_leaves_the_window_is_kept_for_good(tmp_path):
+    month = lambda name: json.loads(gzip.decompress((tmp_path / "wiz" / name).read_bytes()))
+    for day, a, b in (("2026-12-30", 80, 40), ("2026-12-30", 90, 41), ("2026-12-31", 70, 50), ("2027-01-01", 60, None)):
+        wiz_days.Days(tmp_path).read({"a": a, "b": b}, day)
+    assert not (tmp_path / "wiz").exists()                                                                          # all of them are in the window
+    wiz_days.Days(tmp_path).read({"a": 10}, "2027-01-29")
+    assert month("2026-12.json.gz") == {"2026-12-30": {"a": 85.0, "b": 40.5}}
+    wiz_days.Days(tmp_path).read({"a": 10}, "2027-02-15")                                                           # after a pause several at once
+    assert month("2026-12.json.gz") == {"2026-12-30": {"a": 85.0, "b": 40.5}, "2026-12-31": {"a": 70.0, "b": 50.0}} and month("2027-01.json.gz") == {"2027-01-01": {"a": 60.0}}
+    assert sorted(json.loads((tmp_path / "wiz_days.json").read_text())["days"]) == ["2027-01-29", "2027-02-15"]
+
+
+def test_the_average_does_not_wait_for_the_archive(tmp_path):
+    (tmp_path / "wiz").write_text("a file where the folder should be")
+    doc = {"days": {"2026-12-01": {"a": [10, 1]}, "2026-12-31": {"a": [90, 1]}}, "asked": ["a"]}
+    (tmp_path / "wiz_days.json").write_text(json.dumps(doc))
+    assert wiz_days.Days(tmp_path).read({"a": 70}, "2027-01-01") == {"a": (80.0, 2)}
 
 
 def test_the_best_are_asked_first_and_not_all_at_once(tmp_path, monkeypatch):
