@@ -107,14 +107,42 @@ def test_who_takes_a_commission_and_who_does_not(made):
 
 def test_the_blocks_of_every_epoch_without_a_gap(tmp_path, made):
     """Between two of our own files the totals of Trillium, and what an epoch of two days brings can be compared with one of a day."""
-    past = ({1057: 9.0, 1058: 8.0, 1059: 6.0}, {1057: 0, 1058: 172_800, 1059: 345_600, 1060: 518_400})
-    doc = income.every_block({1057: 1.0, 1061: 2.0, 1062: 3.0}, {1060: 518_401, 1061: 604_801, 1062: 648_001}, past)
-    assert doc == {"from_epoch": 1057, "to_epoch": 1062, "fees_sol": [1.0, 8.0, 6.0, None, 2.0, 3.0], "fees_sol_a_day": [0.5, 4.0, 3.0, None, 4.0, None]}      # our own figure first; the last one has no end yet
+    past = ({1057: 9.0, 1058: 8.0, 1059: 6.0}, {1057: 0, 1058: 172_800, 1059: 345_600, 1060: 518_400}, {1058: 110.5, 1059: 111.0})
+    doc = income.every_block({1057: 1.0, 1061: 2.0, 1062: 3.0}, {1060: 518_401, 1061: 604_801, 1062: 648_001}, past, {1061: 99.5})
+    assert doc == {"from_epoch": 1057, "to_epoch": 1062, "fees_sol": [1.0, 8.0, 6.0, None, 2.0, 3.0], "fees_sol_a_day": [0.5, 4.0, 3.0, None, 4.0, None],      # our own figure first; the last one has no end yet
+                   "starts": [0, 172_800, 345_600, 518_401, 604_801, 648_001], "sol_usd": [None, 110.5, 111.0, None, 99.5, None]}
     assert made[2]["blocks"]["fees_sol"][-3:] == made[2]["all"]["fees_sol"][-3:]
-    fees, starts = income.past_blocks()
-    assert min(fees) == 613 and sorted(fees) == list(range(613, max(fees) + 1)) and sorted(starts) == list(range(613, max(fees) + 2))
+    fees, starts, usd = income.past_blocks()
+    assert min(fees) == 553 and sorted(fees) == list(range(553, max(fees) + 1)) and sorted(starts) == list(range(553, max(fees) + 2))
+    assert starts[553] < 1_704_067_200 < starts[554] and sorted(usd) == list(range(700, max(usd) + 1)) and 50 < min(usd.values()) and max(usd.values()) < 300          # the first day of 2024 is in it
     days = [(starts[e + 1] - starts[e]) / 86400 for e in fees]
     assert 1 < min(days) and max(days) < 2.5 and 3_000 < min(fees.values()) and max(fees.values()) < 120_000
+
+
+def test_the_price_of_an_epoch_is_asked_for_once(tmp_path, monkeypatch):
+    asked, answers = [], {}
+
+    class Answer:
+        def __init__(self, doc):
+            self.doc, self.status_code = doc, 200 if doc else 404
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return self.doc
+
+    monkeypatch.setattr(income.requests, "get", lambda url, **_: asked.append(int(url.rsplit("/", 1)[1])) or Answer(answers.get(asked[-1])))
+    first = max(income.past_blocks()[2]) + 1
+    prices = income.Prices(tmp_path)
+    assert not prices.step(first - 1, now=0) and not asked                                            # the past is in the repository
+    assert not prices.step(first + 1, now=10_000) and not prices.step(first + 1, now=10_060) and asked == [first + 1, first]                 # not there yet: each once an hour
+    answers.update({first: {"epoch": first, "sol_price_usd": 60.68}, first + 1: [{"epoch": str(first + 1), "sol_price_usd": None}]})
+    assert not prices.step(first + 1, now=14_000) and prices.step(first + 1, now=14_060) and prices.read() == {first: 60.68}
+    answers[first + 1] = [{"epoch": str(first + 1), "sol_price_usd": 61.2}]
+    assert prices.step(first + 1, now=18_000) and income.Prices(tmp_path).read() == {first: 60.68, first + 1: 61.2}
+    asked.clear()
+    assert not prices.step(first + 1, now=99_000) and not asked
 
 
 def test_an_epoch_that_the_chain_does_not_have_yet_waits(tmp_path):
@@ -237,13 +265,13 @@ def test_from_the_files_to_the_site(tmp_path, monkeypatch):
     assert dict(zip(income.FIELDS, sent["epochs/mainnet-beta/income/small"]["rows"][-1]))["bam_sol"] == 0.13
     assert json.loads((tmp_path / "income" / "prices.json").read_text()) == {"1066": earnings.PRICE}
     every = sent["epochs/mainnet-beta/income"]
-    assert every["blocks"]["from_epoch"] == 613 and every["blocks"]["fees_sol_a_day"][0] == round(10247.7 / 193_749 * 86400, 1)
+    assert every["blocks"]["from_epoch"] == 553 and every["blocks"]["fees_sol_a_day"][613 - 553] == round(10247.7 / 193_749 * 86400, 1)
     assert json.loads((home / "income.json").read_text()) == every                              # datasets.py reads it
     (tmp_path / "series" / "kept.json.gz").write_bytes(gzip.compress(json.dumps({"docs": {}, "starts": {"1065": 1_792_700_000, "1066": 1_792_900_000}}).encode()))
     assert w.starts() == {1065: 1_792_700_000, 1066: 1_792_900_000}                              # before validator_series.py has written the small file
     (tmp_path / "series" / "starts.json").write_text(json.dumps({"1065": 1_792_700_000, "1066": 1_792_800_000}))
     w.incomes([1064, 1065, 1066])
-    assert sent["epochs/mainnet-beta/income"]["blocks"]["fees_sol_a_day"][1065 - 613] == round(1.04 / 100_000 * 86400, 1)
+    assert sent["epochs/mainnet-beta/income"]["blocks"]["fees_sol_a_day"][1065 - 553] == round(1.04 / 100_000 * 86400, 1)
     (home / "software.json").write_text(json.dumps({"names": [], "stays": {}}))                 # as epochs.py wrote it before
     assert w.incomes([1064, 1065, 1066]) and dict(zip(income.FIELDS, sent["epochs/mainnet-beta/income/small"]["rows"][-1]))["bam_sol"] is None       # not known, and not nothing
 

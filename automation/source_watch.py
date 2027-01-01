@@ -71,7 +71,7 @@ class SourceWatch(threading.Thread):
         self.stop, self.publish, self.poll_s = stop, publish, poll_s
         self.subsidy, self.send = income.Subsidy(data_dir), send            # send: series_upload.send() without the config
         self.doublezero, self.shares = doublezero_pay.Payments(data_dir), {}  # shares: {vote account: what DoubleZero pays it}
-        self.bills, self.flow = pool_fees.Bills(data_dir), stake_flow.Flow(data_dir)
+        self.bills, self.flow, self.prices = pool_fees.Bills(data_dir), stake_flow.Flow(data_dir), income.Prices(data_dir)
         self.refused, self.published, self.sent = {}, 0, None
 
     def have(self):
@@ -196,7 +196,7 @@ class SourceWatch(threading.Thread):
             (folder / "prices.json").write_text(json.dumps(prices))
         earned = json.loads((self.data / "series" / "earned.json").read_text())
         docs, every = income.build(income.blocks(self.folder, [e for e in have if e in days]), earned, self.gifts(), days, prices={int(e): x for e, x in prices.items()}, bills=self.bills.read(),
-                                   starts=self.starts(), past=income.past_blocks())
+                                   starts=self.starts(), past=income.past_blocks(), usd=self.prices.read())
         if not every:
             return True
         own = self.data / "epochs" / CLUSTER / "income.json"               # for datasets.py
@@ -297,7 +297,11 @@ class SourceWatch(threading.Thread):
                 self.flow.step(have[-1])
             except Exception as e:
                 logger.warning(f"flow of stake: {type(e).__name__}")
-        others = [p.stat().st_mtime_ns for p in (self.flow.path, self.data / "epochs" / CLUSTER / "software.json", self.data / "series" / "paid.json", *sorted(self.subsidy.folder.glob("bam_*.gz")),
+            try:
+                self.prices.step(have[-1])
+            except Exception as e:
+                logger.warning(f"price of a SOL: {type(e).__name__}")
+        others = [p.stat().st_mtime_ns for p in (self.flow.path, self.prices.path, self.data / "epochs" / CLUSTER / "software.json", self.data / "series" / "paid.json", *sorted(self.subsidy.folder.glob("bam_*.gz")),
                                               self.doublezero.folder / "pay.json", *sorted(self.doublezero.folder.glob("slots_*.gz")), self.bills.folder / "known.json") if p.exists()]
         files = [(e, (self.folder / f"{e}.json.gz").stat().st_mtime_ns) for e in have] + others
         if have and files != self.sent and (not todo and not waits or time.time() - self.published >= PUBLISH_S):

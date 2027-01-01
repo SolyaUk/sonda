@@ -331,10 +331,11 @@ The old addresses of BAM go away on 1 February 2027, and from then on a validato
 
 `epochs/mainnet-beta/income.json` has the sums of all validators by source (`all`, one number for each of `epochs`) and for every group of stake how many validators voted, their income and what was left for the one in the middle (`by_stake`). `free` and `paid` in a group are those that took no commission of the rewards in that epoch and those that did, `{ validators, median_income_sol }`, null before Alpenglow: most of the difference between two validators of the same size comes from there.
 
-`epochs` has every fourth epoch until 1080. What the fees in all blocks have brought is there without a gap, one number for every epoch from `from_epoch` to `to_epoch`:
+`epochs` has every fourth epoch until 1080. What the fees in all blocks have brought is there without a gap since 30 December 2023, one number for every epoch from `from_epoch` to `to_epoch`, and next to it when the epoch began and what a SOL was worth then:
 
 ```json
-"blocks": { "from_epoch": 613, "to_epoch": 1127, "fees_sol": [10247.7, 11578.8], "fees_sol_a_day": [4569.8, 5222.5] }      // a day: an epoch took more than two of them in 2024 and takes one since October 2026
+"blocks": { "from_epoch": 553, "to_epoch": 1129, "fees_sol": [5508.9, 5557.3], "fees_sol_a_day": [2391.6, 2433.4],       // a day: an epoch took more than two of them in 2024 and takes one since October 2026
+            "starts": [1703941617, 1704140634], "sol_usd": [null, null] }                                                  // dollars, of Trillium, since epoch 700 (19 November 2024)
 ```
 
 `epochs/mainnet-beta/stake_flow.json` says how much stake comes and leaves, in the same form:

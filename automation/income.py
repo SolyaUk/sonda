@@ -1,5 +1,5 @@
 """
-income.py - what every epoch has brought to every validator, source by source (v1.5, 2026-12-29)
+income.py - what every epoch has brought to every validator, source by source (v1.6, 2027-01-01)
 
 earnings.py says whether a validator pays for itself, with one average over ten epochs. This keeps the epochs apart, as far
 back as there are figures, so that an operator sees what has changed and since when:
@@ -21,8 +21,9 @@ DoubleZero pays comes once a month and stands beside the epochs, see doublezero_
 server costs.
 
 The blocks: files of source_watch.py, every epoch since 1080 and every fourth one from May 2024 to there. What the blocks of all validators
-together have brought is known for the epochs between as well, from the totals of Trillium (past/blocks.json.gz, v1.5): a day of which
-everybody spoke is mostly over before the fourth epoch. Inflation, stake and
+together have brought is known for the epochs between as well, and back to the last days of 2023, from the totals of Trillium
+(past/blocks.json.gz, v1.5): a day of which everybody spoke is mostly over before the fourth epoch. Next to them is what a SOL was worth in
+every epoch (v1.6), so that an operator can count what came in by the price of that day. Inflation, stake and
 the commission on MEV: <data_dir>/series/earned.json, written by validator_series.py once an epoch with entries(). The subsidy:
 the open API of Jito, one question per epoch, kept in <data_dir>/income/. Jito pays it to the identity, and to the old one for some epochs
 after a change, so every identity that a validator ever had counts (identities.py). A validator has to claim it, and what is not claimed after
@@ -68,7 +69,8 @@ BESIDE = {"gravity": "gravity_payments", "rakurai": "total_rakurai_tips", "landx
 SOURCES = ("commission", "fees", "tips", *BESIDE, "bam")
 FIELDS = ("epoch", "stake_sol", "slots", "skipped", *(f"{k}_sol" for k in SOURCES), "cost_sol", "net_sol", "pool_fees_sol")
 GONE = 10                                  # epochs without stake, then a validator has no file any more
-PAST = Path(__file__).resolve().parent / "past" / "blocks.json.gz"        # fees_sol: total_validator_fees of api.trillium.so/epoch_data/<epoch>, starts: its min_block_time
+TOTALS = "https://api.trillium.so/epoch_data/"                            # CC BY 4.0
+PAST = Path(__file__).resolve().parent / "past" / "blocks.json.gz"        # of TOTALS: fees_sol = total_validator_fees, starts = min_block_time, sol_usd = sol_price_usd, which it has since epoch 700
 
 
 # ---------------------------------------------------------------------------
@@ -220,6 +222,41 @@ def waiting(gifts, claims, now, known):
     return out
 
 
+class Prices:
+    """What a SOL was worth in every epoch, in dollars. The past is in the repository, what came after it in <data_dir>/income/sol_usd.json.
+    Since December 2026 our own snapshots have the price of Pyth as well: at the end of an epoch the two differ by less than 1%."""
+
+    def __init__(self, data_dir):
+        self.path, self.tried = Path(data_dir) / "income" / "sol_usd.json", {}
+
+    def read(self):
+        try:
+            return {int(e): usd for e, usd in json.loads(self.path.read_text()).items()}
+        except (OSError, ValueError):
+            return {}
+
+    def step(self, last, now=None):
+        """Ask for the latest epoch that is missing, once an hour for each. True when there is a new price."""
+        now, known = now or time.time(), self.read()
+        todo = [e for e in range(last, max(past_blocks()[2]), -1) if e not in known and now - self.tried.get(e, 0) > 3600]
+        if not todo:
+            return False
+        self.tried[todo[0]] = now
+        r = requests.get(TOTALS + str(todo[0]), timeout=30, headers={"User-Agent": AGENT})
+        if r.status_code == 404:                                          # Trillium has not counted this epoch yet
+            return False
+        r.raise_for_status()
+        doc = r.json()
+        doc = doc[0] if isinstance(doc, list) else doc
+        if str(doc.get("epoch")) != str(todo[0]) or not doc.get("sol_price_usd"):
+            return False
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        part = self.path.with_suffix(".part")
+        part.write_text(json.dumps({**known, todo[0]: doc["sol_price_usd"]}, sort_keys=True))
+        os.replace(part, self.path)
+        return True
+
+
 # ---------------------------------------------------------------------------
 # The files
 # ---------------------------------------------------------------------------
@@ -259,26 +296,27 @@ def by_pool(rows):
 
 
 def past_blocks():
-    """({epoch: SOL}, {epoch: unix time at which it began}) of the epochs before our own files"""
+    """({epoch: SOL}, {epoch: unix time at which it began}, {epoch: dollars for a SOL}) of the epochs before our own files"""
     doc = json.loads(gzip.decompress(PAST.read_bytes()))
-    return tuple({doc["from_epoch"] + i: x for i, x in enumerate(doc[key]) if x is not None} for key in ("fees_sol", "starts"))
+    return tuple({doc["from_epoch"] + i: x for i, x in enumerate(doc[key]) if x is not None} for key in ("fees_sol", "starts", "sol_usd"))
 
 
-def every_block(own, starts, past):
-    """blocks of income.json: what the fees in all blocks of an epoch have brought to the validators, every epoch since May 2024, and what that is
-    for a day. An epoch took more than two days in 2024 and takes one since October 2026, so only the figure for a day can be compared over the
-    years. own: {epoch: SOL} of our own files, starts: {epoch: unix time}, past: past_blocks()"""
-    fees, starts = {**past[0], **own}, {**past[1], **starts}
+def every_block(own, starts, past, prices=None):
+    """blocks of income.json: what the fees in all blocks of an epoch have brought to the validators, every epoch since the last days of 2023, and
+    what that is for a day. An epoch took more than two days in 2024 and takes one since October 2026, so only the figure for a day can be compared
+    over the years. own: {epoch: SOL} of our own files, starts: {epoch: unix time}, past: past_blocks(), prices: read() of Prices"""
+    fees, starts, usd = {**past[0], **own}, {**past[1], **starts}, {**past[2], **(prices or {})}
     span = range(min(fees), max(fees) + 1)
     length = lambda e: starts[e + 1] - starts[e] if e in starts and e + 1 in starts else 0
     return {"from_epoch": span[0], "to_epoch": span[-1], "fees_sol": [fees.get(e) for e in span],
-            "fees_sol_a_day": [round(fees[e] / length(e) * 86400, 1) if e in fees and length(e) > 0 else None for e in span]}
+            "fees_sol_a_day": [round(fees[e] / length(e) * 86400, 1) if e in fees and length(e) > 0 else None for e in span],
+            "starts": [starts.get(e) for e in span], "sol_usd": [usd.get(e) for e in span]}
 
 
-def build(figures, earned, subsidy, days, price=earnings.PRICE, prices=None, bills=None, starts=None, past=None):
+def build(figures, earned, subsidy, days, price=earnings.PRICE, prices=None, bills=None, starts=None, past=None, usd=None):
     """({vote: document}, the document of all). figures: blocks(), earned: entries(), subsidy: by_vote(), days: {epoch: date},
     prices: {epoch: SOL} of a ticket where it was another one than price. bills: read() of pool_fees.py, what the stake pools have charged;
-    an epoch that is not there is not known yet. starts: {epoch: unix time}, past: past_blocks()"""
+    an epoch that is not there is not known yet. starts: {epoch: unix time}, past: past_blocks(), usd: read() of Prices"""
     entry = {vote: {row[0]: row for row in line} for vote, line in earned.items()}
     lines, epochs, sums, middle = defaultdict(list), [], defaultdict(list), defaultdict(list)
     first = min((e for line in entry.values() for e, row in line.items() if row[2] is not None), default=None)          # of Alpenglow
@@ -337,7 +375,7 @@ def build(figures, earned, subsidy, days, price=earnings.PRICE, prices=None, bil
         "meta": {"cluster": "mainnet-beta", "format": 1, "from_epoch": epochs[0], "to_epoch": epochs[-1], "ticket_sol": price, "subsidy_from_epoch": SUBSIDY_FROM, "claim_epochs": CLAIM_EPOCHS,
                  "pools": pool_fees.POOLS, "not_counted": ["doublezero"], "sources": ["ValidatorHistory of Jito", "Trillium", "Jito"]},
         "epochs": epochs, "dates": [days[e][:10] for e in epochs], "all": {f"{k}_sol": sums[k] for k in (*SOURCES, "cost", "pool_fees")},
-        "blocks": every_block(dict(zip(epochs, sums["fees"])), starts or {}, past or ({}, {})),
+        "blocks": every_block(dict(zip(epochs, sums["fees"])), starts or {}, past or ({}, {}, {}), usd),
         "by_stake": [{"from_sol": low, "to_sol": high, "validators": middle["validators", low], "median_income_sol": middle["income", low], "median_net_sol": middle["net", low],
                       **{k: {"validators": middle[f"{k}_validators", low], "median_income_sol": middle[f"{k}_income", low]} for k in ("free", "paid")}}
                      for low, high in zip(earnings.BANDS, earnings.BANDS[1:])]}

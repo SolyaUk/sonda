@@ -9,6 +9,8 @@ New:
 - **Is the validator with which I stake all right?** `current/mainnet-beta/check.json` has what `cards.json` does not say: how long it was offline in 30 and 90 days, in how many of the last epochs it did not vote, when it raised its commission, for how long its tickets last, the rules of the Foundation that it does not meet, and its second server. 50 KB on the way, [every column is explained](docs/FIELDS.md#checkjson-what-else-a-staker-asks)
 - `silent_epochs` in `rewards` of every validator: in how many of the last 30 epochs it did not vote at all
 - `epochs/mainnet-beta/doublezero_feeds.json`: how many send to every feed of DoubleZero and how many take it, at the end of every epoch since 26 December
+- **What a SOL was worth in every epoch** since November 2024: `sol_usd` in `blocks` of `epochs/mainnet-beta/income.json` and at the end of `datasets/network.csv`. With it the income of a year can be counted in the prices of the days on which it came in
+- What the blocks brought to all validators is known since 30 December 2023 now, 60 epochs more: `blocks` begins with epoch 553, and `starts` in it says when every epoch began
 
 Fixed:
 

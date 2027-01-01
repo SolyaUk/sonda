@@ -38,9 +38,11 @@ def world(**more):
 
 def test_what_moves_and_what_the_blocks_bring_stand_beside_the_epoch():
     flow = {"from_epoch": 614, "to_epoch": 961, "coming_sol": list(range(348)), "leaving_sol": list(range(1000, 1348))}
-    files, _ = datasets.build(world(flow=flow, blocks={"from_epoch": 613, "to_epoch": 962, "fees_sol": [1.5] * 350, "fees_sol_a_day": [0.7] * 349 + [None]}))
-    got = {int(r["epoch"]): [r[k] for k in ("block_fees_sol", "block_fees_sol_a_day", "stake_coming_sol", "stake_leaving_sol")] for r in rows(files["network"])}
-    assert got == {180: [""] * 4, 181: [""] * 4, 613: ["1.5", "0.7", "", ""], 614: ["1.5", "0.7", "0", "1000"], 961: ["1.5", "0.7", "347", "1347"], 962: ["1.5", "", "", ""]}
+    files, _ = datasets.build(world(flow=flow, blocks={"from_epoch": 613, "to_epoch": 962, "fees_sol": [1.5] * 350, "fees_sol_a_day": [0.7] * 349 + [None], "sol_usd": [None] + [60.5] * 349}))
+    got = {int(r["epoch"]): [r[k] for k in ("block_fees_sol", "block_fees_sol_a_day", "stake_coming_sol", "stake_leaving_sol", "sol_usd")] for r in rows(files["network"])}
+    assert got == {180: [""] * 5, 181: [""] * 5, 613: ["1.5", "0.7", "", "", ""], 614: ["1.5", "0.7", "0", "1000", "60.5"], 961: ["1.5", "0.7", "347", "1347", "60.5"], 962: ["1.5", "", "", "", "60.5"]}
+    older = {"from_epoch": 613, "to_epoch": 962, "fees_sol": [1.5] * 350, "fees_sol_a_day": [0.7] * 350}            # written by the version before, which knew no price
+    assert {(r["block_fees_sol"], r["sol_usd"]) for r in rows(datasets.build(world(blocks=older))[0]["network"])} == {("", ""), ("1.5", "")}
     assert list(rows(datasets.build(world())[0]["network"])[0])[16] == "source"                  # new columns stand behind the old ones
 
 
@@ -48,7 +50,7 @@ def test_they_are_there_from_the_first_run_on(tmp_path):
     """epochs.py makes the tables before source_watch.py has written its files for the first time."""
     past = lambda name: {"places": []} if name == "stays" else {}
     docs = datasets.documents(tmp_path, past, {}, trends={}, moves={}, record={}, outages={})
-    assert docs["flow"]["from_epoch"] == 616 and docs["blocks"]["from_epoch"] == 613 and docs["blocks"]["fees_sol"][0] == 10247.7
+    assert docs["flow"]["from_epoch"] == 616 and docs["blocks"]["from_epoch"] == 553 and docs["blocks"]["fees_sol"][613 - 553] == 10247.7
     home = tmp_path / "epochs" / "mainnet-beta"
     home.mkdir(parents=True)
     (home / "income.json").write_text('{"blocks": {"from_epoch": 700}}')
