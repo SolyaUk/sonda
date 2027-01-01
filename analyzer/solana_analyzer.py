@@ -2,6 +2,11 @@
 """
 Solana Network Decentralization Analyzer v3.41
 ==============================================
+Changes in v3.41.4 (2027-01-01):
+- record.rewards: the last epoch counts when its figures are final, up to an hour
+  after its end. Until now it counted at once with nine tenths of them, for six
+  hours of every day (validator_series.py).
+
 Changes in v3.41.3 (2027-01-01):
 - record.rewards: an epoch in which the stake was active and the validator did
   not vote counts with nothing. It was left out, so a validator that was silent
@@ -699,7 +704,7 @@ DZ_LIST_TIMEOUT = 25
 DZ_HEALTH_API_BASE = "https://doublezero.xyz/api/network_health/v1"
 DZ_HEALTH_API_TIMEOUT = 10
 
-ANALYZER_VERSION = "3.41.3"   # published in every snapshot; raise it with every change of the data
+ANALYZER_VERSION = "3.41.4"   # published in every snapshot; raise it with every change of the data
 
 # v3.29: the price of a SOL in US dollars, an account that Pyth keeps on mainnet (https://docs.pyth.network/price-feeds)
 PRICE_ACCOUNT = "7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE"

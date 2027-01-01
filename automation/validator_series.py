@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-validator_series.py - what the chain remembers about every validator, epoch by epoch (v1.5, 2026-12-31)
+validator_series.py - what the chain remembers about every validator, epoch by epoch (v1.6, 2027-01-01)
 
 Mainnet only, used by pools_fetch.py, which reads these accounts once an epoch anyway. Results:
   epochs/mainnet-beta/series/<vote>.json   stake, performance and commissions of one validator, and where it stood
@@ -9,7 +9,8 @@ Mainnet only, used by pools_fetch.py, which reads these accounts once an epoch a
   epochs/mainnet-beta/series/axis.json     dates of the epochs and the network to compare with
 
 The source is the validator history program of Jito: one account per validator with its last 512
-epochs, about two and a half years. Finished epochs only, null = the chain has no record. The account
+epochs, about two and a half years. Finished epochs only, and the last one when its figures are final,
+see last_whole(); null = the chain has no record. The account
 forgets one epoch a day, we do not: kept.json.gz has everything that was ever read, and the epochs that
 are gone from the chain come from there.
 
@@ -28,6 +29,7 @@ import json
 import logging
 import statistics
 import struct
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -42,9 +44,11 @@ logger = logging.getLogger("pools_fetch")
 
 PREFIX = "epochs/mainnet-beta/series/"
 FORMAT = 1
-METHOD = 7                                # with another number everything is made again at once, not at the next epoch
+METHOD = 8                                # with another number everything is made again at once, not at the next epoch
 REWARDS_EPOCHS, REWARDS_MIN = 30, 3       # about a month; fewer than three epochs say nothing
 FIRST_SNAPSHOT = 961                      # the first epoch of our own snapshots, see provider_series.py
+WHOLE = 0.97                              # of what the network has paid for an epoch is in the accounts of the validators: it is final
+PATIENCE_S = 5 * 3600                     # so long we wait for that, then the epoch counts as it is
 STAKE = struct.Struct("<QH118x")          # the first number of an entry, active stake, and its epoch
 
 
@@ -91,7 +95,20 @@ def with_head(doc, old):
     return {k: old[k][:missing] + x if isinstance(x, list) else old[k] if k == "from_epoch" else x for k, x in doc.items()}
 
 
-def build(raws, cluster, migration, epoch, kept=None):
+def last_whole(histories, network, starts, epoch, now=None):
+    """The last epoch of which the figures are final. epoch: the running one.
+
+    Jito copies what a validator has earned into its account several times in an epoch, the last time up to an hour after the end. Until then
+    everybody has nine tenths of it, and it looked as if all of them had missed every tenth vote. Together they have 98.5 to 99.9% of what
+    the network has paid for an epoch when it is final (October to December 2026)."""
+    last = epoch - 1
+    paid = network.get(last, (0, chain.NONE64))[1]
+    got = sum(rows[last][9] for rows in histories.values() if last in rows and rows[last][9] != chain.NONE64)
+    whole = paid not in (0, chain.NONE64) and got >= WHOLE * paid
+    return last if whole or (now or time.time()) - starts.get(epoch, 0) > PATIENCE_S else last - 1
+
+
+def build(raws, cluster, migration, epoch, kept=None, now=None):
     """({vote: document}, axis). raws: {vote: account}, cluster: ClusterHistory account, epoch: the running one,
     kept: {"docs", "starts"} of an earlier day; the starts of new epochs are added to it."""
     network, starts = chain.read_cluster(cluster), epoch_starts(cluster)
@@ -107,7 +124,7 @@ def build(raws, cluster, migration, epoch, kept=None):
             if e < migration and row[2] != chain.NONE32:
                 best[e] = max(best.get(e, 1), row[2])
     rules = {"credits_range": chain.HISTORY_LEN, "migration_epoch": migration - 1}
-    docs, last = {}, epoch - 1
+    docs, last = {}, last_whole(histories, network, starts, epoch, now)
     for vote, rows in histories.items():
         done = [e for e in rows if min(starts) <= e <= last]             # a closed account remembers older epochs than the network does
         if not done:
@@ -166,9 +183,9 @@ def staker_rewards(docs, cluster, migration):
     silent = how many of those there were. The APY is what `kept` gives in a year at the yield of these epochs, added to the
     stake every epoch. Inflation only: MEV gave the stakers less than 0.1% a year in December 2026."""
     network, starts = chain.read_cluster(cluster), epoch_starts(cluster)
-    good = lambda x: x not in (0, chain.NONE64)
+    good, last = lambda x: x not in (0, chain.NONE64), max(d["to_epoch"] for d in docs.values())
     paid = {e: rewards / network[e - 1][0] for e, (_, rewards) in network.items()
-            if e > migration and good(rewards) and e - 1 in network and good(network[e - 1][0]) and e in starts and e + 1 in starts}
+            if migration < e <= last and good(rewards) and e - 1 in network and good(network[e - 1][0]) and e in starts and e + 1 in starts}
     epochs = sorted(paid)[-REWARDS_EPOCHS:]
     if len(epochs) < REWARDS_MIN:
         return None
@@ -208,9 +225,10 @@ def memory(config):
 
 
 def settled(config):
-    """False before the first run and after a change of METHOD."""
+    """False before the first run, after a change of METHOD and while the figures of the last epoch are still to come."""
     try:
-        return json.loads(memory(config).read_text()).get("method") == METHOD
+        known = json.loads(memory(config).read_text())
+        return known.get("method") == METHOD and not known.get("waits")
     except Exception:
         return False
 
@@ -221,7 +239,7 @@ def publish(raws, cluster, migration, epoch, config):
     path = memory(config)
     seen = series_upload.remembered(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({**seen, "method": METHOD}))      # also when the rest fails: one try per epoch is enough
+    path.write_text(json.dumps({**seen, "method": METHOD, "waits": False}))      # also when the rest fails: one try per epoch is enough
     store = path.with_name("kept.json.gz")
     try:
         with gzip.open(store, "rt") as f:
@@ -229,6 +247,8 @@ def publish(raws, cluster, migration, epoch, config):
     except FileNotFoundError:
         kept = {"docs": {}, "starts": {}}
     docs, axis = build(raws, cluster, migration, epoch, kept)
+    done = axis["to_epoch"] + 1
+    path.write_text(json.dumps({**seen, "method": METHOD, "waits": done < epoch}))
     if any(kept["docs"].get(vote) != doc for vote, doc in docs.items()):
         part = path.with_name("kept.part")
         with gzip.open(part, "wt", compresslevel=6) as f:
@@ -241,11 +261,11 @@ def publish(raws, cluster, migration, epoch, config):
     if rewards:
         (path.parent / "rewards.json").write_text(json.dumps(rewards, separators=(",", ":")))
     part = path.with_name("paid.part")                               # for earnings.py, read by another process
-    part.write_text(json.dumps(earnings.paid({vote: chain.read_history(raw)[2] for vote, raw in raws.items()}, epoch), separators=(",", ":")))
+    part.write_text(json.dumps(earnings.paid({vote: chain.read_history(raw)[2] for vote, raw in raws.items()}, done), separators=(",", ":")))
     part.replace(path.with_name("paid.json"))
     long = path.with_name("earned.json")                             # and for income.py, all epochs
     part = path.with_name("earned.part")
-    part.write_text(json.dumps(income.entries({vote: chain.read_history(raw)[2] for vote, raw in raws.items()}, epoch, migration, series_upload.remembered(long)), separators=(",", ":")))
+    part.write_text(json.dumps(income.entries({vote: chain.read_history(raw)[2] for vote, raw in raws.items()}, done, migration, series_upload.remembered(long)), separators=(",", ":")))
     part.replace(long)
     stays, moved = stays_before(), moves({**kept["docs"], **docs}, axis, migration, config)
     more = lambda vote: {"stays": stays.get(vote, []), "after_moves": moved.get(vote, [])}
